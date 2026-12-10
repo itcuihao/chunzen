@@ -8,6 +8,7 @@ import { HistoryService } from '../services/historyService';
 import { ConfigService } from '../services/configService';
 import { getNonce } from '../utils/nonce';
 import { DoiResolver } from '../services/doiResolver';
+import { startProgress, advanceProgress, shouldAbort, summarizeFailure } from '../services/pageTranslateProgress';
 
 /**
  * PDF 自定义编辑器 Provider
@@ -27,6 +28,8 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
   private webviews = new Map<string, vscode.WebviewPanel>();
   private panelUris = new Map<vscode.WebviewPanel, vscode.Uri>();
   private activeWebviewPanel: vscode.WebviewPanel | undefined;
+  /** 整页翻译运行号：翻页/重新翻译时递增，旧循环据此自行退出 */
+  private pageTranslateRunId = 0;
   public onActivePdfChanged?: () => void;
 
   constructor(
@@ -273,40 +276,88 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     pageNumber: number,
     paragraphs: Array<{ id: string; text: string }>
   ): Promise<void> {
-    try {
-      const translations: Array<{ id: string; translatedText: string }> = [];
+    const runId = ++this.pageTranslateRunId;
+    let progress = startProgress(pageNumber, paragraphs.length);
+    // 连续失败熔断：密钥无效/引擎全挂时不再逐段撞墙
+    const MAX_CONSECUTIVE_FAILURES = 3;
 
-      for (const para of paragraphs) {
-        if (!para.text.trim()) {
-          translations.push({ id: para.id, translatedText: '' });
-          continue;
-        }
-
-        const result = await this.translationService.translate(para.text);
-        translations.push({ id: para.id, translatedText: result.text });
-        this.historyService.add(para.text, result.text, result.engine);
-
-        if (!result.cached) {
-          await new Promise(resolve => setTimeout(resolve, 300));
-        }
-      }
-
+    const pushUpdate = (
+      batch: Array<{ id: string; translatedText: string }>,
+      streaming: boolean
+    ) => {
       webviewPanel.webview.postMessage({
         type: 'translate-page-paragraphs-result',
         pageNumber,
-        translations
+        translations: batch
       });
+      this.sidePanel.syncPageTranslation(
+        pageNumber,
+        batch,
+        streaming,
+        { current: progress.current, total: progress.total }
+      );
+    };
 
-      // Also sync to the side panel!
-      this.sidePanel.syncPageTranslation(pageNumber, translations);
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
+    let pending: Array<{ id: string; translatedText: string }> = [];
+    let lastPushAt = 0;
+
+    for (const para of paragraphs) {
+      if (runId !== this.pageTranslateRunId) return; // 已被新的整页翻译取代
+
+      if (!para.text.trim()) {
+        pending.push({ id: para.id, translatedText: '' });
+        progress = advanceProgress(progress, { ok: true });
+        continue;
+      }
+
+      let result;
+      try {
+        result = await this.translationService.translate(para.text);
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        progress = advanceProgress(progress, { ok: false, error: errMsg });
+        // 失败段落也立即推送进度，让进度条继续走
+        pushUpdate([], true);
+        lastPushAt = Date.now();
+        if (shouldAbort(progress, MAX_CONSECUTIVE_FAILURES)) break;
+        await new Promise(resolve => setTimeout(resolve, 500));
+        continue;
+      }
+      if (runId !== this.pageTranslateRunId) return;
+
+      progress = advanceProgress(progress, { ok: true });
+      pending.push({ id: para.id, translatedText: result.text });
+      this.historyService.add(para.text, result.text, result.engine);
+
+      // 缓存命中零成本，攒一批推；真实请求每条立即推，形成逐段浮现效果。
+      // 距上次推送不足 80ms 时也合并，避免缓存全命中时消息刷屏。
+      if (result.cached && Date.now() - lastPushAt < 80) {
+        continue;
+      }
+      pushUpdate(pending, true);
+      pending = [];
+      lastPushAt = Date.now();
+
+      if (!result.cached) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }
+    }
+
+    if (runId !== this.pageTranslateRunId) return;
+    if (pending.length > 0) {
+      pushUpdate(pending, true);
+    }
+    // 结束帧：清掉 streaming 标记，让面板退出流式状态
+    pushUpdate([], false);
+
+    const failure = summarizeFailure(progress);
+    if (failure) {
       webviewPanel.webview.postMessage({
         type: 'translate-page-paragraphs-error',
         pageNumber,
-        message: errMsg
+        message: failure
       });
-      this.sidePanel.showError(errMsg);
+      this.sidePanel.showError(failure);
     }
   }
 

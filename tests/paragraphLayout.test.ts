@@ -77,7 +77,7 @@ test('groupParagraphsIntoBlocks: 相邻同类合并，单栏/多栏交替切块'
   assert.deepEqual(groupParagraphsIntoBlocks([], 2), []);
 });
 
-import { splitChineseSentences, alignSentences, paraClass } from '../src/webviews/sidePanel/paragraphLayout.ts';
+import { splitChineseSentences, alignSentences, translationUnits, takeTranslationPrefix, paraClass } from '../src/webviews/sidePanel/paragraphLayout.ts';
 
 test('paraClass: 按角色与模式取样式；正文粗体追加 font-bold，标题不重复', () => {
   const body = para({ id: 'b', role: 'body', bold: true });
@@ -100,6 +100,34 @@ test('splitChineseSentences: 中文句末标点后无空白也能断句，保留
   assert.deepEqual(splitChineseSentences('第一句。第二句！第三句？结尾'), ['第一句。', '第二句！', '第三句？', '结尾']);
   assert.deepEqual(splitChineseSentences('带空白。 下一句。'), ['带空白。 ', '下一句。']);
   assert.deepEqual(splitChineseSentences(''), []);
+});
+
+test('translationUnits: 每字符一个单元，占位符是原子单元', () => {
+  assert.deepEqual(translationUnits('甲乙'), ['甲', '乙']);
+  assert.deepEqual(translationUnits('研究表明[[CZNUM_1]]。'), ['研', '究', '表', '明', '[[CZNUM_1]]', '。']);
+  assert.deepEqual(translationUnits(''), []);
+  // 拼接还原
+  const text = '前缀[[CZDOI_2]]后缀[[CZNUM_12]]尾巴';
+  assert.equal(translationUnits(text).join(''), text);
+});
+
+test('takeTranslationPrefix: 字符级放出译文前缀', () => {
+  const text = '第一句。第二句！';
+  assert.equal(takeTranslationPrefix(text, 0), '');
+  assert.equal(takeTranslationPrefix(text, 2), '第一');
+  assert.equal(takeTranslationPrefix(text, 4), '第一句。');
+  assert.equal(takeTranslationPrefix(text, 99), text);
+  assert.equal(takeTranslationPrefix('', 3), '');
+});
+
+test('takeTranslationPrefix: 占位符整体放出，任何前缀都不出现半截 token', () => {
+  const text = '研究表明[[CZNUM_1]]。另一发现[[CZDOI_2]]。';
+  const units = translationUnits(text);
+  for (let n = 0; n <= units.length; n++) {
+    const prefix = takeTranslationPrefix(text, n);
+    assert.equal((prefix.match(/\[\[/g) || []).length, (prefix.match(/\]\]/g) || []).length, `n=${n} 出现半截占位符`);
+    assert.ok(!/\[\[CZ[A-Z]*_?\d*$/.test(prefix), `n=${n} 占位符被截断`);
+  }
 });
 
 test('alignSentences: 句数一致时逐句对齐，否则整段挂到第一句', () => {

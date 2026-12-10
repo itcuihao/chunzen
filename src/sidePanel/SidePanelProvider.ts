@@ -340,12 +340,26 @@ export class SidePanelProvider {
 
   syncPageTranslation(
     pageNumber: number,
-    translations: Array<{ id: string; translatedText: string }>
+    translations: Array<{ id: string; translatedText: string }>,
+    streaming?: boolean,
+    progress?: { current: number; total: number }
   ): void {
+    // 合并进 lastPageText，面板重建（request-state）时能拿回已完成的译文
+    if (this.lastPageText && this.lastPageText.pageNumber === pageNumber) {
+      const merged = new Map(
+        (this.lastPageText.translations ?? []).map(t => [t.id, t.translatedText])
+      );
+      for (const t of translations) {
+        merged.set(t.id, t.translatedText);
+      }
+      this.lastPageText.translations = [...merged].map(([id, translatedText]) => ({ id, translatedText }));
+    }
     this.postMessage({
       type: 'sync-page-translation',
       pageNumber,
-      translations
+      translations,
+      streaming,
+      progress
     });
   }
 

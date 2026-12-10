@@ -971,6 +971,22 @@ body {
   font-weight: 600;
 }
 
+/* ── Streaming page translation: paragraph fade-in ── */
+@keyframes cz-para-appear {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.cz-para-appear {
+  animation: cz-para-appear 0.35s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cz-para-appear {
+    animation: none;
+  }
+}
+
 /* ── Heading paragraph decoration ── */
 .para-heading {
   border-top: 1px solid var(--vscode-widget-border, rgba(255, 255, 255, 0.06));

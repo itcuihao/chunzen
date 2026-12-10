@@ -211,6 +211,10 @@ export interface SyncPageTranslationMessage {
   type: 'sync-page-translation';
   pageNumber: number;
   translations: Array<{ id: string; translatedText: string }>;
+  /** 整页流式翻译进行中：面板按段增量渲染而不是整页 spinner */
+  streaming?: boolean;
+  /** 流式进度（已处理/总数，含失败段落） */
+  progress?: { current: number; total: number };
 }
 
 export interface ExportProgressMessage {

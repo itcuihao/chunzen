@@ -158,6 +158,37 @@ export function splitChineseSentences(text: string): string[] {
   return results.filter(s => s.trim().length > 0);
 }
 
+/**
+ * 把译文拆成"放出单元"：CZ 占位符（[[CZNUM_1]] 等）是原子单元不可拆，
+ * 其余每个字符（按码点）各为一个单元。供字符级打字机流式使用。
+ */
+export function translationUnits(text: string): string[] {
+  if (!text) return [];
+  const units: string[] = [];
+  const re = /\[\[CZ[A-Z]+_\d+\]\]/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    units.push(...Array.from(text.slice(last, m.index)));
+    units.push(m[0]);
+    last = re.lastIndex;
+  }
+  units.push(...Array.from(text.slice(last)));
+  return units;
+}
+
+/**
+ * 流式打字机效果：截取译文的前 units 个放出单元。
+ * 占位符作为整体放出，永远不会出现半截 [[CZ...；
+ * 渲染仍走 renderChineseParagraph 的占位符管线（按序号映射，前缀不破坏顺序）。
+ */
+export function takeTranslationPrefix(text: string, units: number): string {
+  if (!text || units <= 0) return '';
+  const all = translationUnits(text);
+  if (units >= all.length) return text;
+  return all.slice(0, units).join('');
+}
+
 export function alignSentences(
   englishSentences: Array<{ id: string; text: string }> | undefined,
   translatedText: string

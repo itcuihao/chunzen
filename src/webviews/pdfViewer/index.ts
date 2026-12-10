@@ -1133,7 +1133,8 @@ window.addEventListener('message', event => {
       break;
     }
     case 'translate-page-paragraphs-result': {
-      const cacheObj: Record<string, string> = {};
+      // 流式翻译按批推送，这里必须合并而不是整体替换
+      const cacheObj = pageTranslationsCache.get(message.pageNumber) ?? {};
       for (const item of message.translations) {
         cacheObj[item.id] = item.translatedText;
       }

@@ -23,7 +23,6 @@ export const App: FunctionComponent = () => {
   const setEngineModels = useStore((state) => state.setEngineModels);
   const setGlossaryTerms = useStore((state) => state.setGlossaryTerms);
   const setCurrentPageText = useStore((state) => state.setCurrentPageText);
-  const setCurrentPageTranslation = useStore((state) => state.setCurrentPageTranslation);
   
   const setEnginePriority = useStore((state) => state.setEnginePriority);
   const setEngineConfigs = useStore((state) => state.setEngineConfigs);
@@ -178,8 +177,9 @@ export const App: FunctionComponent = () => {
           columnsCount: msg.columnsCount,
           translations: msg.translations ? transRecord : undefined
         });
-        useStore.setState({ activeParagraphId: null });
+        useStore.setState({ activeParagraphId: null, pageTranslateStreaming: null });
         setIsTranslating(false);
+        setTranslationError('');
         break;
       }
       case 'pdf-hover': {
@@ -196,8 +196,10 @@ export const App: FunctionComponent = () => {
         for (const item of msg.translations) {
           transRecord[item.id] = item.translatedText;
         }
-        setCurrentPageTranslation(transRecord);
+        // 增量合并：流式翻译按批推送，不能覆盖已到达的段落
+        useStore.getState().mergePageTranslation(msg.pageNumber, transRecord, !!msg.streaming, msg.progress);
         setIsTranslating(false);
+        setTranslationError('');
         break;
       }
       case 'sync-bibliography': {
@@ -260,7 +262,6 @@ export const App: FunctionComponent = () => {
     setGlossaryTerms,
     setTranslationHistory,
     setCurrentPageText,
-    setCurrentPageTranslation,
     setCacheSize
   ]);
 

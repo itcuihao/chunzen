@@ -71,7 +71,14 @@ interface PanelState {
     columnsCount: number;
     translations?: Record<string, string>;
   } | null) => void;
-  setCurrentPageTranslation: (translations: Record<string, string>) => void;
+  /** 整页流式翻译状态：进行中时段落逐个浮现，而不是整页 spinner */
+  pageTranslateStreaming: { pageNumber: number; current: number; total: number } | null;
+  mergePageTranslation: (
+    pageNumber: number,
+    batch: Record<string, string>,
+    streaming: boolean,
+    progress?: { current: number; total: number }
+  ) => void;
 
   // Journal State
   journalInfo: JournalInfo | null;
@@ -159,12 +166,23 @@ export const useStore = create<PanelState>((set) => ({
   setTranslationError: (translationError) => set({ translationError }),
   currentPageText: null,
   setCurrentPageText: (currentPageText) => set({ currentPageText }),
-  setCurrentPageTranslation: (translations) =>
-    set((state) => ({
-      currentPageText: state.currentPageText
-        ? { ...state.currentPageText, translations }
-        : null
-    })),
+  pageTranslateStreaming: null,
+  mergePageTranslation: (pageNumber, batch, streaming, progress) =>
+    set((state) => {
+      // 页码不匹配的批次直接丢弃（翻页后迟到的旧页结果）
+      if (!state.currentPageText || state.currentPageText.pageNumber !== pageNumber) {
+        return state;
+      }
+      return {
+        currentPageText: {
+          ...state.currentPageText,
+          translations: { ...state.currentPageText.translations, ...batch }
+        },
+        pageTranslateStreaming: streaming
+          ? { pageNumber, current: progress?.current ?? 0, total: progress?.total ?? 0 }
+          : null
+      };
+    }),
 
   // Journal State initial
   journalInfo: null,
@@ -225,7 +243,8 @@ export const useStore = create<PanelState>((set) => ({
       engineModels: { ...state.engineModels, [engineName]: result }
     })),
   layoutMode: 'original',
-  setLayoutMode: (layoutMode) => set({ layoutMode }),
+  // 切换视图即离开出错现场：清除翻译错误，否则错误面板会一直盖住原文
+  setLayoutMode: (layoutMode) => set({ layoutMode, translationError: '' }),
   exportProgress: null,
   setExportProgress: (exportProgress) => set({ exportProgress }),
   bibliography: {},

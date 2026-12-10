@@ -1,4 +1,4 @@
-import { FunctionComponent, useState, useEffect, useMemo } from 'react';
+import { FunctionComponent, useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from '../store';
 import { 
   Languages, FileCheck, RefreshCw, Compass, Plus, Copy,
@@ -24,6 +24,7 @@ import {
   getParagraphColumnIndex,
   groupParagraphsIntoBlocks,
   alignSentences,
+  translationUnits,
   paraClass
 } from '../paragraphLayout';
 import { renderMathInText, applyHighlightsToMineruText, applyJumpLinksToMineruText } from '../mineruText';
@@ -54,6 +55,7 @@ export const TranslationTab: FunctionComponent = () => {
 
   const layoutMode = useStore((state) => state.layoutMode);
   const setLayoutMode = useStore((state) => state.setLayoutMode);
+  const pageStreaming = useStore((state) => state.pageTranslateStreaming);
   const hoverHighlightStyle = useStore((state) => state.layoutConfig?.hoverHighlightStyle ?? 'overlay');
 
   const highlights = useStore((state) => state.highlights);
@@ -381,16 +383,113 @@ export const TranslationTab: FunctionComponent = () => {
     return mineruParas.some(p => !!currentPageText?.translations?.[p.id]);
   }, [mineruParas, currentPageText?.translations]);
 
-  const hasTranslations = !!(currentPageText?.translations && Object.keys(currentPageText.translations).length > 0);
+  // 空字符串是"空段落"占位，不算已有译文
+  const hasTranslations = !!(currentPageText?.translations && Object.values(currentPageText.translations).some(t => !!t));
   const pageHasTranslations = isMineruActiveView ? hasMineruTranslations : hasTranslations;
+  const isStreamingThisPage = !!(pageStreaming && currentPageText && pageStreaming.pageNumber === currentPageText.pageNumber);
 
-  // Auto-translate on page turn if remembered mode is translation or bilingual
+  // Auto-translate on page turn if remembered mode is translation or bilingual.
+  // 流式进行中不重触发：首批结果到达前 pageHasTranslations 仍为 false。
   useEffect(() => {
     if (!currentPageText) return;
-    if ((layoutMode === 'translation' || layoutMode === 'bilingual') && !pageHasTranslations && !loading) {
+    if ((layoutMode === 'translation' || layoutMode === 'bilingual') && !pageHasTranslations && !loading && !isStreamingThisPage) {
       handleTranslatePage();
     }
-  }, [currentPageText?.pageNumber, layoutMode, pageHasTranslations]);
+  }, [currentPageText?.pageNumber, layoutMode, pageHasTranslations, isStreamingThisPage]);
+
+  // ── 字符级打字机流式 ──
+  // 后端按块/段翻译；前端把流式期间到达的译文按字符逐步放出（占位符整体放出）。
+  // 只有 streaming 标记为 true 时收到的段落进入放出队列；
+  // 缓存回放/翻页恢复（无 streaming）直接全文显示，不重播动画。
+  const [revealCounts, setRevealCounts] = useState<Record<string, number>>({});
+  const translationsRecord = currentPageText?.translations;
+  const revealPageNumber = currentPageText?.pageNumber;
+  const streamingFlag = isStreamingThisPage;
+
+  // 各段放出单元总数（字符 + 占位符 token），文本到达时算一次
+  const unitTotals = useMemo(() => {
+    const totals: Record<string, number> = {};
+    if (translationsRecord) {
+      for (const [id, text] of Object.entries(translationsRecord)) {
+        if (text) totals[id] = translationUnits(text).length;
+      }
+    }
+    return totals;
+  }, [translationsRecord]);
+
+  // 翻页时清空放出计数
+  useEffect(() => {
+    setRevealCounts({});
+  }, [revealPageNumber]);
+
+  // 流式期间新到达的段落：登记为 0 单元，进入放出队列
+  useEffect(() => {
+    if (!streamingFlag || !translationsRecord) return;
+    setRevealCounts(prev => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [id, text] of Object.entries(translationsRecord)) {
+        if (text && next[id] === undefined) {
+          next[id] = 0;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [translationsRecord, streamingFlag]);
+
+  // 是否还有段落未放完（作为定时器开关，避免每 tick 重建 interval 造成节奏抖动）
+  const hasPendingReveal = Object.entries(revealCounts).some(
+    ([id, shown]) => (unitTotals[id] ?? 0) > shown
+  );
+
+  // 放出定时器：每 30ms 一批。步长自适应：目标 ~2 秒放完一段，
+  // 短段每批 2 字符（细腻），长段自动加大步长，不拖节奏。
+  useEffect(() => {
+    if (!hasPendingReveal) return;
+    const TICK_MS = 30;
+    const TARGET_TICKS = 66; // ~2s
+    const timer = setInterval(() => {
+      setRevealCounts(prev => {
+        const next = { ...prev };
+        let changed = false;
+        for (const [id, shown] of Object.entries(prev)) {
+          const total = unitTotals[id] ?? 0;
+          if (shown < total) {
+            const step = Math.max(2, Math.ceil(total / TARGET_TICKS));
+            next[id] = Math.min(total, shown + step);
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, TICK_MS);
+    return () => clearInterval(timer);
+  }, [hasPendingReveal, unitTotals]);
+
+  // 单元切分缓存：打字机每 30ms 重渲染，避免对全文重复切分
+  const unitsCacheRef = useRef<{ record: unknown; map: Map<string, string[]> }>({ record: null, map: new Map() });
+  const unitsFor = (paraId: string, full: string): string[] => {
+    if (unitsCacheRef.current.record !== translationsRecord) {
+      unitsCacheRef.current = { record: translationsRecord, map: new Map() };
+    }
+    let units = unitsCacheRef.current.map.get(paraId);
+    if (!units) {
+      units = translationUnits(full);
+      unitsCacheRef.current.map.set(paraId, units);
+    }
+    return units;
+  };
+
+  /** 渲染用译文：队列中的段落只给前 N 个单元；未登记（缓存回放等）直接全文 */
+  const revealedTranslationFast = (paraId: string, full: string): string => {
+    if (!full) return '';
+    const shown = revealCounts[paraId];
+    if (shown === undefined) return full;
+    const units = unitsFor(paraId, full);
+    if (shown >= units.length) return full;
+    return units.slice(0, shown).join('');
+  };
 
   const annotatedParagraphs: AnnotatedPara[] = useMemo(() => {
     if (!currentPageText?.paragraphs) return [];
@@ -683,11 +782,32 @@ export const TranslationTab: FunctionComponent = () => {
       return <div key={para.id} className="opacity-0 pointer-events-none" style={{ height: `${h}px` }} aria-hidden />;
     }
     const className = paraClass(para, 'zh', prevPara);
-    const translated = currentPageText!.translations?.[para.id] || '';
+    const translatedFull = currentPageText!.translations?.[para.id] || '';
     if (para.blockType === 'table') {
-      return wrapHoverableParagraph(para, renderTableRow(`${para.id}-zh`, translated || para.text, className));
+      return wrapHoverableParagraph(para, renderTableRow(`${para.id}-zh`, translatedFull || para.text, className));
     }
-    return wrapHoverableParagraph(para, <p className={className}>{renderChineseParagraph(para, translated)}</p>);
+    // 流式进行中：尚未译出的段落显示淡色原文占位，译到后逐句浮现
+    if (!translatedFull && isStreamingThisPage) {
+      return wrapHoverableParagraph(
+        para,
+        <p className={`${className} opacity-40 animate-pulse`}>{renderEnglishParagraph(para)}</p>
+      );
+    }
+    const translated = revealedTranslationFast(para.id, translatedFull);
+    // 译文已到达但尚未放出第一句：骨架占位，避免空白闪烁
+    if (translatedFull && !translated) {
+      return wrapHoverableParagraph(
+        para,
+        <div className="flex flex-col gap-1.5 animate-pulse opacity-50 py-1" aria-hidden>
+          <div className="h-2.5 bg-secondary/60 rounded w-11/12"></div>
+          <div className="h-2.5 bg-secondary/60 rounded w-3/5"></div>
+        </div>
+      );
+    }
+    return wrapHoverableParagraph(
+      para,
+      <p className={translated ? `${className} cz-para-appear` : className}>{renderChineseParagraph(para, translated)}</p>
+    );
   };
 
   const renderBilingualParagraphNode = (para: AnnotatedPara, prevPara?: AnnotatedPara) => {
@@ -706,7 +826,8 @@ export const TranslationTab: FunctionComponent = () => {
       const h = Math.max(4, Math.min(220, para.height || para.fontSize || 12));
       return <div key={para.id} className="opacity-0 pointer-events-none" style={{ height: `${h}px` }} aria-hidden />;
     }
-    const translation = currentPageText!.translations?.[para.id];
+    const translationFull = currentPageText!.translations?.[para.id];
+    const translation = translationFull ? revealedTranslationFast(para.id, translationFull) : translationFull;
     return wrapHoverableParagraph(
       para,
       <div className="mb-4 pb-3 border-b border-border/20 last:border-0">
@@ -717,15 +838,20 @@ export const TranslationTab: FunctionComponent = () => {
               {renderEnglishParagraph(para)}
             </p>
           )}
-        {translation && (
+        {translation ? (
           para.blockType === 'table'
             ? renderTableRow(`${para.id}-zh`, translation, `${paraClass(para, 'bi-zh', prevPara)} mt-1 border-l-2 border-primary/20 pl-3`)
             : (
-              <p className={`${paraClass(para, 'bi-zh', prevPara)} mt-1 border-l-2 border-primary/20 pl-3`}>
+              <p className={`${paraClass(para, 'bi-zh', prevPara)} mt-1 border-l-2 border-primary/20 pl-3 cz-para-appear`}>
                 {renderChineseParagraph(para, translation)}
               </p>
             )
-        )}
+        ) : (isStreamingThisPage || (translationFull && !translation)) ? (
+          <div className="mt-1 border-l-2 border-primary/20 pl-3 flex flex-col gap-1.5 animate-pulse opacity-50" aria-hidden>
+            <div className="h-2.5 bg-secondary/60 rounded w-11/12"></div>
+            <div className="h-2.5 bg-secondary/60 rounded w-3/5"></div>
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -1097,8 +1223,22 @@ export const TranslationTab: FunctionComponent = () => {
         </div>
       )} */}
 
+      {/* Partial failure banner: some paragraphs translated, some failed */}
+      {error && (pageHasTranslations || isStreamingThisPage) && (
+        <div className="bg-error/5 border border-error/20 rounded-lg p-2.5 flex items-start justify-between gap-2 text-[10px] text-error font-semibold animate-in slide-in-from-top duration-200">
+          <span className="break-all leading-relaxed">{error}</span>
+          <button
+            onClick={() => useStore.setState({ translationError: '' })}
+            title="忽略此提示"
+            className="bg-transparent border-0 cursor-pointer text-error/70 hover:text-error flex-shrink-0 p-0.5"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
       {/* The Academic PDF Paper Sheet */}
-      <article 
+      <article
         onClick={handleArticleClick}
         className={`relative bg-editor-bg border border-border/80 shadow-md rounded-md p-6 min-h-[300px] flex flex-col justify-between transition-all duration-300 ${
           hoverHighlightStyle === 'bar' ? 'hover-highlight-bar' : 'hover-highlight-overlay'
@@ -1114,17 +1254,22 @@ export const TranslationTab: FunctionComponent = () => {
             {currentPageText && ` (PAGE ${currentPageText.pageNumber})`}
           </span>
           <div className="flex items-center gap-2">
-            {pageHasTranslations && layoutMode !== 'original' && (
+            {isStreamingThisPage && layoutMode !== 'original' && pageStreaming ? (
+              <span className="inline-flex items-center gap-1 text-[8px] font-bold px-1.5 py-0.5 bg-primary/10 border border-primary/20 text-primary rounded">
+                <RefreshCw className="w-2 h-2 animate-spin" />
+                翻译中 {pageStreaming.current}/{pageStreaming.total}
+              </span>
+            ) : pageHasTranslations && layoutMode !== 'original' ? (
               <span className="inline-flex items-center gap-1 text-[8px] font-bold px-1.5 py-0.5 bg-primary/10 border border-primary/20 text-primary rounded">
                 TRANSLATED
               </span>
-            )}
+            ) : null}
           </div>
         </div>
 
         {/* Main Document Content */}
         <div className="flex-1 flex flex-col justify-start">
-          {loading ? (
+          {loading && !isStreamingThisPage ? (
             <div className="flex-grow flex flex-col items-center justify-center py-16 text-center animate-in fade-in duration-300">
               <div className="relative mb-6">
                 {/* Spinning Outer Ring */}
@@ -1143,7 +1288,8 @@ export const TranslationTab: FunctionComponent = () => {
                 <div className="h-3 bg-secondary/50 rounded w-4/5"></div>
               </div>
             </div>
-          ) : error ? (
+          ) : error && !isStreamingThisPage && !pageHasTranslations ? (
+            // 只有整页一无所获时才用错误页占满；部分失败时保留已译内容，错误提示见下方横幅
             <div className="p-3.5 rounded bg-error/10 border border-error/20 text-error text-xs leading-relaxed font-mono">
               {error}
             </div>
@@ -1151,7 +1297,7 @@ export const TranslationTab: FunctionComponent = () => {
             isMineruActiveView ? (
               layoutMode === 'original' ? (
                 renderMineruLayout()
-              ) : !pageHasTranslations ? (
+              ) : !pageHasTranslations && !isStreamingThisPage ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4 animate-in fade-in duration-300">
                   <Languages className="w-12 h-12 mb-4 text-primary/70 stroke-[1.2]" />
                   <h3 className="font-zhSerif text-base font-bold text-foreground mb-2">整页学术翻译 (AI 排版)</h3>
@@ -1182,7 +1328,7 @@ export const TranslationTab: FunctionComponent = () => {
                     </p>
                   </div>
                 )
-              ) : !pageHasTranslations ? (
+              ) : !pageHasTranslations && !isStreamingThisPage ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4 animate-in fade-in duration-300">
                   <Languages className="w-12 h-12 mb-4 text-primary/70 stroke-[1.2]" />
                   <h3 className="font-zhSerif text-base font-bold text-foreground mb-2">整页学术翻译</h3>

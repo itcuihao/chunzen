@@ -5,6 +5,7 @@ import { GlossaryService } from './glossaryService';
 import { getActiveTranslationPriority, getDisabledEngineSet, getEngines } from './engines/registry';
 import { applyGlossary } from './glossaryPostProcess';
 import { encodeCacheEntry, decodeCacheEntry } from './translationCacheEntry';
+import { chunkTextForTranslate } from './translateChunks';
 
 /**
  * 翻译服务 — 多引擎自动降级与术语表动态集成
@@ -31,8 +32,39 @@ export class TranslationService {
       return { text: cached.text, engine: cached.engine, cached: true };
     }
 
+    // 超长段落按句分块翻译（百度约 30KB 起静默截断），块间稍作停顿避免撞 QPS。
+    // 块边界原本只是句间空白，译文用空格连接即可，前端按中文句末标点重新分句。
+    const chunks = chunkTextForTranslate(trimmed);
+    const parts: string[] = [];
+    let engineName = '';
+    let allCached = true;
+    for (let i = 0; i < chunks.length; i++) {
+      const part = await this.translateSingle(chunks[i]);
+      parts.push(part.text);
+      engineName = part.engine;
+      allCached = allCached && part.cached;
+      if (i < chunks.length - 1 && !part.cached) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }
+    }
+    // 中文句末标点后不加空格，其余边界补一个空格
+    const combined = parts.reduce((acc, part) => {
+      if (!acc) return part;
+      return /[。！？]$/.test(acc) ? acc + part : acc + ' ' + part;
+    }, '');
+    this.cache.set(trimmed, encodeCacheEntry(engineName, combined));
+    return { text: combined, engine: engineName, cached: chunks.length > 1 && allCached };
+  }
+
+  /** 单块翻译：引擎按优先级降级。块粒度缓存让重试只需补缺失的块。 */
+  private async translateSingle(text: string): Promise<TranslationResult> {
+    const cached = this.getCachedEntry(text);
+    if (cached) {
+      return { text: cached.text, engine: cached.engine, cached: true };
+    }
+
     // 只选择本段中出现的术语
-    const matchingTerms = this.glossaryService.getMatchingTerms(trimmed);
+    const matchingTerms = this.glossaryService.getMatchingTerms(text);
     const errors: string[] = [];
 
     for (const engineName of getActiveTranslationPriority()) {
@@ -40,9 +72,9 @@ export class TranslationService {
       if (!engine || !engine.isConfigured()) continue;
 
       try {
-        const result = await this.runEngine(engine, trimmed, matchingTerms);
+        const result = await this.runEngine(engine, text, matchingTerms);
         if (result) {
-          this.cache.set(trimmed, encodeCacheEntry(engine.name, result));
+          this.cache.set(text, encodeCacheEntry(engine.name, result));
           return { text: result, engine: engine.displayName, cached: false };
         }
       } catch (err) {
