@@ -31,7 +31,7 @@
 ## Why ChunZen
 
 - **Layout-aware streaming bilingual translation** — ChunZen extracts the PDF text layer, detects columns, headings, captions, tables and references, then streams a sentence-aligned translation into the side panel with a character-level typewriter reveal. Switch between source only, translation only, and bilingual side-by-side views, with two-way hover highlighting between the PDF and the translated paragraphs.
-- **Contextual AI explanations and terminology management** — Select any word, phrase or sentence in the translation panel to get an AI explanation (translation first, then meaning and background), highlight it, attach a note, or save it as a glossary term. A built-in glossary ships with 60+ academic terms across AI/CS, biomedicine, chemistry, physics and general academia, with CSV/TSV/TXT/JSON import.
+- **Contextual AI explanations and terminology management** — Select any word, phrase or sentence in the translation panel to get an AI explanation (translation first, then meaning and background), highlight it, attach a note, or save it as a glossary term. A built-in glossary ships with 59 built-in academic terms across AI/CS, biomedicine, chemistry, physics and general academia, with CSV/TSV/TXT/JSON import.
 - **Journal metrics lookup** — ChunZen extracts the DOI/ISSN from the first page, queries journal data sources, and displays the impact factor, CAS ranking, JCR quartile, early-warning status, self-citation rate and more in the Journal tab.
 - **Bring-Your-Own-Key (BYOK) privacy** — There is no vendor-hosted backend. Your API keys stay in your local VS Code settings, and requests go directly from your machine to the endpoint you configure. Works with any OpenAI-compatible provider, including xAI Grok via the xAI API.
 
@@ -50,7 +50,7 @@
    </p>
 
 2. **Open a PDF.** Open any `.pdf` file with VS Code. ChunZen takes over rendering with its bundled PDF.js custom editor and opens the side panel with the extracted source text.
-3. **Configure a translation engine.** Open the **Settings** tab in the right panel and add a profile for your provider (see the xAI Grok walkthrough below), or configure Baidu Translate, DeepL, or a custom HTTP endpoint.
+3. **Configure a translation engine.** Open the **Settings** tab in the right panel and add a profile for your provider (see the xAI Grok walkthrough below), or configure Baidu Translate or a custom HTTP endpoint.
 4. **Translate and explore.** Go to the **Translation** tab and click **Translate Page** (or enable auto-translate) to get the bilingual view, then select text in the panel to use **AI Explain**, highlights, notes and glossary terms.
 
 ### Configure xAI (Grok) in two minutes
@@ -88,7 +88,6 @@ Built-in presets (one-click form fill, never a silent default):
 
 Additional engines:
 
-- **DeepL** — API key from DeepL; supports both Free and Pro endpoints.
 - **Baidu Translate** — App ID and secret key from the Baidu Translate Open Platform.
 - **Custom HTTP endpoint** — Configure URL, headers, a body template with `{{text}}`, and a JSON response path.
 
@@ -119,7 +118,7 @@ ChunZen does not operate any backend server and does not collect telemetry or us
 
 - **API keys** are stored only in your local VS Code settings. They are never logged, never posted to the side panel, and never included in error messages.
 - **During translation and AI explanation**, the text of the PDF you are reading is sent directly from your machine to the model endpoint you configured (for example, `https://api.x.ai/v1`), using the API key you entered for that profile.
-- **During journal lookup**, when the feature is enabled, only the DOI/ISSN extracted from the PDF (and the resulting metadata query) is sent to the third-party journal data sources: AbleSci (`ablesci`) by default, or LetPub if selected.
+- **During journal lookup**, when the feature is enabled, the DOI/ISSN extracted from the PDF is first sent to the CrossRef API (falling back to the OpenAlex API on failure) to resolve paper and journal metadata; the resulting journal name/ISSN is then sent to AbleSci (`ablesci`, the default) or LetPub, with automatic failover between the two.
 - **Local data** such as translation cache, history, glossary, highlights and notes is kept in VS Code local storage and on your disk; nothing is uploaded to the author.
 
 If you use a relay or custom endpoint, that third party receives the same request text and key, so only configure providers you trust.
@@ -133,10 +132,10 @@ Keys are stored in your local VS Code settings and are only sent to the Base URL
 Reading PDFs works offline: PDF.js, its worker, CMaps and standard fonts are bundled with the extension, so no CDN is contacted. Translation, AI explanations, model fetching and journal lookup require network access to your configured provider (or journal data source).
 
 **Which model services are supported?**
-Any OpenAI-compatible `chat/completions` endpoint, including xAI Grok, OpenAI, OpenRouter, DeepSeek, BigModel (Zhipu), SiliconFlow and self-hosted or relay services, plus DeepL, Baidu Translate and a custom HTTP endpoint. Only the OpenAI-compatible chat-completions format is supported for LLM engines; Anthropic's native message format is not.
+Any OpenAI-compatible `chat/completions` endpoint, including xAI Grok, OpenAI, OpenRouter, DeepSeek, BigModel (Zhipu), SiliconFlow and self-hosted or relay services, plus Baidu Translate and a custom HTTP endpoint. Only the OpenAI-compatible chat-completions format is supported for LLM engines; Anthropic's native message format is not.
 
 **What data leaves my machine?**
-Only what is needed for the feature you invoke: PDF text sent to your configured model endpoint for translation or AI explanation, and the extracted DOI/ISSN sent to the journal data source when journal lookup is enabled. There is no author-operated server.
+Only what is needed for the feature you invoke: PDF text sent to your configured model endpoint for translation or AI explanation, and the extracted DOI/ISSN sent to CrossRef (or OpenAlex as a fallback) for metadata resolution followed by the journal data source (AbleSci or LetPub) when journal lookup is enabled. There is no author-operated server.
 
 **A request fails with "fetch failed" or times out. How do I troubleshoot?**
 1. Check the Base URL and API key, then click **Test This Profile** — the error card shows the actual URL attempted, the HTTP status and a hint.
@@ -164,7 +163,7 @@ Only what is needed for the feature you invoke: PDF text sent to your configured
 | `ChunZen: Open Translation Panel` | Open or focus the side translation and journal panel |
 | `ChunZen: Focus Reader and Translation` | Bring the PDF and the translation panel back to the foreground |
 | `ChunZen: Open with ChunZen PDF Reader` | Open a PDF with the ChunZen custom editor |
-| `ChunZen: Capture Figure Region on Current Page` | Capture the figure region of the current page as a PNG |
+| `ChunZen: Capture Figure Region on Current Page` | Capture the current PDF page as a high-resolution PNG |
 | `ChunZen: Clear Translation Cache` | Clear the local translation cache |
 | `ChunZen: Configure Translation Engines` | Jump to the translation engine settings |
 

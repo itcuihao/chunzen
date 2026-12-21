@@ -841,7 +841,7 @@ document.addEventListener('keydown', e => {
       goToPage(currentPage - 1, 'bottom');
       e.preventDefault();
     }
-  } else if (e.key === 'Space') {
+  } else if (e.key === ' ' || e.code === 'Space') {
     if (e.shiftKey) {
       if (isAtTop) {
         goToPage(currentPage - 1, 'bottom');
