@@ -10,7 +10,8 @@
 
 <p align="center">
   <a href="https://github.com/itcuihao/chunzen/actions/workflows/ci.yml"><img src="https://github.com/itcuihao/chunzen/actions/workflows/ci.yml/badge.svg" alt="CI workflow status" /></a>
-  <img src="https://img.shields.io/badge/version-0.1.8-blue" alt="Version 0.1.8" />
+  <a href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen"><img src="https://img.shields.io/visual-studio-marketplace/v/HaoC.chunzen" alt="VS Code Marketplace version" /></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen"><img src="https://img.shields.io/visual-studio-marketplace/i/HaoC.chunzen" alt="VS Code Marketplace installs" /></a>
   <img src="https://img.shields.io/badge/VS%20Code-%3E%3D1.85.0-blue" alt="Requires VS Code 1.85.0 or later" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" />
 </p>
@@ -24,7 +25,7 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/summary.png" alt="ChunZen side-by-side academic PDF reader with bilingual translation panel" />
+  <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/demo.gif" alt="ChunZen demo: opening a PDF in VS Code, streaming bilingual translation, selecting text for an AI explanation, and looking up journal metrics" />
 </p>
 
 ## Why ChunZen
@@ -32,20 +33,25 @@
 - **Layout-aware streaming bilingual translation** — ChunZen extracts the PDF text layer, detects columns, headings, captions, tables and references, then streams a sentence-aligned translation into the side panel with a character-level typewriter reveal. Switch between source only, translation only, and bilingual side-by-side views, with two-way hover highlighting between the PDF and the translated paragraphs.
 - **Contextual AI explanations and terminology management** — Select any word, phrase or sentence in the translation panel to get an AI explanation (translation first, then meaning and background), highlight it, attach a note, or save it as a glossary term. A built-in glossary ships with 60+ academic terms across AI/CS, biomedicine, chemistry, physics and general academia, with CSV/TSV/TXT/JSON import.
 - **Journal metrics lookup** — ChunZen extracts the DOI/ISSN from the first page, queries journal data sources, and displays the impact factor, CAS ranking, JCR quartile, early-warning status, self-citation rate and more in the Journal tab.
-- **Bring-Your-Own-Key (BYOK) privacy** — There is no vendor-hosted backend. Your API keys stay in your local VS Code settings, and requests go directly from your machine to the endpoint you configure.
+- **Bring-Your-Own-Key (BYOK) privacy** — There is no vendor-hosted backend. Your API keys stay in your local VS Code settings, and requests go directly from your machine to the endpoint you configure. Works with any OpenAI-compatible provider, including xAI Grok via the xAI API.
 
 ## Quick Start
 
-1. **Download the extension.** Grab the latest `chunzen-*.vsix` from [GitHub Releases](https://github.com/itcuihao/chunzen/releases).
-2. **Install the VSIX.** In VS Code, open the Extensions view (`Cmd+Shift+X` or `Ctrl+Shift+X`), click the `...` menu in the top-right corner, and choose **Install from VSIX...**.
+1. **Install from the VS Code Marketplace.** Search for `ChunZen` in the VS Code Extensions view (`Cmd+Shift+X` or `Ctrl+Shift+X`), or open the [Marketplace page](https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen) and click **Install**. You can also install from the command line:
+
+   ```bash
+   code --install-extension HaoC.chunzen
+   ```
+
+   **Alternative: manual VSIX install.** Download the latest `chunzen-*.vsix` from [GitHub Releases](https://github.com/itcuihao/chunzen/releases), then in VS Code open the Extensions view, click the `...` menu in the top-right corner, and choose **Install from VSIX...**.
 
    <p align="center">
      <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/install.png" alt="Installing the ChunZen VSIX package from the VS Code Extensions view" />
    </p>
 
-3. **Open a PDF.** Open any `.pdf` file with VS Code. ChunZen takes over rendering with its bundled PDF.js custom editor and opens the side panel with the extracted source text.
-4. **Configure a translation engine.** Open the **Settings** tab in the right panel and add a profile for your provider (see the xAI Grok walkthrough below), or configure Baidu Translate, DeepL, or a custom HTTP endpoint.
-5. **Translate and explore.** Go to the **Translation** tab and click **Translate Page** (or enable auto-translate) to get the bilingual view, then select text in the panel to use **AI Explain**, highlights, notes and glossary terms.
+2. **Open a PDF.** Open any `.pdf` file with VS Code. ChunZen takes over rendering with its bundled PDF.js custom editor and opens the side panel with the extracted source text.
+3. **Configure a translation engine.** Open the **Settings** tab in the right panel and add a profile for your provider (see the xAI Grok walkthrough below), or configure Baidu Translate, DeepL, or a custom HTTP endpoint.
+4. **Translate and explore.** Go to the **Translation** tab and click **Translate Page** (or enable auto-translate) to get the bilingual view, then select text in the panel to use **AI Explain**, highlights, notes and glossary terms.
 
 ### Configure xAI (Grok) in two minutes
 
@@ -53,6 +59,14 @@
 2. Create an API key in the [xAI Console](https://console.x.ai/) and paste it into the API Key field.
 3. Click **Fetch Models** next to the model field. ChunZen queries `/models` on the configured endpoint, lets you filter the list by keyword, and fills in the model you select.
 4. Click **Test This Profile**. On success, ChunZen shows the response and you can start translating. On failure, it reports the actual request URL, HTTP status and a concrete suggestion for what to fix.
+
+**Custom / Relay & `settings.json`** — If you reach Grok through a proxy or relay service, pick the **Custom / Relay** preset and enter its Base URL instead. If you prefer editing settings by hand, configure `chunzen.translation.openai.profiles` directly in VS Code's `settings.json`:
+
+```json
+"chunzen.translation.openai.profiles": [
+  { "name": "xAI Grok", "baseUrl": "https://api.x.ai/v1", "apiKey": "<your-xai-api-key>", "model": "<selected-grok-model>" }
+]
+```
 
 ChunZen is an independent open-source project and is not affiliated with or endorsed by xAI, OpenAI, OpenRouter or any other model provider.
 

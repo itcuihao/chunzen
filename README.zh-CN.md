@@ -14,13 +14,14 @@
 
 <p align="center">
   <a href="https://github.com/itcuihao/chunzen/actions/workflows/ci.yml"><img src="https://github.com/itcuihao/chunzen/actions/workflows/ci.yml/badge.svg" alt="CI 工作流状态" /></a>
-  <img src="https://img.shields.io/badge/version-0.1.8-blue" alt="版本 0.1.8" />
+  <a href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen"><img src="https://img.shields.io/visual-studio-marketplace/v/HaoC.chunzen" alt="VS Code Marketplace 版本" /></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen"><img src="https://img.shields.io/visual-studio-marketplace/i/HaoC.chunzen" alt="VS Code Marketplace 安装量" /></a>
   <img src="https://img.shields.io/badge/VSCode-%3E%3D1.85.0-blue" alt="VSCode 1.85.0 及以上" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT 许可证" />
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/summary.png" alt="春蝉侧边栏双语对照阅读预览" />
+  <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/demo.gif" alt="春蝉演示：打开 PDF、流式双语翻译、划词 AI 释义与期刊信息查询" />
 </p>
 
 ## 功能特性
@@ -79,15 +80,20 @@
 
 ## 快速开始
 
-1. 在项目的 **Releases** 页面下载最新打包的 `chunzen-*.vsix` 插件文件。
-2. 打开 VS Code，进入扩展视图（`Cmd+Shift+X` 或 `Ctrl+Shift+X`），点击右上角的 `...` 更多操作菜单，选择 **从 VSIX 安装... (Install from VSIX...)**，导入下载好的 `.vsix` 文件完成安装。
+1. 从 **VS Code Marketplace** 一键安装：在 VS Code 扩展视图（`Cmd+Shift+X` 或 `Ctrl+Shift+X`）搜索 `ChunZen`，或访问 [Marketplace 页面](https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen) 点击 **Install**，也可以在终端运行：
+
+   ```bash
+   code --install-extension HaoC.chunzen
+   ```
+
+   备选离线安装：在项目的 **Releases** 页面下载最新打包的 `chunzen-*.vsix` 插件文件，打开 VS Code，进入扩展视图，点击右上角的 `...` 更多操作菜单，选择 **从 VSIX 安装... (Install from VSIX...)**，导入下载好的 `.vsix` 文件完成安装。
 
    <p align="center">
      <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/install.png" alt="在 VS Code 扩展视图中从 VSIX 安装春蝉插件" />
    </p>
 
-3. 用 VS Code 打开任意 `.pdf` 文件，春蝉会自动接管渲染，并在右侧同步展示排版后的原文视图。
-4. 在右侧 **设置** 中配置翻译引擎的 API Key（例如下方的新增预设），回到 **翻译** 标签页点击 **翻译整页**（或开启自动翻译），即可生成译文与双语对照；在右侧划选词句可使用 **AI 解释**、高亮与笔记功能。
+2. 用 VS Code 打开任意 `.pdf` 文件，春蝉会自动接管渲染，并在右侧同步展示排版后的原文视图。
+3. 在右侧 **设置** 中配置翻译引擎的 API Key（例如下方的新增预设），回到 **翻译** 标签页点击 **翻译整页**（或开启自动翻译），即可生成译文与双语对照；在右侧划选词句可使用 **AI 解释**、高亮与笔记功能。
 
 ### 快速配置 xAI (Grok)
 
@@ -95,6 +101,14 @@
 2. 在 [xAI Console](https://console.x.ai/) 创建 API Key 并填入。
 3. 点击模型输入框旁的 **拉取模型**，从 `/models` 返回的列表中筛选并点选当前可用模型。
 4. 点击 **测试此配置** 验证连接；失败时会显示实际请求地址、状态码与排查建议。
+
+**自定义 / 中转站与 `settings.json`** — 如果通过代理或中转站访问 Grok，可选 **Custom / Relay** 预设并填入对应 Base URL；偏好手动配置的开发者也可以直接在 VS Code 的 `settings.json` 中配置 `chunzen.translation.openai.profiles`：
+
+```json
+"chunzen.translation.openai.profiles": [
+  { "name": "xAI Grok", "baseUrl": "https://api.x.ai/v1", "apiKey": "<your-xai-api-key>", "model": "<selected-grok-model>" }
+]
+```
 
 春蝉是独立开源项目，与 xAI、OpenAI、OpenRouter 等模型服务商没有官方合作或背书关系。
 
