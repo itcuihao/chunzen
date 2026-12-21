@@ -2,7 +2,7 @@
   "name": "chunzen",
   "displayName": "%chunzen.displayName%",
   "description": "%chunzen.description%",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "publisher": "HaoC",
   "repository": {
     "type": "git",
