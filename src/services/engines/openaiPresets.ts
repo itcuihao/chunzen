@@ -30,6 +30,30 @@ export const OPENAI_PRESETS: readonly OpenAiPreset[] = [
     note: '中转站或自建服务：Base URL 与模型名按你拿到的说明填写。根地址、带 /v1 的地址、完整 /chat/completions 地址都能识别。'
   },
   {
+    id: 'xai',
+    label: 'xAI (Grok)',
+    baseUrl: 'https://api.x.ai/v1',
+    model: '',
+    keyUrl: 'https://console.x.ai/',
+    note: '在 xAI Console 创建 API Key 后，点击「拉取模型」从 /models 动态选择当前可用的 Grok 模型。'
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    model: '',
+    keyUrl: 'https://platform.openai.com/api-keys',
+    note: '在 OpenAI 控制台创建 API Key 后，点击「拉取模型」选择当前账号可用的模型。'
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: '',
+    keyUrl: 'https://openrouter.ai/keys',
+    note: '支持多厂商聚合模型：创建 API Key 后点击「拉取模型」选择当前可用的模型。'
+  },
+  {
     id: 'deepseek',
     label: 'DeepSeek 官方',
     baseUrl: 'https://api.deepseek.com',

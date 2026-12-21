@@ -10,6 +10,7 @@ __pycache__/
 scratch/
 test-page7.mjs
 pdf/
+pdf/*.pdf
 implementation_plan.md
 README.html
 

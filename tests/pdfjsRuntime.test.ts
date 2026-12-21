@@ -23,7 +23,7 @@ const require = createRequire(import.meta.url);
 const ROOT = join(import.meta.dirname, '..');
 
 const SAMPLE = join(ROOT, 'pdf/test_1page.pdf');
-const SAMPLE_CJK = join(ROOT, 'pdf/Long non-coding RNAs- definitions, functions, challenges and recommendations.pdf');
+const SAMPLE_CJK = join(ROOT, 'pdf/sample-lncrna.pdf');
 
 const DIST_LIB = join(ROOT, 'dist/pdfjs/pdf.min.js');
 const DIST_WORKER = join(ROOT, 'dist/pdfjs/pdf.worker.min.js');

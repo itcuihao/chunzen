@@ -121,13 +121,19 @@ test('OpenAiRequestError: 携带请求地址、状态码与建议', () => {
 
 // ── 服务商预设 ──
 
-test('具体预设本身是合法地址与合法模型名（模型名不能为空、不能含空格）', () => {
+test('具体预设本身是合法地址与合法模型名（动态拉取预设有意为空，其余不能含空格）', () => {
   assert.ok(OPENAI_PRESETS.length >= 3);
   const concrete = OPENAI_PRESETS.filter(isConcretePreset);
   assert.ok(concrete.length >= 3, '至少要保留几个开箱可用的服务商');
+  const dynamicModelPresets = new Set(['xai', 'openai', 'openrouter']);
   for (const preset of concrete) {
     assert.match(preset.baseUrl, /^https:\/\//, `${preset.id} baseUrl`);
-    assert.ok(preset.model.trim() === preset.model && preset.model.length > 0, `${preset.id} model`);
+    assert.ok(preset.model.trim() === preset.model, `${preset.id} model 含空白`);
+    if (dynamicModelPresets.has(preset.id)) {
+      assert.equal(preset.model, '', `${preset.id} 应留空模型名以动态拉取`);
+    } else {
+      assert.ok(preset.model.length > 0, `${preset.id} model`);
+    }
     assert.ok(preset.keyUrl.startsWith('https://'), `${preset.id} keyUrl`);
   }
 });
@@ -166,13 +172,16 @@ test('预设默认模型名是当前官方 ID，不是已下线/版本号', () =
   }
 });
 
-test('不提供 Kimi / OpenAI 官方预设', () => {
-  // 这两家被明确移除：前者按需临时申请，后者国内基本走中转站
-  for (const id of ['moonshot', 'kimi', 'openai']) {
+test('不提供 Kimi / Moonshot 预设（已正式支持 OpenAI / xAI / OpenRouter）', () => {
+  // Kimi 按需临时申请，不提供内置预设；OpenAI、xAI、OpenRouter 已正式支持
+  for (const id of ['moonshot', 'kimi']) {
     assert.equal(findPreset(id), undefined, `不应存在 ${id} 预设`);
   }
+  for (const id of ['openai', 'xai', 'openrouter']) {
+    assert.ok(findPreset(id), `应存在 ${id} 预设`);
+  }
   const urls = OPENAI_PRESETS.map(p => p.baseUrl).join(' ');
-  assert.ok(!/moonshot|api\.openai\.com/.test(urls), '不应残留 Kimi / OpenAI 官方地址');
+  assert.ok(!/moonshot|kimi/.test(urls), '不应残留 Kimi / Moonshot 地址');
 });
 
 test('预设地址互不重复，且 findPreset/detectPreset 可双向对应', () => {

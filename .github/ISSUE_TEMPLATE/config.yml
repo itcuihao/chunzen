@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/itcuihao/chunzen#readme
+    about: Read the README for setup, providers and troubleshooting.
+  - name: Questions and Discussions
+    url: https://github.com/itcuihao/chunzen/issues
+    about: Ask a question or start a discussion with the community.

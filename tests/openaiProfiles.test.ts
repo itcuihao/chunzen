@@ -13,6 +13,24 @@ describe('openaiProfiles & presets', () => {
     assert.equal(OPENAI_PRESETS[0]?.id, 'custom');
   });
 
+  it('内置 xAI (Grok)、OpenAI、OpenRouter 国际预设，且模型留空以动态拉取', () => {
+    const xai = OPENAI_PRESETS.find((p) => p.id === 'xai');
+    assert.equal(xai?.baseUrl, 'https://api.x.ai/v1');
+    assert.equal(xai?.model, '');
+    assert.ok((xai?.keyUrl ?? '').length > 0);
+    assert.match(xai?.label ?? '', /xAI \(Grok\)/);
+
+    const openai = OPENAI_PRESETS.find((p) => p.id === 'openai');
+    assert.equal(openai?.baseUrl, 'https://api.openai.com/v1');
+    assert.equal(openai?.model, '');
+    assert.ok((openai?.keyUrl ?? '').length > 0);
+
+    const openrouter = OPENAI_PRESETS.find((p) => p.id === 'openrouter');
+    assert.equal(openrouter?.baseUrl, 'https://openrouter.ai/api/v1');
+    assert.equal(openrouter?.model, '');
+    assert.ok((openrouter?.keyUrl ?? '').length > 0);
+  });
+
   it('parseOpenAiProfiles 规范化字段并去重 ID', () => {
     const raw = JSON.stringify([
       { id: 'p1', name: 'A', baseUrl: ' https://a.com/v1 ', apiKey: ' k1 ', model: ' m1 ' },

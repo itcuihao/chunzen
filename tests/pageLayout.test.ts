@@ -24,7 +24,7 @@ interface Sample {
 const SAMPLES: Sample[] = [
   {
     id: 'circrna',
-    file: 'pdf/circRNAs in Cancer (Patop, Ines Lucia Kadener, Sebastian) (Z-Library).pdf',
+    file: 'pdf/sample-circrna.pdf',
     pages: [
       { page: 1, why: '首页：双栏、标题、摘要、小节标题' },
       { page: 2, why: '图下方双栏正文、页眉/作者区被跳过' },
@@ -34,7 +34,7 @@ const SAMPLES: Sample[] = [
   },
   {
     id: 'lncrna',
-    file: 'pdf/Long non-coding RNAs- definitions, functions, challenges and recommendations.pdf',
+    file: 'pdf/sample-lncrna.pdf',
     pages: [
       { page: 1, why: '首页：单栏版式' },
       { page: 3, why: '双栏纯正文' },
