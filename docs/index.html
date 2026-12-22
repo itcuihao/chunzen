@@ -776,6 +776,56 @@
       text-underline-offset: 3px;
     }
 
+    .footer-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      margin-top: 18px;
+      font-size: 12.5px;
+      color: var(--faint);
+    }
+
+    .footer-version {
+      display: inline-flex;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.6;
+      letter-spacing: 0.02em;
+      padding: 2px 9px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--card);
+      color: var(--muted);
+      text-decoration: none;
+      transition: color 160ms ease, border-color 160ms ease;
+    }
+
+    .footer-version:hover {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .footer-meta-sep {
+      width: 1px;
+      height: 12px;
+      background: var(--border);
+    }
+
+    .footer-email {
+      color: var(--muted);
+      text-decoration: none;
+      overflow-wrap: anywhere;
+      transition: color 160ms ease;
+    }
+
+    .footer-email:hover {
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
     .footer-disclaimer {
       margin: 24px 0 0;
       max-width: 780px;
@@ -1109,6 +1159,12 @@
           <a href="https://github.com/itcuihao/chunzen/issues" target="_blank" rel="noopener">Issues</a>
           <a href="https://github.com/itcuihao/chunzen/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
         </nav>
+      </div>
+
+      <div class="footer-meta">
+        <a class="footer-version" href="https://github.com/itcuihao/chunzen/releases" target="_blank" rel="noopener" aria-label="View v0.1.9 release notes on GitHub" data-en-aria="View v0.1.9 release notes on GitHub" data-zh-aria="在 GitHub 查看 v0.1.9 发布说明" title="View v0.1.9 release notes on GitHub" data-en-title="View v0.1.9 release notes on GitHub" data-zh-title="在 GitHub 查看 v0.1.9 发布说明">v0.1.9</a>
+        <span class="footer-meta-sep" aria-hidden="true"></span>
+        <a class="footer-email" href="mailto:hi@haocit.com" aria-label="Email hi@haocit.com" data-en-aria="Email hi@haocit.com" data-zh-aria="发送邮件至 hi@haocit.com">hi@haocit.com</a>
       </div>
 
       <p class="footer-disclaimer" data-en="ChunZen is an independent open-source project and is not affiliated with or endorsed by xAI, OpenAI, OpenRouter, or any model provider." data-zh="春蝉是独立开源项目，与 xAI、OpenAI、OpenRouter 等模型服务商没有官方合作或背书关系。">ChunZen is an independent open-source project and is not affiliated with or endorsed by xAI, OpenAI, OpenRouter, or any model provider.</p>
