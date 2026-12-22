@@ -4,7 +4,19 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'README.*.md'
+      - 'CHANGELOG.md'
+      - 'media/**'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'README.*.md'
+      - 'CHANGELOG.md'
+      - 'media/**'
 
 permissions:
   contents: read
@@ -27,6 +39,13 @@ jobs:
         run: |
           npm config set registry https://registry.npmjs.org/
           npm install --prefer-offline --no-audit
+
+      - name: Generate Build Info
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          GIT_HASH=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+          BUILD_DATE=$(date -u +"%Y-%m-%d %H:%M")
+          echo "export const BUILD_INFO = { version: '${VERSION}', hash: '${GIT_HASH}', date: '${BUILD_DATE}' };" > src/build-info.ts
 
       - name: Typecheck
         run: npm run typecheck
