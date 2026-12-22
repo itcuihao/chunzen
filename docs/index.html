@@ -540,6 +540,7 @@
       margin-top: 34px;
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: 10px;
     }
 
@@ -555,12 +556,37 @@
       font-size: 13.5px;
       font-weight: 600;
       white-space: nowrap;
+      cursor: pointer;
+      transition: transform 220ms var(--ease-out);
     }
 
-    .provider-pill.is-featured {
+    .provider-pill:hover { color: var(--text); border-color: var(--accent); }
+    .provider-pill:active { transform: scale(0.97); transition: transform 180ms var(--ease-out); }
+
+    .provider-pill.is-active {
       border-color: var(--accent);
       background: var(--accent-tint);
       color: var(--accent);
+    }
+
+    .provider-divider {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+      align-self: center;
+      margin: 0 2px;
+      flex: none;
+    }
+
+    .provider-panel { opacity: 1; transform: translateY(0); }
+
+    .provider-panel.is-swapping {
+      animation: provider-swap 200ms var(--ease-out) both;
+    }
+
+    @keyframes provider-swap {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
     }
 
     .steps {
@@ -787,6 +813,8 @@
         transform: none;
       }
       .card:hover { transform: none; }
+      .provider-pill:active { transform: none; }
+      .provider-panel.is-swapping { animation: none; }
     }
 
     /* ── Responsive ───────────────────────────────────────────────────── */
@@ -980,60 +1008,39 @@
     <section class="section" id="setup">
       <div class="container">
         <div class="section-head">
-          <h2 data-en="Configure a model in two minutes" data-zh="2 分钟接入模型">Configure a model in two minutes</h2>
-          <p class="section-sub" data-en="Bring your own key. xAI (Grok) is a first-class preset, and any OpenAI-compatible endpoint works the same way." data-zh="自带密钥。xAI (Grok) 是内置预设，任何 OpenAI 兼容端点都按同样方式接入。">Bring your own key. xAI (Grok) is a first-class preset, and any OpenAI-compatible endpoint works the same way.</p>
+          <h2 data-en="Connect your engine in two minutes" data-zh="2 分钟接入翻译引擎">Connect your engine in two minutes</h2>
+          <p class="section-sub" data-en="Bring your own key (BYOK). Connect OpenAI-compatible LLMs, Baidu Translate or a Custom HTTP endpoint — drag to reorder multiple engines for automatic failover, and toggle each engine on or off independently." data-zh="自带密钥（BYOK）。支持 OpenAI 兼容大模型、百度翻译与自定义 HTTP 接口，可拖拽排序多引擎自动故障转移，并独立开关每个引擎。">Bring your own key (BYOK). Connect OpenAI-compatible LLMs, Baidu Translate or a Custom HTTP endpoint — drag to reorder multiple engines for automatic failover, and toggle each engine on or off independently.</p>
         </div>
 
-        <div class="providers" aria-label="Supported providers">
-          <span class="provider-pill is-featured">xAI (Grok)</span>
-          <span class="provider-pill">OpenAI</span>
-          <span class="provider-pill">OpenRouter</span>
-          <span class="provider-pill">DeepSeek</span>
-          <span class="provider-pill">BigModel</span>
-          <span class="provider-pill">SiliconFlow</span>
-          <span class="provider-pill">Custom / Relay</span>
+        <div class="providers" role="tablist" aria-label="Supported engines and providers">
+          <button class="provider-pill is-active" type="button" role="tab" id="tab-xai" data-provider="xai" aria-selected="true" aria-controls="provider-panel">xAI (Grok)</button>
+          <button class="provider-pill" type="button" role="tab" id="tab-openai" data-provider="openai" aria-selected="false" aria-controls="provider-panel" tabindex="-1">OpenAI</button>
+          <button class="provider-pill" type="button" role="tab" id="tab-openrouter" data-provider="openrouter" aria-selected="false" aria-controls="provider-panel" tabindex="-1">OpenRouter</button>
+          <button class="provider-pill" type="button" role="tab" id="tab-deepseek" data-provider="deepseek" aria-selected="false" aria-controls="provider-panel" tabindex="-1">DeepSeek</button>
+          <button class="provider-pill" type="button" role="tab" id="tab-bigmodel" data-provider="bigmodel" aria-selected="false" aria-controls="provider-panel" tabindex="-1">BigModel</button>
+          <button class="provider-pill" type="button" role="tab" id="tab-siliconflow" data-provider="siliconflow" aria-selected="false" aria-controls="provider-panel" tabindex="-1">SiliconFlow</button>
+          <button class="provider-pill" type="button" role="tab" id="tab-customRelay" data-provider="customRelay" aria-selected="false" aria-controls="provider-panel" tabindex="-1">Custom / Relay</button>
+          <span class="provider-divider" role="presentation" aria-hidden="true"></span>
+          <button class="provider-pill" type="button" role="tab" id="tab-baidu" data-provider="baidu" aria-selected="false" aria-controls="provider-panel" tabindex="-1"><span data-en="Baidu Translate" data-zh="百度翻译">Baidu Translate</span></button>
+          <button class="provider-pill" type="button" role="tab" id="tab-customHttp" data-provider="customHttp" aria-selected="false" aria-controls="provider-panel" tabindex="-1"><span data-en="Custom HTTP" data-zh="自定义 HTTP">Custom HTTP</span></button>
         </div>
 
-        <ol class="steps">
-          <li class="step">
-            <span class="step-num" aria-hidden="true">1</span>
-            <p class="step-text">
-              <span data-en="Pick the " data-zh="选择 ">Pick the </span><strong>xAI (Grok)</strong><span data-en=" preset — the Base URL fills in as " data-zh=" 预设，自动填入 "> preset — the Base URL fills in as </span><code>https://api.x.ai/v1</code><span data-en=" and the model stays open for you to fetch." data-zh="。"> and the model stays open for you to fetch.</span>
-            </p>
-          </li>
-          <li class="step">
-            <span class="step-num" aria-hidden="true">2</span>
-            <p class="step-text">
-              <span data-en="Create an API key in the " data-zh="在 ">Create an API key in the </span><a href="https://console.x.ai/" target="_blank" rel="noopener">xAI Console</a><span data-en=", paste it in, then click " data-zh=" 创建密钥并填入，然后点击">, paste it in, then click </span><strong data-en="Fetch Models" data-zh="拉取模型">Fetch Models</strong><span data-en="." data-zh="。">.</span>
-            </p>
-          </li>
-          <li class="step">
-            <span class="step-num" aria-hidden="true">3</span>
-            <p class="step-text">
-              <span data-en="Click " data-zh="点击">Click </span><strong data-en="Test This Profile" data-zh="测试此配置">Test This Profile</strong><span data-en=" and start translating." data-zh="，通过后即可开始翻译。"> and start translating.</span>
-            </p>
-          </li>
-        </ol>
+        <div class="provider-panel" id="provider-panel" role="tabpanel" aria-labelledby="tab-xai">
+          <ol class="steps" id="provider-steps"></ol>
 
-        <div class="code-card">
-          <div class="code-head">
-            <span class="code-file">settings.json</span>
-            <button class="copy-btn" type="button" data-copy="#settings-code" aria-label="Copy settings.json snippet" data-en-aria="Copy settings.json snippet" data-zh-aria="复制 settings.json 配置片段">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="9" y="9" width="11" height="11" rx="2" />
-                <path d="M5 15V6a2 2 0 0 1 2-2h9" />
-              </svg>
-              <span class="copy-label" data-en="Copy" data-zh="复制">Copy</span>
-            </button>
+          <div class="code-card">
+            <div class="code-head">
+              <span class="code-file">settings.json</span>
+              <button class="copy-btn" type="button" data-copy="#settings-code" aria-label="Copy settings.json snippet" data-en-aria="Copy settings.json snippet" data-zh-aria="复制 settings.json 配置片段">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="9" width="11" height="11" rx="2" />
+                  <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+                </svg>
+                <span class="copy-label" data-en="Copy" data-zh="复制">Copy</span>
+              </button>
+            </div>
+            <pre class="code-block"><code id="settings-code"></code></pre>
           </div>
-          <pre class="code-block"><code id="settings-code"><span class="tok-key">"chunzen.translation.openai.profiles"</span>: [
-  {
-    <span class="tok-key">"name"</span>: "xAI Grok",
-    <span class="tok-key">"baseUrl"</span>: "https://api.x.ai/v1",
-    <span class="tok-key">"apiKey"</span>: "&lt;your-xai-api-key&gt;",
-    <span class="tok-key">"model"</span>: "&lt;selected-grok-model&gt;"
-  }
-]</code></pre>
         </div>
 
         <a class="docs-link" href="https://github.com/itcuihao/chunzen/blob/main/README.md" data-en-href="https://github.com/itcuihao/chunzen/blob/main/README.md" data-zh-href="https://github.com/itcuihao/chunzen/blob/main/README.zh-CN.md" target="_blank" rel="noopener">
@@ -1141,6 +1148,255 @@
       var langToggle = document.getElementById('lang-toggle');
       var themeToggle = document.getElementById('theme-toggle');
 
+      function tk(text) { return [text, 'tok-key']; }
+      function tp(text) { return [text, 'tok-placeholder']; }
+      function tt(text) { return [text, '']; }
+
+      function openAiProfileCode(name, baseUrl, apiKeyPlaceholder, model, modelIsPlaceholder) {
+        return [
+          [tk('"chunzen.translation.openai.profiles"'), tt(': [')],
+          [tt('  {')],
+          [tt('    '), tk('"name"'), tt(': "' + name + '",')],
+          [tt('    '), tk('"baseUrl"'), tt(': "'), baseUrl.charAt(0) === '<' ? tp(baseUrl) : tt(baseUrl), tt('",')],
+          [tt('    '), tk('"apiKey"'), tt(': "'), tp(apiKeyPlaceholder), tt('",')],
+          [tt('    '), tk('"model"'), tt(': "'), modelIsPlaceholder ? tp(model) : tt(model), tt('"')],
+          [tt('  }')],
+          [tt(']')]
+        ];
+      }
+
+      var PROVIDERS = {
+        xai: {
+          steps: {
+            en: [
+              'Pick the <strong>xAI (Grok)</strong> preset — the Base URL fills in as <code>https://api.x.ai/v1</code> and the model stays open for you to fetch.',
+              'Create an API key in the <a href="https://console.x.ai/" target="_blank" rel="noopener">xAI Console</a>, paste it in, then click <strong>Fetch Models</strong> to choose an available Grok model.',
+              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
+            ],
+            zh: [
+              '选择 <strong>xAI (Grok)</strong> 预设，Base URL 自动填入 <code>https://api.x.ai/v1</code>，模型留空待拉取。',
+              '在 <a href="https://console.x.ai/" target="_blank" rel="noopener">xAI Console</a> 创建 API Key 并填入，然后点击<strong>拉取模型</strong>，动态选择当前可用的 Grok 模型。',
+              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
+            ]
+          },
+          code: openAiProfileCode('xAI Grok', 'https://api.x.ai/v1', '<your-xai-api-key>', '<selected-grok-model>', true)
+        },
+        openai: {
+          steps: {
+            en: [
+              'Pick the <strong>OpenAI</strong> preset — the Base URL fills in as <code>https://api.openai.com/v1</code> and the model stays open for you to fetch.',
+              'Create an API key in the <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI console</a>, paste it in, then click <strong>Fetch Models</strong> to choose a model available to your account.',
+              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
+            ],
+            zh: [
+              '选择 <strong>OpenAI</strong> 预设，Base URL 自动填入 <code>https://api.openai.com/v1</code>，模型留空待拉取。',
+              '在 <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI 控制台</a>创建 API Key 并填入，然后点击<strong>拉取模型</strong>，选择当前账号可用的模型。',
+              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
+            ]
+          },
+          code: openAiProfileCode('OpenAI', 'https://api.openai.com/v1', '<your-openai-api-key>', '<selected-model>', true)
+        },
+        openrouter: {
+          steps: {
+            en: [
+              'Pick the <strong>OpenRouter</strong> preset — the Base URL fills in as <code>https://openrouter.ai/api/v1</code> and the model stays open for you to fetch.',
+              'Create an API key in <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">OpenRouter Keys</a>, paste it in, then click <strong>Fetch Models</strong> to choose an available model across providers.',
+              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
+            ],
+            zh: [
+              '选择 <strong>OpenRouter</strong> 预设，Base URL 自动填入 <code>https://openrouter.ai/api/v1</code>，模型留空待拉取。',
+              '在 <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">OpenRouter Keys</a> 创建 API Key 并填入，然后点击<strong>拉取模型</strong>，选择多厂商聚合的可用模型。',
+              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
+            ]
+          },
+          code: openAiProfileCode('OpenRouter', 'https://openrouter.ai/api/v1', '<your-openrouter-api-key>', '<selected-model>', true)
+        },
+        deepseek: {
+          steps: {
+            en: [
+              'Pick the <strong>DeepSeek</strong> preset — the Base URL fills in as <code>https://api.deepseek.com</code> and the model is preset to <code>deepseek-flash</code>.',
+              'Create an API key at <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek Platform</a> and paste it in. <code>deepseek-flash</code> is V4.1-Flash (DeepSeek-V4.1-Flash-1017); <code>deepseek-v4-pro</code> is also available, while the old deepseek-chat / deepseek-reasoner models are retired.',
+              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
+            ],
+            zh: [
+              '选择 <strong>DeepSeek</strong> 预设，Base URL 自动填入 <code>https://api.deepseek.com</code>，模型预设为 <code>deepseek-flash</code>。',
+              '在 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek 开放平台</a>创建 API Key 并填入。<code>deepseek-flash</code> 即 V4.1-Flash（DeepSeek-V4.1-Flash-1017）；另有 <code>deepseek-v4-pro</code>，旧的 deepseek-chat / deepseek-reasoner 已下线。',
+              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
+            ]
+          },
+          code: openAiProfileCode('DeepSeek', 'https://api.deepseek.com', '<your-deepseek-api-key>', 'deepseek-flash', false)
+        },
+        bigmodel: {
+          steps: {
+            en: [
+              'Pick the <strong>BigModel</strong> preset — the Base URL fills in as <code>https://open.bigmodel.cn/api/paas/v4</code> and the model is preset to <code>glm-4-flash</code>.',
+              'Create an API key at <a href="https://open.bigmodel.cn/usercenter/apikeys" target="_blank" rel="noopener">BigModel API Keys</a> and paste it in. <code>glm-4-flash</code> is a free model; click <strong>Fetch Models</strong> to see every available model.',
+              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
+            ],
+            zh: [
+              '选择 <strong>BigModel</strong> 预设，Base URL 自动填入 <code>https://open.bigmodel.cn/api/paas/v4</code>，模型预设为 <code>glm-4-flash</code>。',
+              '在 <a href="https://open.bigmodel.cn/usercenter/apikeys" target="_blank" rel="noopener">智谱 BigModel API Keys</a> 创建 API Key 并填入。<code>glm-4-flash</code> 为免费模型；点击<strong>拉取模型</strong>可查看全部可用模型。',
+              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
+            ]
+          },
+          code: openAiProfileCode('BigModel', 'https://open.bigmodel.cn/api/paas/v4', '<your-bigmodel-api-key>', 'glm-4-flash', false)
+        },
+        siliconflow: {
+          steps: {
+            en: [
+              'Pick the <strong>SiliconFlow</strong> preset — the Base URL fills in as <code>https://api.siliconflow.cn/v1</code> and the model is preset to <code>zai-org/GLM-5.3-Flash</code>.',
+              'Create an API key at <a href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noopener">SiliconFlow API Keys</a> and paste it in. Model names need a namespace prefix such as <code>zai-org/GLM-5.3-Flash</code> (not <code>glm-4-flash</code>).',
+              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
+            ],
+            zh: [
+              '选择 <strong>SiliconFlow</strong> 预设，Base URL 自动填入 <code>https://api.siliconflow.cn/v1</code>，模型预设为 <code>zai-org/GLM-5.3-Flash</code>。',
+              '在 <a href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noopener">硅基流动 API Keys</a> 创建 API Key 并填入。模型名需带命名空间前缀，如 <code>zai-org/GLM-5.3-Flash</code>（不是 <code>glm-4-flash</code>）。',
+              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
+            ]
+          },
+          code: openAiProfileCode('SiliconFlow', 'https://api.siliconflow.cn/v1', '<your-siliconflow-api-key>', 'zai-org/GLM-5.3-Flash', false)
+        },
+        customRelay: {
+          steps: {
+            en: [
+              'Pick the <strong>Custom / Relay</strong> preset — the form stays blank so you can fill in the address and model from your relay or self-hosted service. Root URLs, <code>/v1</code> URLs and full <code>/chat/completions</code> URLs are all recognized.',
+              'Paste the API key required by your relay (or leave it empty if none is needed) and enter the model name from your provider\'s docs; click <strong>Fetch Models</strong> if the endpoint exposes <code>/models</code>.',
+              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
+            ],
+            zh: [
+              '选择 <strong>Custom / Relay</strong> 预设，表单保持留空，按你拿到的说明填写地址与模型名。根地址、带 <code>/v1</code> 的地址、完整 <code>/chat/completions</code> 地址均可识别。',
+              '填入中转站或自建服务所需的 API Key（无需鉴权则留空）以及服务商文档中的模型名；若端点提供 <code>/models</code>，可点击<strong>拉取模型</strong>选择。',
+              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
+            ]
+          },
+          code: openAiProfileCode('Custom Relay', '<your-base-url>', '<your-api-key>', '<your-model-name>', true)
+        },
+        baidu: {
+          steps: {
+            en: [
+              'Go to the <a href="https://fanyi-api.baidu.com" target="_blank" rel="noopener">Baidu Translate Open Platform</a>, register an account and enable the <strong>General Translation API</strong>, then copy your <strong>App ID</strong> and <strong>Secret Key</strong> from the developer info page.',
+              'In ChunZen\'s right-hand <strong>Settings</strong> tab, expand <strong>Baidu Translate</strong>, fill in <strong>App ID</strong> and <strong>Secret Key</strong>, and save. Drag to reorder engine priority, or disable it at any time without losing your keys.',
+              'Click <strong>Test Connection</strong> to verify and start full-page translation. If no LLM is configured, selected-text <strong>AI Explain</strong> also falls back to Baidu Translate automatically.'
+            ],
+            zh: [
+              '前往<a href="https://fanyi-api.baidu.com" target="_blank" rel="noopener">百度翻译开放平台（fanyi-api.baidu.com）</a>注册账号并开通「通用翻译 API」，在开发者信息页获取 <strong>App ID</strong> 与<strong>密钥（Secret Key）</strong>。',
+              '在春蝉右侧<strong>设置</strong>标签页展开「百度翻译」，填入 <strong>App ID</strong> 与 <strong>Secret Key</strong> 并保存；可拖拽调整引擎优先级，或随时独立停用而不丢失密钥。',
+              '点击<strong>测试连接</strong>验证可用即可开始整页翻译；若未配置大模型，划词「AI 解释」也会自动回退到百度翻译。'
+            ]
+          },
+          code: [
+            [tk('"chunzen.translation.baidu.appId"'), tt(': "'), tp('<your-baidu-app-id>'), tt('",')],
+            [tk('"chunzen.translation.baidu.secretKey"'), tt(': "'), tp('<your-baidu-secret-key>'), tt('"')]
+          ]
+        },
+        customHttp: {
+          steps: {
+            en: [
+              'Prepare any self-hosted or third-party <strong>POST</strong> translation endpoint, and note its request URL, auth headers and the JSON field path of the translated text.',
+              'In <strong>Settings</strong>, expand <strong>Custom HTTP</strong> and fill in the URL, headers (JSON), a request body template containing the <code>{{text}}</code> placeholder, and the response JSON path (e.g. <code>data.translation</code>).',
+              'Click <strong>Test Connection</strong> to confirm the translation parses correctly, then save — it joins the multi-engine priority failover chain.'
+            ],
+            zh: [
+              '准备任意自建或第三方 <strong>POST</strong> 翻译接口，确认请求 URL、鉴权请求头与返回 JSON 字段路径。',
+              '在<strong>设置</strong>页展开「自定义接口」，填写 URL、请求头（JSON）、带 <code>{{text}}</code> 占位符的请求体模板，以及响应 JSON 提取路径（如 <code>data.translation</code>）。',
+              '点击<strong>测试连接</strong>确认能正确解析译文后保存，即可加入多引擎优先级回退链。'
+            ]
+          },
+          code: [
+            [tk('"chunzen.translation.custom.url"'), tt(': "https://your-translation-api.example.com/translate",')],
+            [tk('"chunzen.translation.custom.headers"'), tt(': { "Authorization": "Bearer '), tp('<your-api-token>'), tt('" },')],
+            [tk('"chunzen.translation.custom.bodyTemplate"'), tt(': "'), tt('{\\"text\\": \\"'), tp('{{text}}'), tt('\\", \\"target_lang\\": \\"ZH\\"}'), tt('",')],
+            [tk('"chunzen.translation.custom.responsePath"'), tt(': "data.translation"')]
+          ]
+        }
+      };
+
+      var activeProvider = 'xai';
+      var providerPanel = document.getElementById('provider-panel');
+      var providerSteps = document.getElementById('provider-steps');
+      var settingsCode = document.getElementById('settings-code');
+      var providerTabs = Array.prototype.slice.call(document.querySelectorAll('.provider-pill[data-provider]'));
+
+      function renderProvider(animate) {
+        var data = PROVIDERS[activeProvider] || PROVIDERS.xai;
+        var steps = data.steps[lang] || data.steps.en;
+
+        providerSteps.innerHTML = '';
+        steps.forEach(function (html, index) {
+          var li = document.createElement('li');
+          li.className = 'step';
+          var num = document.createElement('span');
+          num.className = 'step-num';
+          num.setAttribute('aria-hidden', 'true');
+          num.textContent = String(index + 1);
+          var text = document.createElement('p');
+          text.className = 'step-text';
+          text.innerHTML = html;
+          li.appendChild(num);
+          li.appendChild(text);
+          providerSteps.appendChild(li);
+        });
+
+        settingsCode.innerHTML = '';
+        data.code.forEach(function (line, lineIndex) {
+          line.forEach(function (segment) {
+            var node;
+            if (segment[1]) {
+              node = document.createElement('span');
+              node.className = segment[1];
+            } else {
+              node = document.createTextNode(segment[0]);
+            }
+            if (segment[1]) node.textContent = segment[0];
+            settingsCode.appendChild(node);
+          });
+          if (lineIndex < data.code.length - 1) {
+            settingsCode.appendChild(document.createTextNode('\n'));
+          }
+        });
+
+        providerPanel.setAttribute('aria-labelledby', 'tab-' + activeProvider);
+
+        if (animate) {
+          var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          providerPanel.classList.remove('is-swapping');
+          if (!reduceMotion) {
+            void providerPanel.offsetWidth;
+            providerPanel.classList.add('is-swapping');
+          }
+        }
+      }
+
+      function selectProvider(id, animate) {
+        if (!PROVIDERS[id]) return;
+        activeProvider = id;
+        providerTabs.forEach(function (tab) {
+          var isActive = tab.dataset.provider === id;
+          tab.classList.toggle('is-active', isActive);
+          tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+          tab.tabIndex = isActive ? 0 : -1;
+        });
+        renderProvider(animate);
+      }
+
+      providerTabs.forEach(function (tab, index) {
+        tab.addEventListener('click', function () {
+          selectProvider(tab.dataset.provider, true);
+        });
+        tab.addEventListener('keydown', function (event) {
+          var nextIndex = null;
+          if (event.key === 'ArrowRight') nextIndex = (index + 1) % providerTabs.length;
+          else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + providerTabs.length) % providerTabs.length;
+          else if (event.key === 'Home') nextIndex = 0;
+          else if (event.key === 'End') nextIndex = providerTabs.length - 1;
+          if (nextIndex === null) return;
+          event.preventDefault();
+          var nextTab = providerTabs[nextIndex];
+          selectProvider(nextTab.dataset.provider, true);
+          nextTab.focus();
+        });
+      });
+
       function setMeta(attr, key, value) {
         var el = document.querySelector('meta[' + attr + '="' + key + '"]');
         if (el) el.setAttribute('content', value);
@@ -1193,6 +1449,7 @@
         langToggle.setAttribute('aria-label', dict.langLabel);
         updateThemeAria();
         updateCopyLabels();
+        renderProvider(false);
 
         try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
       }
