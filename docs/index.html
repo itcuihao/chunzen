@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ChunZen — Read Academic PDFs Inside VS Code</title>
+  <title>ChunZen (春蝉) — Read Academic PDFs Inside VS Code</title>
   <meta name="description" content="ChunZen is an open-source, AI-native academic PDF workspace inside VS Code: layout-aware streaming bilingual translation, AI explanations, journal metrics lookup, and BYOK privacy." />
   <meta name="theme-color" content="#FAF7F0" />
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/icon.png" />
 
-  <meta property="og:title" content="ChunZen — Read Academic PDFs Inside VS Code" />
+  <meta property="og:title" content="ChunZen (春蝉) — Read Academic PDFs Inside VS Code" />
   <meta property="og:description" content="Layout-aware streaming bilingual translation, AI explanations, journal metrics lookup, and BYOK privacy — all inside VS Code." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://itcuihao.github.io/chunzen/" />
-  <meta property="og:site_name" content="ChunZen" />
+  <meta property="og:site_name" content="ChunZen 春蝉" />
   <meta property="og:image" content="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/icon.png" />
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="ChunZen — Read Academic PDFs Inside VS Code" />
+  <meta name="twitter:title" content="ChunZen (春蝉) — Read Academic PDFs Inside VS Code" />
   <meta name="twitter:description" content="Layout-aware streaming bilingual translation, AI explanations, journal metrics lookup, and BYOK privacy — all inside VS Code." />
   <meta name="twitter:image" content="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/icon.png" />
 
@@ -182,11 +182,24 @@
     }
 
     .brand-name {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
       font-family: var(--font-serif);
       font-size: 17px;
       font-weight: 600;
       letter-spacing: 0.01em;
       color: var(--text);
+      white-space: nowrap;
+    }
+
+    .brand-sub {
+      font-family: var(--font-serif);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      white-space: nowrap;
     }
 
     .topbar-actions {
@@ -757,6 +770,13 @@
       border: 1px solid var(--border);
     }
 
+    .footer-brand-name {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
     .footer-links {
       display: flex;
       flex-wrap: wrap;
@@ -906,7 +926,7 @@
     <div class="topbar-inner">
       <a class="brand" href="#top" aria-label="ChunZen home">
         <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/icon.png" width="28" height="28" alt="ChunZen logo: a cicada perched on a bamboo branch" />
-        <span class="brand-name">ChunZen</span>
+        <span class="brand-name"><span data-en="ChunZen" data-zh="春蝉">ChunZen</span><span class="brand-sub" data-en="春蝉" data-zh="ChunZen">春蝉</span></span>
       </a>
 
       <div class="topbar-actions">
@@ -1149,7 +1169,7 @@
       <div class="footer-top">
         <a class="footer-brand" href="#top">
           <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/icon.png" width="24" height="24" alt="ChunZen logo" />
-          <span>ChunZen</span>
+          <span class="footer-brand-name"><span data-en="ChunZen" data-zh="春蝉">ChunZen</span><span class="brand-sub" data-en="春蝉" data-zh="ChunZen">春蝉</span></span>
         </a>
 
         <nav class="footer-links" aria-label="Footer">
@@ -1179,7 +1199,7 @@
 
       var I18N = {
         en: {
-          title: 'ChunZen — Read Academic PDFs Inside VS Code',
+          title: 'ChunZen (春蝉) — Read Academic PDFs Inside VS Code',
           desc: 'ChunZen is an open-source, AI-native academic PDF workspace inside VS Code: layout-aware streaming bilingual translation, AI explanations, journal metrics lookup, and BYOK privacy.',
           copy: 'Copy',
           copied: 'Copied ✓',
