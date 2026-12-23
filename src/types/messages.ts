@@ -387,6 +387,7 @@ export interface TranslatePageMessage {
   type: 'translate-page';
   pageNumber: number;
   paragraphs: Array<{ id: string; text: string }>;
+  pdfUri?: string;
 }
 
 export interface PanelHoverMessage {

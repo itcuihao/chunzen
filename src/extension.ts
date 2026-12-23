@@ -8,10 +8,15 @@ import { GlossaryService } from './services/glossaryService';
 import { HistoryService } from './services/historyService';
 import { ConfigService } from './services/configService';
 import { DocumentSessionStore } from './services/documentSessionStore';
+import { initLogger } from './utils/logger';
 
 let activeJournalService: JournalService | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
+  const outputChannel = vscode.window.createOutputChannel('春蝉 ChunZen');
+  initLogger(outputChannel);
+  context.subscriptions.push(outputChannel);
+
   console.log('春蝉插件已激活');
 
   // 初始化服务
@@ -42,8 +47,8 @@ export function activate(context: vscode.ExtensionContext) {
     sessionStore
   );
 
-  sidePanel.onTranslatePageRequested = async (pageNumber, paragraphs) => {
-    await pdfProvider.translateActivePage(pageNumber, paragraphs);
+  sidePanel.onTranslatePageRequested = async (pageNumber, paragraphs, pdfUri) => {
+    await pdfProvider.translateActivePage(pageNumber, paragraphs, pdfUri);
   };
   sidePanel.onGetPdfPagesTextRequested = (pdfUri, requestId, scope, customRange) => {
     pdfProvider.getPdfPagesText(pdfUri, requestId, scope, customRange);

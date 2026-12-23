@@ -6,6 +6,10 @@ import type {
   SyncBibliographyMessage,
   SyncPageTextMessage,
 } from '../types/messages';
+import {
+  protectMathAndCitations,
+  protectTextWithPlaceholders,
+} from '../webviews/sidePanel/textProcessing';
 
 export type SessionPageText = Omit<SyncPageTextMessage, 'type'>;
 export type SessionBibliography = SyncBibliographyMessage['bibliography'];
@@ -69,7 +73,28 @@ export function matchesSessionPageParagraphs(
     return false;
   }
   const pageText = new Map(lastPageText.paragraphs.map(p => [p.id, p.text]));
-  return paragraphs.every(({ id, text }) => pageText.has(id) && pageText.get(id) === text);
+  return paragraphs.every(({ id, text }) => {
+    const orig = pageText.get(id);
+    if (orig === undefined) return false;
+    return (
+      text === orig ||
+      text === protectTextWithPlaceholders(orig) ||
+      text === protectMathAndCitations(orig).protectedText
+    );
+  });
+}
+
+export function matchesSessionPageRequest(
+  activePdfUri: string | undefined,
+  requestPdfUri: string | undefined,
+  lastPageText: SessionPageText | null,
+  pageNumber: number,
+  paragraphs: ReadonlyArray<{ id: string; text: string }>
+): boolean {
+  if (requestPdfUri && requestPdfUri !== activePdfUri) {
+    return false;
+  }
+  return matchesSessionPageParagraphs(lastPageText, pageNumber, paragraphs);
 }
 
 export function hasPageParagraphsChanged(

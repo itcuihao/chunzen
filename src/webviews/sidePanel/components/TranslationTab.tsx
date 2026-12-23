@@ -665,7 +665,8 @@ export const TranslationTab: FunctionComponent = () => {
     postMessage({
       type: 'translate-page',
       pageNumber: currentPageText.pageNumber,
-      paragraphs: translatableParagraphs
+      paragraphs: translatableParagraphs,
+      pdfUri: activePdfUri ?? undefined
     });
   };
 

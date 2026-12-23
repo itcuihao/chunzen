@@ -5,8 +5,13 @@ import {
   hasPageParagraphsChanged,
   isExportRequestValid,
   matchesSessionPageParagraphs,
+  matchesSessionPageRequest,
   mergePageTextWithPreservedTranslations,
 } from '../src/services/documentSessionStore.ts';
+import {
+  protectMathAndCitations,
+  protectTextWithPlaceholders,
+} from '../src/webviews/sidePanel/textProcessing.ts';
 
 test('getOrCreate 初始化独立空会话，且数组引用互不共享', () => {
   const store = new DocumentSessionStore();
@@ -355,4 +360,121 @@ test('无回传译文时仅同页恢复历史译文，首次加载和翻页保�
   assert.deepEqual(mergePageTextWithPreservedTranslations(null, next), next);
   const other = { ...next, pageNumber: 2, translations: [] };
   assert.deepEqual(mergePageTextWithPreservedTranslations(translatedPage, other), other);
+});
+
+test('matchesSessionPageParagraphs 兼容 protectTextWithPlaceholders 占位符替换文本', () => {
+  const original = 'Approximately ~25% of Cd34+ cells matched previous reports [1].';
+  const protectedText = protectTextWithPlaceholders(original);
+  const page = {
+    pageNumber: 1,
+    columnsCount: 1,
+    paragraphs: [{ id: 'p1', text: original }],
+  };
+
+  assert.equal(matchesSessionPageParagraphs(page, 1, [{ id: 'p1', text: original }]), true);
+  assert.equal(matchesSessionPageParagraphs(page, 1, [{ id: 'p1', text: protectedText }]), true);
+});
+
+test('matchesSessionPageParagraphs 兼容 protectMathAndCitations 占位符替换文本', () => {
+  const original = 'Given $E = mc^2$ and x<sup>2</sup> as shown in [1-3].';
+  const { protectedText } = protectMathAndCitations(original);
+  const page = {
+    pageNumber: 2,
+    columnsCount: 1,
+    paragraphs: [{ id: 'm1', text: original }],
+  };
+
+  assert.equal(matchesSessionPageParagraphs(page, 2, [{ id: 'm1', text: original }]), true);
+  assert.equal(matchesSessionPageParagraphs(page, 2, [{ id: 'm1', text: protectedText }]), true);
+});
+
+test('跨文档同页码同 ID 原文不同的占位符替换文本返回 false', () => {
+  const docAOriginal = 'Alpha result ~25% in cohort A [1].';
+  const docBOriginal = 'Beta result ~40% in cohort B [2].';
+  const docBPage = {
+    pageNumber: 1,
+    columnsCount: 1,
+    paragraphs: [{ id: 'p1', text: docBOriginal }],
+  };
+
+  assert.equal(
+    matchesSessionPageParagraphs(docBPage, 1, [
+      { id: 'p1', text: protectTextWithPlaceholders(docAOriginal) },
+    ]),
+    false
+  );
+  assert.equal(
+    matchesSessionPageParagraphs(docBPage, 1, [
+      { id: 'p1', text: protectMathAndCitations(docAOriginal).protectedText },
+    ]),
+    false
+  );
+});
+
+test('跨文档占位符碰撞：正文相同仅引用或公式不同时必须校验来源 pdfUri', () => {
+  const uriA = 'file:///papers/doc-a.pdf';
+  const uriB = 'file:///papers/doc-b.pdf';
+
+  // 引用碰撞场景：两篇文档均变为 "Previous studies [[CZNUM_0]]." / "Previous studies [[CZCITATION_0]]."
+  const citationDocA = 'Previous studies [1].';
+  const citationDocB = 'Previous studies [2].';
+  const citationPageB = {
+    pageNumber: 1,
+    columnsCount: 1,
+    paragraphs: [{ id: 'p1', text: citationDocB }],
+  };
+
+  const docAPlaceholderCit = protectTextWithPlaceholders(citationDocA);
+  const docAMathCit = protectMathAndCitations(citationDocA).protectedText;
+  assert.equal(docAPlaceholderCit, protectTextWithPlaceholders(citationDocB));
+  assert.equal(docAMathCit, protectMathAndCitations(citationDocB).protectedText);
+
+  assert.equal(
+    matchesSessionPageRequest(uriB, uriA, citationPageB, 1, [
+      { id: 'p1', text: docAPlaceholderCit },
+    ]),
+    false
+  );
+  assert.equal(
+    matchesSessionPageRequest(uriB, uriA, citationPageB, 1, [
+      { id: 'p1', text: docAMathCit },
+    ]),
+    false
+  );
+  assert.equal(
+    matchesSessionPageRequest(uriB, uriB, citationPageB, 1, [
+      { id: 'p1', text: docAPlaceholderCit },
+    ]),
+    true
+  );
+  assert.equal(
+    matchesSessionPageRequest(uriB, uriB, citationPageB, 1, [
+      { id: 'p1', text: docAMathCit },
+    ]),
+    true
+  );
+
+  // 行内公式碰撞场景：两篇文档均变为 "Value [[CZINLINEMATH_0]]."
+  const mathDocA = 'Value $a$.';
+  const mathDocB = 'Value $b$.';
+  const mathPageB = {
+    pageNumber: 3,
+    columnsCount: 1,
+    paragraphs: [{ id: 'p1', text: mathDocB }],
+  };
+  const docAMathProtected = protectMathAndCitations(mathDocA).protectedText;
+  assert.equal(docAMathProtected, protectMathAndCitations(mathDocB).protectedText);
+
+  assert.equal(
+    matchesSessionPageRequest(uriB, uriA, mathPageB, 3, [
+      { id: 'p1', text: docAMathProtected },
+    ]),
+    false
+  );
+  assert.equal(
+    matchesSessionPageRequest(uriB, uriB, mathPageB, 3, [
+      { id: 'p1', text: docAMathProtected },
+    ]),
+    true
+  );
 });

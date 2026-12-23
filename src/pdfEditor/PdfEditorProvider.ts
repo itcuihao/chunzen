@@ -9,10 +9,11 @@ import { ConfigService } from '../services/configService';
 import {
   DocumentSessionStore,
   hasPageParagraphsChanged,
-  matchesSessionPageParagraphs,
+  matchesSessionPageRequest,
 } from '../services/documentSessionStore';
 import { JournalInfo } from '../types/models';
 import { getNonce } from '../utils/nonce';
+import { logInfo, logWarn } from '../utils/logger';
 import { DoiMetadata, DoiResolver } from '../services/doiResolver';
 import { startProgress, advanceProgress, shouldAbort, summarizeFailure } from '../services/pageTranslateProgress';
 
@@ -368,6 +369,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     let pending: Array<{ id: string; translatedText: string }> = [];
     let lastPushAt = 0;
 
+    let aborted = false;
     for (const para of paragraphs) {
       if (!isRunValid()) return; // 已被新的整页翻译取代或文档已关闭
 
@@ -387,7 +389,10 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         // 失败段落也立即推送进度，让进度条继续走
         pushUpdate([], true);
         lastPushAt = Date.now();
-        if (shouldAbort(progress, MAX_CONSECUTIVE_FAILURES)) break;
+        if (shouldAbort(progress, MAX_CONSECUTIVE_FAILURES)) {
+          aborted = true;
+          break;
+        }
         await new Promise(resolve => setTimeout(resolve, 500));
         continue;
       }
@@ -418,6 +423,21 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     // 结束帧：清掉 streaming 标记，让面板退出流式状态
     pushUpdate([], false);
 
+    const successCount = progress.current - progress.failed;
+    if (aborted) {
+      logWarn(
+        `[PageTranslate] 整页翻译已熔断 page=${pageNumber} success=${successCount} failed=${progress.failed} total=${progress.total}`
+      );
+    } else if (progress.failed > 0) {
+      logWarn(
+        `[PageTranslate] 整页翻译完成（部分失败） page=${pageNumber} success=${successCount} failed=${progress.failed} total=${progress.total}`
+      );
+    } else {
+      logInfo(
+        `[PageTranslate] 整页翻译完成 page=${pageNumber} success=${successCount} failed=${progress.failed} total=${progress.total}`
+      );
+    }
+
     const failure = summarizeFailure(progress);
     if (failure) {
       webviewPanel.webview.postMessage({
@@ -431,17 +451,26 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     }
   }
 
-  public async translateActivePage(pageNumber: number, paragraphs: Array<{ id: string; text: string }>): Promise<void> {
+  public async translateActivePage(
+    pageNumber: number,
+    paragraphs: Array<{ id: string; text: string }>,
+    requestPdfUri?: string
+  ): Promise<void> {
     const panel = this.resolveActivePanel();
     const pdfUri = panel ? this.panelUris.get(panel) : undefined;
     if (!panel || !pdfUri) {
+      logWarn(`[PageTranslate] 跳过翻译请求（无活跃 PDF 编辑器） page=${pageNumber}`);
       vscode.window.showWarningMessage('未检测到活动的 PDF 编辑器，请确保 PDF 编辑器处于打开状态。');
       return;
     }
     const key = pdfUri.toString();
     const session = this.sessionStore.get(key);
-    if (!session || !matchesSessionPageParagraphs(session.lastPageText, pageNumber, paragraphs)) return;
+    if (!session || !matchesSessionPageRequest(key, requestPdfUri, session.lastPageText, pageNumber, paragraphs)) {
+      logWarn(`[PageTranslate] 跳过翻译请求（来源文档或页面段落不匹配） page=${pageNumber}`);
+      return;
+    }
 
+    logInfo(`[PageTranslate] 开始整页翻译 page=${pageNumber} paragraphs=${paragraphs.length}`);
     // Instruct the active webview panel to show translation loading state
     panel.webview.postMessage({
       type: 'translate-page-paragraphs-loading',

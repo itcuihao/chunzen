@@ -43,7 +43,7 @@ export class SidePanelProvider {
   private layoutTerminal: vscode.Terminal | undefined;
   private mineru: MineruCoordinator;
 
-  public onTranslatePageRequested?: (pageNumber: number, paragraphs: Array<{ id: string; text: string }>) => Promise<void>;
+  public onTranslatePageRequested?: (pageNumber: number, paragraphs: Array<{ id: string; text: string }>, pdfUri?: string) => Promise<void>;
   public onGetPdfPagesTextRequested?: (pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string) => void;
   public onRefreshPageTextRequested?: () => Promise<void>;
   public onPanelHoverRequested?: (id?: string) => Promise<void>;
@@ -362,7 +362,7 @@ export class SidePanelProvider {
         break;
       }
       case 'translate-page':
-        await this.onTranslatePageRequested?.(msg.pageNumber, msg.paragraphs);
+        await this.onTranslatePageRequested?.(msg.pageNumber, msg.paragraphs, msg.pdfUri);
         break;
       case 'refresh-page-text':
         await this.onRefreshPageTextRequested?.();

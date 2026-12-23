@@ -6,6 +6,61 @@ import { getActiveTranslationPriority, getDisabledEngineSet, getEngines } from '
 import { applyGlossary } from './glossaryPostProcess';
 import { encodeCacheEntry, decodeCacheEntry } from './translationCacheEntry';
 import { chunkTextForTranslate } from './translateChunks';
+import { logInfo, logWarn } from '../utils/logger';
+
+type TranslateErrorCategory =
+  | 'abort'
+  | 'timeout'
+  | 'auth'
+  | 'rate_limit'
+  | 'http_4xx'
+  | 'http_5xx'
+  | 'network'
+  | 'config'
+  | 'unknown';
+
+function extractSafeHttpStatus(err: unknown): number | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const rawStatus = (err as { status?: unknown }).status;
+  if (typeof rawStatus !== 'number' || !Number.isInteger(rawStatus)) return undefined;
+  return rawStatus >= 100 && rawStatus <= 599 ? rawStatus : undefined;
+}
+
+function classifyTranslateError(err: unknown): { category: TranslateErrorCategory; status?: number } {
+  const status = extractSafeHttpStatus(err);
+  if (status === 401 || status === 403) return { category: 'auth', status };
+  if (status === 429) return { category: 'rate_limit', status };
+  if (status !== undefined && status >= 400 && status <= 499) return { category: 'http_4xx', status };
+  if (status !== undefined && status >= 500 && status <= 599) return { category: 'http_5xx', status };
+
+  if (err && typeof err === 'object') {
+    const errObj = err as { name?: unknown; code?: unknown; message?: unknown };
+    if (errObj.name === 'AbortError') return { category: 'abort', status };
+    const code = typeof errObj.code === 'string' ? errObj.code : '';
+    if (code === 'ETIMEDOUT' || code === 'ECONNABORTED' || code === 'UND_ERR_CONNECT_TIMEOUT') {
+      return { category: 'timeout', status };
+    }
+    if (code === 'ENOTFOUND' || code === 'ECONNRESET' || code === 'ECONNREFUSED' || code === 'EAI_AGAIN') {
+      return { category: 'network', status };
+    }
+    // 仅做内部分类匹配，绝不向日志输出 err.message 原文
+    if (typeof errObj.message === 'string') {
+      const msg = errObj.message.toLowerCase();
+      if (msg.includes('abort')) return { category: 'abort', status };
+      if (msg.includes('timeout') || msg.includes('timed out') || msg.includes('超时')) {
+        return { category: 'timeout', status };
+      }
+      if (msg.includes('api key') || msg.includes('unauthorized') || msg.includes('forbidden') || msg.includes('未配置')) {
+        return { category: 'config', status };
+      }
+      if (msg.includes('network') || msg.includes('fetch failed') || msg.includes('socket')) {
+        return { category: 'network', status };
+      }
+    }
+  }
+
+  return { category: 'unknown', status };
+}
 
 /**
  * 翻译服务 — 多引擎自动降级与术语表动态集成
@@ -29,6 +84,7 @@ export class TranslationService {
 
     const cached = this.getCachedEntry(trimmed);
     if (cached) {
+      logInfo(`[Translate] 缓存命中 engine=${cached.engine} len=${trimmed.length}`);
       return { text: cached.text, engine: cached.engine, cached: true };
     }
 
@@ -60,6 +116,7 @@ export class TranslationService {
   private async translateSingle(text: string): Promise<TranslationResult> {
     const cached = this.getCachedEntry(text);
     if (cached) {
+      logInfo(`[Translate] 缓存命中 engine=${cached.engine} len=${text.length}`);
       return { text: cached.text, engine: cached.engine, cached: true };
     }
 
@@ -71,16 +128,25 @@ export class TranslationService {
       const engine = this.engines.get(engineName);
       if (!engine || !engine.isConfigured()) continue;
 
+      const startedAt = Date.now();
+      logInfo(`[Translate] 发起请求 engine=${engine.name} len=${text.length}`);
       try {
         const result = await this.runEngine(engine, text, matchingTerms);
+        const elapsedMs = Date.now() - startedAt;
         if (result) {
+          logInfo(`[Translate] 请求成功 engine=${engine.name} elapsed=${elapsedMs}ms`);
           this.cache.set(text, encodeCacheEntry(engine.name, result));
           return { text: result, engine: engine.displayName, cached: false };
         }
       } catch (err) {
+        const elapsedMs = Date.now() - startedAt;
+        const { category, status } = classifyTranslateError(err);
+        const statusStr = status !== undefined ? String(status) : 'none';
+        logWarn(
+          `[Translate] 请求失败 engine=${engine.name} elapsed=${elapsedMs}ms category=${category} status=${statusStr}`
+        );
         const msg = err instanceof Error ? err.message : String(err);
         errors.push(`[${engine.displayName}] ${msg}`);
-        console.warn(`翻译引擎 ${engine.name} 失败:`, msg);
       }
     }
 
