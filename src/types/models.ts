@@ -1,5 +1,7 @@
 // Data models shared across extension and webviews
 
+import type { TargetLanguage } from '../services/engines/targetLanguages';
+
 export interface TranslationResult {
   text: string;
   engine: string;
@@ -58,6 +60,9 @@ export interface JournalInfo {
   lastAuthorAffiliation?: string;
   journalSource?: 'ablesci' | 'letpub';
   paperSource?: 'crossref' | 'openalex';
+  citedByCount?: number;
+  isOpenAccess?: boolean;
+  openAccessUrl?: string;
 }
 
 export interface GlossaryEntry {
@@ -65,6 +70,8 @@ export interface GlossaryEntry {
   source: string;
   target: string;
   category?: string;
+  /** 该术语译文所属目标语言；历史未标记条目兼容视为 zh-CN */
+  targetLang?: TargetLanguage;
 }
 
 export interface TranslationHistoryEntry {

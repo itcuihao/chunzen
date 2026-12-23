@@ -5,7 +5,7 @@ import { getByPath, renderBodyTemplate } from '../../utils/engineHelpers';
 import { resolveOpenAiBaseUrl, resolveOpenAiModel, resolveOpenAiTimeout } from './defaults';
 import { buildGlossaryPrompt, resolveTranslationSystemPrompt } from './llmPrompt';
 import { getOrderedConfiguredProfiles, resolveOpenAiProfiles } from './openaiProfiles';
-import { getTargetLanguageDefinition, normalizeTargetLanguage, type TargetLanguage } from './targetLanguages';
+import { getTargetLanguageDefinition, glossaryMatchesTargetLanguage, normalizeTargetLanguage, type TargetLanguage } from './targetLanguages';
 import {
   OpenAiRequestError,
   chatCompletionsCandidates,
@@ -60,8 +60,10 @@ export class OpenAIEngine implements TranslationEngine {
   ): Promise<string> {
     const override = configOverride ?? {};
     const targetLanguage = normalizeTargetLanguage(targetLang);
-    // 第一版术语表仅对 zh-CN 生效
-    const effectiveGlossary = targetLanguage === 'zh-CN' ? glossary : undefined;
+    // 术语表按目标语言过滤（未带 targetLang 的历史条目视为 zh-CN）
+    const effectiveGlossary = (glossary ?? []).filter((entry) =>
+      glossaryMatchesTargetLanguage(entry.targetLang, targetLanguage)
+    );
     const glossarySuffix = buildGlossaryPrompt(effectiveGlossary);
     if (this.hasExplicitConnectionOverride(override)) {
       const settings = this.readSettings(override);

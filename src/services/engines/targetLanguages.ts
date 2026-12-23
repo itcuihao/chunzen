@@ -13,7 +13,8 @@ export type TargetLanguage =
   | 'ko'
   | 'fr'
   | 'de'
-  | 'es';
+  | 'es'
+  | 'pt-BR';
 
 export interface TargetLanguageDefinition {
   code: TargetLanguage;
@@ -92,6 +93,14 @@ export const TARGET_LANGUAGES: readonly TargetLanguageDefinition[] = [
     deepl: 'ES',
     customHttp: 'ES',
     llmDescription: 'Spanish'
+  },
+  {
+    code: 'pt-BR',
+    label: 'Português (Brasil)',
+    baidu: 'pt',
+    deepl: 'PT-BR',
+    customHttp: 'PT-BR',
+    llmDescription: 'Brazilian Portuguese'
   }
 ] as const;
 
@@ -108,6 +117,43 @@ export function isTargetLanguage(value: unknown): value is TargetLanguage {
 /** 未知、空值、非字符串一律回落到默认目标语言 zh-CN */
 export function normalizeTargetLanguage(value: unknown): TargetLanguage {
   return isTargetLanguage(value) ? value : 'zh-CN';
+}
+
+/**
+ * 将 VS Code 界面语言（vscode.env.language）映射为受控目标语言。
+ * 仅用于“用户尚未显式配置目标语言”的首次安装/默认场景，未知或空值回退 zh-CN。
+ */
+export function resolveTargetLanguageFromLocale(locale: unknown): TargetLanguage {
+  if (typeof locale !== 'string') return 'zh-CN';
+  const normalized = locale.trim().toLowerCase().replace(/_/g, '-');
+  if (!normalized) return 'zh-CN';
+
+  if (normalized === 'zh-tw' || normalized === 'zh-hk' || normalized === 'zh-mo' || normalized.startsWith('zh-hant')) {
+    return 'zh-TW';
+  }
+  if (normalized === 'zh-cn' || normalized === 'zh-sg' || normalized.startsWith('zh-hans') || normalized.startsWith('zh')) {
+    return 'zh-CN';
+  }
+  if (normalized === 'pt-br' || normalized === 'pt' || normalized.startsWith('pt-')) {
+    return 'pt-BR';
+  }
+  if (normalized.startsWith('ja')) return 'ja';
+  if (normalized.startsWith('ko')) return 'ko';
+  if (normalized.startsWith('fr')) return 'fr';
+  if (normalized.startsWith('de')) return 'de';
+  if (normalized.startsWith('es')) return 'es';
+  if (normalized.startsWith('en')) return 'en';
+  return 'zh-CN';
+}
+
+/** 历史未带 targetLang 的术语兼容视为 zh-CN */
+export function resolveGlossaryTargetLanguage(value: unknown): TargetLanguage {
+  return isTargetLanguage(value) ? value : 'zh-CN';
+}
+
+/** 判断术语条目的目标语言是否与请求目标语言一致（未标记按 zh-CN） */
+export function glossaryMatchesTargetLanguage(entryTargetLang: unknown, targetLanguage: unknown): boolean {
+  return resolveGlossaryTargetLanguage(entryTargetLang) === normalizeTargetLanguage(targetLanguage);
 }
 
 /** 只返回受控表项；未知值按 zh-CN 返回 */

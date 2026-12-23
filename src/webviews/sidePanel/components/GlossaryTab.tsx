@@ -2,6 +2,7 @@ import { FunctionComponent, useState } from 'react';
 import { useStore } from '../store';
 import { postMessage } from '../vscode';
 import { GlossaryEntry } from '../../../types/models';
+import { TARGET_LANGUAGES, normalizeTargetLanguage, resolveGlossaryTargetLanguage, type TargetLanguage } from '../../../services/engines/targetLanguages';
 import { Plus, Search, ArrowRight, Edit2, Trash2, X, Check, BookMarked, HelpCircle, Upload, RotateCcw, ChevronDown } from 'lucide-react';
 
 function getCategoryBadgeClass(category: string): string {
@@ -23,11 +24,14 @@ function getCategoryBadgeClass(category: string): string {
 }
 
 export const GlossaryTab: FunctionComponent = () => {
+  const currentTargetLanguage = normalizeTargetLanguage(useStore((state) => state.targetLanguage));
   const [showEditor, setShowEditor] = useState(false);
   const [source, setSource] = useState('');
   const [target, setTarget] = useState('');
   const [category, setCategory] = useState('其他');
+  const [targetLang, setTargetLang] = useState<TargetLanguage>(currentTargetLanguage);
   const [selectedCategory, setSelectedCategory] = useState('全部');
+  const [selectedLang, setSelectedLang] = useState<'全部' | TargetLanguage>('全部');
 
   const glossaryTerms = useStore((state) => state.glossaryTerms) || [];
   const [filterText, setFilterText] = useState('');
@@ -48,7 +52,10 @@ export const GlossaryTab: FunctionComponent = () => {
     const matchesCategory = selectedCategory === '全部' ||
       categoryStr === selectedCategory;
 
-    return matchesSearch && matchesCategory;
+    const entryLang = resolveGlossaryTargetLanguage(t.targetLang);
+    const matchesLang = selectedLang === '全部' || entryLang === selectedLang;
+
+    return matchesSearch && matchesCategory && matchesLang;
   });
 
   const editingTerm = editingTermId
@@ -58,14 +65,15 @@ export const GlossaryTab: FunctionComponent = () => {
   const handleAdd = () => {
     if (!source.trim() || !target.trim()) return;
     if (editingTerm) {
-      postMessage({ type: 'update-term', id: editingTerm.id, source: source.trim(), target: target.trim(), category });
+      postMessage({ type: 'update-term', id: editingTerm.id, source: source.trim(), target: target.trim(), category, targetLang });
       setEditingTermId(null);
     } else {
-      postMessage({ type: 'add-term', source: source.trim(), target: target.trim(), category });
+      postMessage({ type: 'add-term', source: source.trim(), target: target.trim(), category, targetLang });
     }
     setSource('');
     setTarget('');
     setCategory('其他');
+    setTargetLang(currentTargetLanguage);
     setShowEditor(false);
   };
 
@@ -74,6 +82,7 @@ export const GlossaryTab: FunctionComponent = () => {
     setSource(term.source);
     setTarget(term.target);
     setCategory(term.category || '其他');
+    setTargetLang(resolveGlossaryTargetLanguage(term.targetLang));
     setShowEditor(true);
   };
 
@@ -86,6 +95,7 @@ export const GlossaryTab: FunctionComponent = () => {
     setSource('');
     setTarget('');
     setCategory('其他');
+    setTargetLang(currentTargetLanguage);
     setShowEditor(false);
   };
 
@@ -126,7 +136,10 @@ export const GlossaryTab: FunctionComponent = () => {
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
         <button 
-          onClick={() => setShowEditor(true)}
+          onClick={() => {
+            setTargetLang(currentTargetLanguage);
+            setShowEditor(true);
+          }}
           className="flex items-center gap-1 px-3 py-2 text-xs font-semibold rounded-md bg-primary text-primary-foreground hover:bg-primary-hover shadow-sm transition-colors cursor-pointer flex-shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -150,6 +163,29 @@ export const GlossaryTab: FunctionComponent = () => {
               }`}
             >
               {shortName}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Target Language Filter Chips */}
+      <div className="flex gap-1.5 overflow-x-auto pb-1.5 scrollbar-thin select-none max-w-full">
+        {(['全部', ...TARGET_LANGUAGES.map((def) => def.code)] as Array<'全部' | TargetLanguage>).map((lang) => {
+          const label = lang === '全部'
+            ? '全部语言'
+            : TARGET_LANGUAGES.find((def) => def.code === lang)?.label || lang;
+          const isActive = selectedLang === lang;
+          return (
+            <button
+              key={lang}
+              onClick={() => setSelectedLang(lang)}
+              className={`px-2.5 py-1 text-[10px] font-medium rounded-full border transition-all duration-150 cursor-pointer whitespace-nowrap ${
+                isActive
+                  ? 'bg-accent/20 text-accent border-accent/50 font-semibold'
+                  : 'bg-secondary/25 text-secondary-foreground border-border/40 hover:bg-secondary/50 hover:text-foreground'
+              }`}
+            >
+              {label}
             </button>
           );
         })}
@@ -200,6 +236,31 @@ export const GlossaryTab: FunctionComponent = () => {
               </select>
               <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-secondary-foreground/60 pointer-events-none" />
             </div>
+            <div>
+              <label className="block text-[9px] font-semibold text-secondary-foreground/70 mb-1">
+                目标语言（仅在该语言下注入此术语）
+              </label>
+              <div className="relative">
+                <select
+                  aria-label="术语目标语言"
+                  className="w-full px-3 py-2 text-xs rounded border border-border outline-none focus:border-accent transition-all cursor-pointer appearance-none pr-10"
+                  style={{
+                    backgroundColor: 'var(--bg-section)',
+                    color: 'var(--text-primary)',
+                    borderColor: 'var(--border)'
+                  }}
+                  value={targetLang}
+                  onChange={(e) => setTargetLang(normalizeTargetLanguage(e.target.value))}
+                >
+                  {TARGET_LANGUAGES.map((def) => (
+                    <option key={def.code} value={def.code} style={{ backgroundColor: 'var(--bg-section)', color: 'var(--text-primary)' }}>
+                      {def.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-secondary-foreground/60 pointer-events-none" />
+              </div>
+            </div>
           </div>
 
           <div className="flex gap-2 justify-end">
@@ -246,6 +307,9 @@ export const GlossaryTab: FunctionComponent = () => {
                 </span>
                 <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${getCategoryBadgeClass(term.category || '其他')}`}>
                   {term.category === '计算机与人工智能' ? 'AI/计算机' : term.category === '通用学术' ? '通用' : term.category || '其他'}
+                </span>
+                <span className="text-[9px] font-medium px-1.5 py-0.5 rounded-full border border-border/40 bg-secondary/25 text-secondary-foreground/80">
+                  {TARGET_LANGUAGES.find((def) => def.code === resolveGlossaryTargetLanguage(term.targetLang))?.label || '简体中文'}
                 </span>
               </div>
               <div className="flex gap-1 ml-2 flex-shrink-0">

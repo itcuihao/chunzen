@@ -256,7 +256,8 @@ export const TranslationTab: FunctionComponent = () => {
         type: 'add-term',
         source: glossarySource.trim(),
         target: glossaryTarget.trim(),
-        category: glossaryCategory.trim()
+        category: glossaryCategory.trim(),
+        targetLang: targetLanguage
       });
       setAddingGlossaryParaId(null);
       setGlossarySource('');
@@ -1666,7 +1667,8 @@ export const TranslationTab: FunctionComponent = () => {
                             type: 'add-term',
                             source: glossarySource.trim(),
                             target: glossaryTarget.trim(),
-                            category: glossaryCategory.trim()
+                            category: glossaryCategory.trim(),
+                            targetLang: targetLanguage
                           });
                           setAiGlossaryOpen(false);
                           setAiGlossarySaved(true);

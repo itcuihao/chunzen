@@ -56,7 +56,7 @@ test('DeepL 引擎按目标语言映射 target_lang；目标 en 省略 source_la
   assert.equal('source_lang' in bodies[1], false);
 });
 
-test('OpenAI 兼容引擎默认/自定义/多 Profile 均遵循目标语言，且仅 zh-CN 注入术语', async () => {
+test('OpenAI 兼容引擎默认/自定义/多 Profile 均遵循目标语言，术语按 targetLang 过滤注入', async () => {
   const bodies: any[] = [];
   globalThis.fetch = (async (_input: any, init: any) => {
     bodies.push(JSON.parse(init.body));
@@ -99,9 +99,48 @@ test('OpenAI 兼容引擎默认/自定义/多 Profile 均遵循目标语言，�
   assert.match(bodies[2].messages[0].content, /Use German\./);
   assert.match(bodies[2].messages[0].content, /German/);
 
-  // zh-CN 才注入术语表
+  // 历史未标记 targetLang 的术语仅在 zh-CN 下注入
   await engine.translate('hello', undefined, 'zh-CN', glossary);
   assert.match(bodies[3].messages[0].content, /circRNA -> 环状RNA/);
+
+  // 显式标记为目标语言的术语在其他语言下注入，且不会与 zh-CN 术语混用
+  const localizedGlossary = [
+    { id: '1', source: 'circRNA', target: '环状RNA' },
+    { id: '2', source: 'circRNA', target: 'circular RNA (ja)', targetLang: 'ja' as const },
+    { id: '3', source: 'circRNA', target: 'RNA circular (pt)', targetLang: 'pt-BR' as const }
+  ];
+  await engine.translate('hello', undefined, 'ja', localizedGlossary);
+  assert.match(bodies[4].messages[0].content, /circular RNA \(ja\)/);
+  assert.ok(!/环状RNA/.test(bodies[4].messages[0].content));
+  await engine.translate('hello', undefined, 'pt-BR', localizedGlossary);
+  assert.match(bodies[5].messages[0].content, /RNA circular \(pt\)/);
+  assert.match(bodies[5].messages[0].content, /Brazilian Portuguese/);
+});
+
+test('pt-BR 在百度/DeepL/自定义 HTTP 引擎的映射一致', async () => {
+  const urls: string[] = [];
+  const bodies: any[] = [];
+  globalThis.fetch = (async (input: any, init: any) => {
+    const url = String(input);
+    if (url.includes('baidu')) {
+      urls.push(url);
+      return new Response(JSON.stringify({ trans_result: [{ dst: 'ok' }] }), { status: 200 });
+    }
+    if (init?.body) bodies.push(JSON.parse(init.body));
+    if (url.includes('deepl')) {
+      return new Response(JSON.stringify({ translations: [{ text: 'ok' }] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ result: 'ok' }), { status: 200 });
+  }) as typeof fetch;
+
+  await new BaiduEngine().translate('hello', undefined, 'pt-BR');
+  assert.equal(new URL(urls[0]).searchParams.get('to'), 'pt');
+
+  await new DeepLEngine().translate('hello', undefined, 'pt-BR');
+  assert.equal(bodies[0].target_lang, 'PT-BR');
+
+  await new CustomHttpEngine().translate('hello', undefined, 'pt-BR');
+  assert.deepEqual(bodies[1], { text: 'hello', target_lang: 'PT-BR' });
 });
 
 test('自定义 HTTP 引擎把 {{target_lang}} 替换为目标语言码', async () => {

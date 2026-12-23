@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { JournalInfo } from '../types';
+import { lookupRecentDoiMetadata, type DoiMetadata } from './doiResolver';
 import type { JournalSourceType } from '../types/config';
 import { customFetch } from '../utils/fetch';
 import {
@@ -16,6 +17,30 @@ import {
 
 const JOURNAL_CACHE_FILE = 'journal-cache.json';
 const JOURNAL_CACHE_DEBOUNCE_MS = 500;
+
+/**
+ * 将 DOI 解析得到的论文级元数据透传到期刊信息对象（纯函数，不污染缓存）。
+ * 保留期刊查询侧已有字段，仅补充 DOI 侧可提供的值。
+ */
+export function mergeJournalMetadata(
+  info: JournalInfo,
+  paperMeta: DoiMetadata,
+  doi?: string
+): JournalInfo {
+  const merged: JournalInfo = { ...info };
+  if (doi) merged.doi = doi;
+  if (paperMeta.publishYear) merged.publishYear = paperMeta.publishYear;
+  if (paperMeta.firstAuthor) merged.firstAuthor = paperMeta.firstAuthor;
+  if (paperMeta.firstAuthorAffiliation) merged.firstAuthorAffiliation = paperMeta.firstAuthorAffiliation;
+  if (paperMeta.lastAuthor) merged.lastAuthor = paperMeta.lastAuthor;
+  if (paperMeta.lastAuthorAffiliation) merged.lastAuthorAffiliation = paperMeta.lastAuthorAffiliation;
+  if (paperMeta.paperSource) merged.paperSource = paperMeta.paperSource;
+  if (paperMeta.citedByCount !== undefined) merged.citedByCount = paperMeta.citedByCount;
+  if (paperMeta.publisher) merged.publisher = paperMeta.publisher;
+  if (paperMeta.isOpenAccess !== undefined) merged.isOpenAccess = paperMeta.isOpenAccess;
+  if (paperMeta.openAccessUrl) merged.openAccessUrl = paperMeta.openAccessUrl;
+  return merged;
+}
 
 /**
  * 期刊信息查询服务
@@ -166,17 +191,28 @@ export class JournalService {
     }
     const now = Date.now();
 
+    const cachedWithPaperMeta = (info: JournalInfo): JournalInfo => {
+      const meta = lookupRecentDoiMetadata(queryStr);
+      if (!meta) return { ...info };
+      const merged: JournalInfo = { ...info };
+      if (merged.citedByCount === undefined && meta.citedByCount !== undefined) merged.citedByCount = meta.citedByCount;
+      if (!merged.publisher && meta.publisher) merged.publisher = meta.publisher;
+      if (merged.isOpenAccess === undefined && meta.isOpenAccess !== undefined) merged.isOpenAccess = meta.isOpenAccess;
+      if (!merged.openAccessUrl && meta.openAccessUrl) merged.openAccessUrl = meta.openAccessUrl;
+      return merged;
+    };
+
     const cacheKey = makeKey(preferredSource, queryStr);
     const cached = this.readEntry(cacheKey, now);
     if (cached) {
-      return cached;
+      return cachedWithPaperMeta(cached);
     }
 
     const fallbackSource: JournalSourceType = preferredSource === 'ablesci' ? 'letpub' : 'ablesci';
     const fallbackCacheKey = makeKey(fallbackSource, queryStr);
     const fallbackCached = this.readEntry(fallbackCacheKey, now);
     if (fallbackCached) {
-      return fallbackCached;
+      return cachedWithPaperMeta(fallbackCached);
     }
 
     console.log(`[ChunZen] 查询期刊信息: "${queryStr}", 首选数据源: ${preferredSource}`);
@@ -192,7 +228,7 @@ export class JournalService {
       if (info) {
         this.cache = putCache(this.cache, cacheKey, info, Date.now(), JOURNAL_CACHE_DEFAULT_LIMIT, JOURNAL_CACHE_TTL_MS);
         this.scheduleSave();
-        return { ...info };
+        return cachedWithPaperMeta(info);
       }
     } catch (err) {
       if (this.cacheGeneration !== generationAtStart) {
@@ -212,7 +248,7 @@ export class JournalService {
       const entry = this.cache.get(fallbackCacheKey)!;
       this.cache = pruneCache(new Map(this.cache).set(cacheKey, entry), fallbackNow);
       this.scheduleSave();
-      return latest;
+      return cachedWithPaperMeta(latest);
     }
 
     // 容灾机制：首选失败或无结果，尝试备用数据源
@@ -228,7 +264,7 @@ export class JournalService {
         next = putCache(next, cacheKey, info, savedAt, JOURNAL_CACHE_DEFAULT_LIMIT, JOURNAL_CACHE_TTL_MS);
         this.cache = next;
         this.scheduleSave();
-        return { ...info };
+        return cachedWithPaperMeta(info);
       }
     } catch (err) {
       console.warn(`[ChunZen] 备用数据源 ${fallbackSource} 查询也异常:`, err);

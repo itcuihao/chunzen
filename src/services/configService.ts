@@ -3,7 +3,7 @@ import type { GeneralSettings, JournalSourceType, LayoutConfig, MineruConfig } f
 import { getDisabledEngineSet, getEngineNames, getEngines, getTranslationPriority } from './engines/registry';
 import { normalizeDisabledEngines, normalizePriority } from './enginePriority';
 import { parseOpenAiProfiles, resolveOpenAiProfiles } from './engines/openaiProfiles';
-import { normalizeTargetLanguage, type TargetLanguage } from './engines/targetLanguages';
+import { normalizeTargetLanguage, resolveTargetLanguageFromLocale, type TargetLanguage } from './engines/targetLanguages';
 import { CACHE_MAX_SIZE, DEFAULT_LAYOUT_ENDPOINT, LAYOUT_TIMEOUT_MS, OPENAI_TIMEOUT_MS, clampNumber, oneOf } from './settingsNormalize';
 
 const HOVER_STYLES = ['overlay', 'bar'] as const;
@@ -11,11 +11,37 @@ const THEMES = ['auto', 'dark', 'light'] as const;
 const RENDER_SCALES = ['auto', 'balanced', 'high'] as const;
 
 export class ConfigService {
+  /**
+   * 解析生效的目标语言：
+   * - 用户在全局/工作区/文件夹任一作用域显式配置过（含显式选择 zh-CN）：严格尊重用户配置
+   * - 均未显式配置（首次安装/新机器）：跟随 VS Code 界面语言 vscode.env.language
+   */
+  private resolveEffectiveTargetLanguage(cfg: vscode.WorkspaceConfiguration): TargetLanguage {
+    const inspected = typeof cfg.inspect === 'function' ? cfg.inspect<string>('targetLanguage') : undefined;
+    if (inspected && typeof inspected === 'object') {
+      const explicit =
+        inspected.globalValue !== undefined && inspected.globalValue !== null
+          ? inspected.globalValue
+          : inspected.workspaceValue !== undefined && inspected.workspaceValue !== null
+            ? inspected.workspaceValue
+            : inspected.workspaceFolderValue !== undefined && inspected.workspaceFolderValue !== null
+              ? inspected.workspaceFolderValue
+              : undefined;
+      if (explicit !== undefined) return normalizeTargetLanguage(explicit);
+      return resolveTargetLanguageFromLocale(vscode.env?.language);
+    }
+    const raw = cfg.get('targetLanguage');
+    if (raw === undefined || raw === null) {
+      return resolveTargetLanguageFromLocale(vscode.env?.language);
+    }
+    return normalizeTargetLanguage(raw);
+  }
+
   getTranslationConfig() {
     const cfg = vscode.workspace.getConfiguration('chunzen.translation');
     return {
       priority: getTranslationPriority(),
-      targetLanguage: normalizeTargetLanguage(cfg.get('targetLanguage')),
+      targetLanguage: this.resolveEffectiveTargetLanguage(cfg),
       baidu: {
         appId: cfg.get<string>('baidu.appId', '').trim(),
         secretKey: cfg.get<string>('baidu.secretKey', '').trim()
@@ -218,6 +244,13 @@ export class ConfigService {
 
     if (typeof settings.sidePanelAutoOpen === 'boolean') {
       await sidePanelCfg.update('autoOpen', settings.sidePanelAutoOpen, vscode.ConfigurationTarget.Global);
+    }
+
+    if (settings.targetLanguage !== undefined) {
+      const normalized = normalizeTargetLanguage(settings.targetLanguage);
+      await vscode.workspace
+        .getConfiguration('chunzen.translation')
+        .update('targetLanguage', normalized, vscode.ConfigurationTarget.Global);
     }
 
     if (settings.layout) {

@@ -133,7 +133,8 @@
             "ko",
             "fr",
             "de",
-            "es"
+            "es",
+            "pt-BR"
           ],
           "default": "zh-CN",
           "description": "%chunzen.config.translation_targetLanguage.description%"

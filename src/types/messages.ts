@@ -384,6 +384,7 @@ export interface AddTermMessage {
   source: string;
   target: string;
   category?: string;
+  targetLang?: TargetLanguage;
 }
 
 export interface UpdateTermMessage {
@@ -392,6 +393,7 @@ export interface UpdateTermMessage {
   source: string;
   target: string;
   category?: string;
+  targetLang?: TargetLanguage;
 }
 
 export interface DeleteTermMessage {

@@ -23,7 +23,28 @@ function getConfiguration(section) {
   return {
     get: (key, dflt) => (key in bucket ? bucket[key] : dflt),
     has: (key) => key in bucket,
-    inspect: () => undefined,
+    inspect: (key) => {
+      // 测试可通过 globalThis.__chunzenTestInspect[section][key] 注入 inspect 结果
+      const inspectRoot = globalThis.__chunzenTestInspect || {};
+      const sectionInspect = inspectRoot[section];
+      if (sectionInspect && key in sectionInspect) return sectionInspect[key];
+      if (key in bucket) {
+        return {
+          key,
+          defaultValue: undefined,
+          globalValue: undefined,
+          workspaceValue: bucket[key],
+          workspaceFolderValue: undefined
+        };
+      }
+      return {
+        key,
+        defaultValue: undefined,
+        globalValue: undefined,
+        workspaceValue: undefined,
+        workspaceFolderValue: undefined
+      };
+    },
     update: async (key, value) => { bucket[key] = value; }
   };
 }
@@ -37,6 +58,11 @@ function testFs() {
 }
 
 const api = {
+  env: {
+    get language() {
+      return globalThis.__chunzenTestLocale;
+    }
+  },
   workspace: {
     getConfiguration,
     fs: {
@@ -65,3 +91,4 @@ export const window = api.window;
 export const ConfigurationTarget = api.ConfigurationTarget;
 export const Uri = api.Uri;
 export const commands = api.commands;
+export const env = api.env;

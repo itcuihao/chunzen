@@ -86,3 +86,58 @@ test('parseExplainOutput 兼容 Translation/Explanation 标签与英文冒号', 
     { translation: 'line1\nline2', explanation: 'detail' }
   );
 });
+
+test('{{targetLanguage}} 动态模板渲染：翻译与释义均按目标语言生成', async () => {
+  const {
+    TRANSLATION_SYSTEM_PROMPT_TEMPLATE,
+    AI_EXPLAIN_SYSTEM_PROMPT_TEMPLATE,
+    renderPromptTemplate
+  } = await import('../src/services/engines/llmPrompt.ts');
+  assert.match(TRANSLATION_SYSTEM_PROMPT_TEMPLATE, /\{\{targetLanguage\}\}/);
+  assert.match(AI_EXPLAIN_SYSTEM_PROMPT_TEMPLATE, /\{\{targetLanguage\}\}/);
+
+  const zhRendered = renderPromptTemplate(TRANSLATION_SYSTEM_PROMPT_TEMPLATE, 'zh-CN');
+  assert.equal(zhRendered, DEFAULT_TRANSLATION_SYSTEM_PROMPT);
+  assert.equal(renderPromptTemplate(AI_EXPLAIN_SYSTEM_PROMPT_TEMPLATE, 'zh-CN'), AI_EXPLAIN_SYSTEM_PROMPT);
+
+  const ptPrompt = buildDefaultTranslationPrompt('pt-BR');
+  assert.match(ptPrompt, /Português \(Brasil\)/);
+  assert.match(ptPrompt, /Brazilian Portuguese/);
+  assert.ok(!/中文/.test(ptPrompt));
+
+  const jaExplain = buildExplainSystemPrompt([], 'ja');
+  assert.match(jaExplain, /Japanese|日本語/);
+  assert.match(jaExplain, /译文：/);
+});
+
+test('resolveTranslationSystemPrompt 同时支持 {{targetLanguage}} 与旧 {{target_language}} 占位符', () => {
+  const withNew = resolveTranslationSystemPrompt('Translate into {{targetLanguage}} only.', 'pt-BR');
+  assert.match(withNew, /Translate into Brazilian Portuguese only\./);
+  const withOld = resolveTranslationSystemPrompt('Translate into {{target_language}} only.', 'pt-BR');
+  assert.match(withOld, /Translate into Brazilian Portuguese only\./);
+  assert.equal(
+    resolveTranslationSystemPrompt('{{targetLanguage}}', 'zh-CN'),
+    resolveTranslationSystemPrompt('{{target_language}}', 'zh-CN')
+  );
+  // 模板常量本身也识别为“未自定义”
+  assert.equal(
+    resolveTranslationSystemPrompt(
+      '你是一个学术论文翻译专家。请将以下英文学术句子翻译成{{targetLanguage}}，保持专业术语准确，语言简洁流畅。只输出翻译结果，不要解释。',
+      'fr'
+    ),
+    buildDefaultTranslationPrompt('fr')
+  );
+});
+
+test('buildExplainSystemPrompt 按 targetLang 过滤术语，历史未标记按 zh-CN', () => {
+  const terms = [
+    { id: '1', source: 'circRNA', target: '环状RNA' },
+    { id: '2', source: 'circRNA', target: 'circular RNA (ja)', targetLang: 'ja' as const }
+  ];
+  const ja = buildExplainSystemPrompt(terms, 'ja');
+  assert.match(ja, /circular RNA \(ja\)/);
+  assert.ok(!/环状RNA/.test(ja));
+  const zh = buildExplainSystemPrompt(terms, 'zh-CN');
+  assert.match(zh, /circRNA -> 环状RNA/);
+  assert.ok(!/circular RNA \(ja\)/.test(zh));
+});

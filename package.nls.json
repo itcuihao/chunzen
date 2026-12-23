@@ -11,7 +11,7 @@
   "chunzen.configuration.title": "ChunZen PDF Reader",
   "chunzen.config.translation_priority.description": "Translation engine priority order (highest to lowest)",
   "chunzen.config.translation_disabledEngines.description": "Temporarily disabled translation engines (keys are kept, but they are skipped for automatic translation and fallback)",
-  "chunzen.config.translation_targetLanguage.description": "Target language for translation and AI explanations (default: Simplified Chinese)",
+  "chunzen.config.translation_targetLanguage.description": "Target language for translation and AI explanations. When not explicitly configured, follows the VS Code display language (default: Simplified Chinese)",
   "chunzen.config.sidePanel_autoOpen.description": "Automatically open the side translation and journal panel when a PDF is opened",
   "chunzen.config.translation_baidu_appId.description": "Baidu Translate App ID",
   "chunzen.config.translation_baidu_secretKey.description": "Baidu Translate secret key",

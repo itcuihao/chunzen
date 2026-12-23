@@ -1,6 +1,12 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
-import { GlossaryEntry } from '../types/models';
+import type { GlossaryEntry } from '../types/models';
+import {
+  glossaryMatchesTargetLanguage,
+  normalizeTargetLanguage,
+  resolveGlossaryTargetLanguage,
+  type TargetLanguage
+} from './engines/targetLanguages';
 
 const GLOSSARY_KEY = 'chunzen.glossary';
 const MAX_TERMS = 1500;
@@ -9,7 +15,11 @@ const MAX_TERMS = 1500;
  * 术语表服务 — CRUD，持久化到 extension globalState，增加分类、预置与批量导入支持
  */
 export class GlossaryService {
-  constructor(private context: vscode.ExtensionContext) {}
+  private context: vscode.ExtensionContext;
+
+  constructor(context: vscode.ExtensionContext) {
+    this.context = context;
+  }
 
   getAll(): GlossaryEntry[] {
     let terms = this.context.globalState.get<GlossaryEntry[]>(GLOSSARY_KEY);
@@ -17,10 +27,14 @@ export class GlossaryService {
       terms = this.getDefaultTerms();
       this.save(terms);
     }
-    return terms;
+    // 兼容存量用户数据：历史条目未标记 targetLang 时视为 zh-CN，绝不丢失
+    return terms.map((term) => ({
+      ...term,
+      targetLang: resolveGlossaryTargetLanguage(term.targetLang)
+    }));
   }
 
-  add(source: string, target: string, category?: string): GlossaryEntry {
+  add(source: string, target: string, category?: string, targetLang?: TargetLanguage): GlossaryEntry {
     const terms = this.getAll();
     if (terms.length >= MAX_TERMS) {
       throw new Error(`术语表已达上限 (${MAX_TERMS} 条)`);
@@ -29,14 +43,15 @@ export class GlossaryService {
       id: generateId(),
       source: source.trim(),
       target: target.trim(),
-      category: category ? category.trim() : '其他'
+      category: category ? category.trim() : '其他',
+      targetLang: normalizeTargetLanguage(targetLang)
     };
     terms.push(entry);
     this.save(terms);
     return entry;
   }
 
-  update(id: string, source: string, target: string, category?: string): GlossaryEntry | undefined {
+  update(id: string, source: string, target: string, category?: string, targetLang?: TargetLanguage): GlossaryEntry | undefined {
     const terms = this.getAll();
     const idx = terms.findIndex(t => t.id === id);
     if (idx === -1) return undefined;
@@ -44,7 +59,10 @@ export class GlossaryService {
       id, 
       source: source.trim(), 
       target: target.trim(),
-      category: category ? category.trim() : (terms[idx].category || '其他')
+      category: category ? category.trim() : (terms[idx].category || '其他'),
+      targetLang: targetLang !== undefined
+        ? normalizeTargetLanguage(targetLang)
+        : resolveGlossaryTargetLanguage(terms[idx].targetLang)
     };
     this.save(terms);
     return terms[idx];
@@ -71,10 +89,11 @@ export class GlossaryService {
   /**
    * Import terms from CSV, TSV, TXT, or JSON file.
    */
-  async importFromFile(filePath: string, defaultCategory?: string): Promise<number> {
+  async importFromFile(filePath: string, defaultCategory?: string, defaultTargetLang?: TargetLanguage): Promise<number> {
     const content = await fs.promises.readFile(filePath, 'utf-8');
     let importedCount = 0;
     const terms = this.getAll();
+    const fallbackLang = normalizeTargetLanguage(defaultTargetLang);
 
     // Try parsing as JSON first
     try {
@@ -85,12 +104,16 @@ export class GlossaryService {
             const src = String(item.source).trim();
             const tgt = String(item.target).trim();
             const cat = item.category ? String(item.category).trim() : (defaultCategory || '其他');
-            if (src && tgt && !terms.some(t => t.source.toLowerCase() === src.toLowerCase())) {
+            const itemLang = item.targetLang !== undefined
+              ? normalizeTargetLanguage(item.targetLang)
+              : fallbackLang;
+            if (src && tgt && !terms.some(t => t.source.toLowerCase() === src.toLowerCase() && resolveGlossaryTargetLanguage(t.targetLang) === itemLang)) {
               terms.push({
                 id: generateId(),
                 source: src,
                 target: tgt,
-                category: cat
+                category: cat,
+                targetLang: itemLang
               });
               importedCount++;
             }
@@ -117,12 +140,13 @@ export class GlossaryService {
       const tgt = parts[1].trim();
       const cat = parts.length >= 3 && parts[2].trim() ? parts[2].trim() : (defaultCategory || '其他');
 
-      if (src && tgt && !terms.some(t => t.source.toLowerCase() === src.toLowerCase())) {
+      if (src && tgt && !terms.some(t => t.source.toLowerCase() === src.toLowerCase() && resolveGlossaryTargetLanguage(t.targetLang) === fallbackLang)) {
         terms.push({
           id: generateId(),
           source: src,
           target: tgt,
-          category: cat
+          category: cat,
+          targetLang: fallbackLang
         });
         importedCount++;
       }
@@ -133,14 +157,18 @@ export class GlossaryService {
   }
 
   /**
-   * High performance scan to find glossary entries present in a text
+   * High performance scan to find glossary entries present in a text.
+   * 传入 targetLang 时仅返回该目标语言的条目（未标记按 zh-CN）。
    */
-  getMatchingTerms(text: string): GlossaryEntry[] {
+  getMatchingTerms(text: string, targetLang?: TargetLanguage): GlossaryEntry[] {
     const terms = this.getAll();
     const matched: GlossaryEntry[] = [];
     const lowerText = text.toLowerCase();
 
     for (const term of terms) {
+      if (targetLang !== undefined && !glossaryMatchesTargetLanguage(term.targetLang, targetLang)) {
+        continue;
+      }
       const sources = term.source.split('|').map(s => s.trim());
       let hasMatch = false;
 
@@ -169,8 +197,8 @@ export class GlossaryService {
     return matched;
   }
 
-  applyToText(text: string): Array<{ source: string; target: string }> {
-    const matched = this.getMatchingTerms(text);
+  applyToText(text: string, targetLang?: TargetLanguage): Array<{ source: string; target: string }> {
+    const matched = this.getMatchingTerms(text, targetLang);
     return matched.map(m => ({ source: m.source, target: m.target }));
   }
 
@@ -181,80 +209,81 @@ export class GlossaryService {
   private getDefaultTerms(): GlossaryEntry[] {
     const defaultData = [
       // 计算机与人工智能
-      { source: 'Attention', target: '注意力', category: '计算机与人工智能' },
-      { source: 'Self-Attention', target: '自注意力', category: '计算机与人工智能' },
-      { source: 'Transformer', target: 'Transformer', category: '计算机与人工智能' },
-      { source: 'Zero-shot', target: '零样本', category: '计算机与人工智能' },
-      { source: 'Few-shot', target: '少样本', category: '计算机与人工智能' },
-      { source: 'One-shot', target: '单样本', category: '计算机与人工智能' },
-      { source: 'Fine-tuning', target: '微调', category: '计算机与人工智能' },
-      { source: 'Embedding', target: '嵌入', category: '计算机与人工智能' },
-      { source: 'Feature Extraction', target: '特征提取', category: '计算机与人工智能' },
-      { source: 'Loss Function', target: '损失函数', category: '计算机与人工智能' },
-      { source: 'Inference', target: '推理', category: '计算机与人工智能' },
-      { source: 'Overfitting', target: '过拟合', category: '计算机与人工智能' },
-      { source: 'Underfitting', target: '欠拟合', category: '计算机与人工智能' },
-      { source: 'Supervised Learning', target: '监督学习', category: '计算机与人工智能' },
-      { source: 'Unsupervised Learning', target: '无监督学习', category: '计算机与人工智能' },
-      { source: 'Reinforcement Learning', target: '强化学习', category: '计算机与人工智能' },
-      { source: 'Large Language Model', target: '大语言模型', category: '计算机与人工智能' },
-      { source: 'Prompt', target: '提示词', category: '计算机与人工智能' },
-      { source: 'Tokenizer', target: '分词器', category: '计算机与人工智能' },
-      { source: 'Neural Network', target: '神经网络', category: '计算机与人工智能' },
+      { source: 'Attention', target: '注意力', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Self-Attention', target: '自注意力', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Transformer', target: 'Transformer', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Zero-shot', target: '零样本', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Few-shot', target: '少样本', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'One-shot', target: '单样本', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Fine-tuning', target: '微调', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Embedding', target: '嵌入', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Feature Extraction', target: '特征提取', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Loss Function', target: '损失函数', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Inference', target: '推理', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Overfitting', target: '过拟合', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Underfitting', target: '欠拟合', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Supervised Learning', target: '监督学习', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Unsupervised Learning', target: '无监督学习', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Reinforcement Learning', target: '强化学习', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Large Language Model', target: '大语言模型', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Prompt', target: '提示词', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Tokenizer', target: '分词器', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
+      { source: 'Neural Network', target: '神经网络', category: '计算机与人工智能', targetLang: 'zh-CN' as const },
 
       // 生物医学
-      { source: 'PCR', target: '聚合酶链式反应', category: '生物医学' },
-      { source: 'DNA', target: '脱氧核糖核酸', category: '生物医学' },
-      { source: 'RNA', target: '核糖核酸', category: '生物医学' },
-      { source: 'Genome', target: '基因组', category: '生物医学' },
-      { source: 'Apoptosis', target: '细胞凋亡', category: '生物医学' },
-      { source: 'Pathogen', target: '病原体', category: '生物医学' },
-      { source: 'Metabolism', target: '代谢', category: '生物医学' },
-      { source: 'Signal Transduction', target: '信号转导', category: '生物医学' },
-      { source: 'Transcription Factor', target: '转录因子', category: '生物医学' },
+      { source: 'PCR', target: '聚合酶链式反应', category: '生物医学', targetLang: 'zh-CN' as const },
+      { source: 'DNA', target: '脱氧核糖核酸', category: '生物医学', targetLang: 'zh-CN' as const },
+      { source: 'RNA', target: '核糖核酸', category: '生物医学', targetLang: 'zh-CN' as const },
+      { source: 'Genome', target: '基因组', category: '生物医学', targetLang: 'zh-CN' as const },
+      { source: 'Apoptosis', target: '细胞凋亡', category: '生物医学', targetLang: 'zh-CN' as const },
+      { source: 'Pathogen', target: '病原体', category: '生物医学', targetLang: 'zh-CN' as const },
+      { source: 'Metabolism', target: '代谢', category: '生物医学', targetLang: 'zh-CN' as const },
+      { source: 'Signal Transduction', target: '信号转导', category: '生物医学', targetLang: 'zh-CN' as const },
+      { source: 'Transcription Factor', target: '转录因子', category: '生物医学', targetLang: 'zh-CN' as const },
 
       // 化学
-      { source: 'Chirality', target: '手性', category: '化学' },
-      { source: 'Activation Energy', target: '活化能', category: '化学' },
-      { source: 'Catalyst', target: '催化剂', category: '化学' },
-      { source: 'Synthesis', target: '合成', category: '化学' },
-      { source: 'Covalent Bond', target: '共价键', category: '化学' },
-      { source: 'Isomer', target: '同分异构体', category: '化学' },
-      { source: 'Solvent', target: '溶剂', category: '化学' },
-      { source: 'Electrolysis', target: '电解', category: '化学' },
-      { source: 'Reagent', target: '化学试剂', category: '化学' },
-      { source: 'Titration', target: '滴定', category: '化学' },
+      { source: 'Chirality', target: '手性', category: '化学', targetLang: 'zh-CN' as const },
+      { source: 'Activation Energy', target: '活化能', category: '化学', targetLang: 'zh-CN' as const },
+      { source: 'Catalyst', target: '催化剂', category: '化学', targetLang: 'zh-CN' as const },
+      { source: 'Synthesis', target: '合成', category: '化学', targetLang: 'zh-CN' as const },
+      { source: 'Covalent Bond', target: '共价键', category: '化学', targetLang: 'zh-CN' as const },
+      { source: 'Isomer', target: '同分异构体', category: '化学', targetLang: 'zh-CN' as const },
+      { source: 'Solvent', target: '溶剂', category: '化学', targetLang: 'zh-CN' as const },
+      { source: 'Electrolysis', target: '电解', category: '化学', targetLang: 'zh-CN' as const },
+      { source: 'Reagent', target: '化学试剂', category: '化学', targetLang: 'zh-CN' as const },
+      { source: 'Titration', target: '滴定', category: '化学', targetLang: 'zh-CN' as const },
 
       // 物理学
-      { source: 'Entropy', target: '熵', category: '物理学' },
-      { source: 'Quantum Entanglement', target: '量子纠缠', category: '物理学' },
-      { source: 'Superconductivity', target: '超导', category: '物理学' },
-      { source: 'Relativity', target: '相对论', category: '物理学' },
-      { source: 'Thermodynamics', target: '热力学', category: '物理学' },
-      { source: 'Electromagnetism', target: '电磁学', category: '物理学' },
-      { source: 'Black Hole', target: '黑洞', category: '物理学' },
-      { source: 'Dark Matter', target: '暗物质', category: '物理学' },
-      { source: 'Semiconductor', target: '半导体', category: '物理学' },
-      { source: 'Laser', target: '激光', category: '物理学' },
+      { source: 'Entropy', target: '熵', category: '物理学', targetLang: 'zh-CN' as const },
+      { source: 'Quantum Entanglement', target: '量子纠缠', category: '物理学', targetLang: 'zh-CN' as const },
+      { source: 'Superconductivity', target: '超导', category: '物理学', targetLang: 'zh-CN' as const },
+      { source: 'Relativity', target: '相对论', category: '物理学', targetLang: 'zh-CN' as const },
+      { source: 'Thermodynamics', target: '热力学', category: '物理学', targetLang: 'zh-CN' as const },
+      { source: 'Electromagnetism', target: '电磁学', category: '物理学', targetLang: 'zh-CN' as const },
+      { source: 'Black Hole', target: '黑洞', category: '物理学', targetLang: 'zh-CN' as const },
+      { source: 'Dark Matter', target: '暗物质', category: '物理学', targetLang: 'zh-CN' as const },
+      { source: 'Semiconductor', target: '半导体', category: '物理学', targetLang: 'zh-CN' as const },
+      { source: 'Laser', target: '激光', category: '物理学', targetLang: 'zh-CN' as const },
 
       // 通用学术
-      { source: 'State-of-the-art', target: '最先进的 (SOTA)', category: '通用学术' },
-      { source: 'Ablation Study', target: '消融实验', category: '通用学术' },
-      { source: 'Pipeline', target: '流水线', category: '通用学术' },
-      { source: 'Novel', target: '新颖的 / 创新的', category: '通用学术' },
-      { source: 'Mechanism', target: '机制', category: '通用学术' },
-      { source: 'Robust', target: '鲁棒的 / 稳健的', category: '通用学术' },
-      { source: 'Framework', target: '框架', category: '通用学术' },
-      { source: 'Validation', target: '验证', category: '通用学术' },
-      { source: 'Ground Truth', target: '真实标签 (Ground Truth)', category: '通用学术' },
-      { source: 'Methodology', target: '方法论', category: '通用学术' }
+      { source: 'State-of-the-art', target: '最先进的 (SOTA)', category: '通用学术', targetLang: 'zh-CN' as const },
+      { source: 'Ablation Study', target: '消融实验', category: '通用学术', targetLang: 'zh-CN' as const },
+      { source: 'Pipeline', target: '流水线', category: '通用学术', targetLang: 'zh-CN' as const },
+      { source: 'Novel', target: '新颖的 / 创新的', category: '通用学术', targetLang: 'zh-CN' as const },
+      { source: 'Mechanism', target: '机制', category: '通用学术', targetLang: 'zh-CN' as const },
+      { source: 'Robust', target: '鲁棒的 / 稳健的', category: '通用学术', targetLang: 'zh-CN' as const },
+      { source: 'Framework', target: '框架', category: '通用学术', targetLang: 'zh-CN' as const },
+      { source: 'Validation', target: '验证', category: '通用学术', targetLang: 'zh-CN' as const },
+      { source: 'Ground Truth', target: '真实标签 (Ground Truth)', category: '通用学术', targetLang: 'zh-CN' as const },
+      { source: 'Methodology', target: '方法论', category: '通用学术', targetLang: 'zh-CN' as const }
     ];
 
     return defaultData.map((d, idx) => ({
       id: `default-${idx}`,
       source: d.source,
       target: d.target,
-      category: d.category
+      category: d.category,
+      targetLang: d.targetLang
     }));
   }
 }

@@ -75,8 +75,10 @@ function classifyTranslateError(err: unknown): { category: TranslateErrorCategor
 export class TranslationService {
   private engines: Map<string, TranslationEngine> = new Map();
   private cache: CacheService;
+  private glossaryService: GlossaryService;
 
-  constructor(context: vscode.ExtensionContext, private glossaryService: GlossaryService) {
+  constructor(context: vscode.ExtensionContext, glossaryService: GlossaryService) {
+    this.glossaryService = glossaryService;
     this.cache = new CacheService(context);
     for (const engine of getEngines()) {
       this.engines.set(engine.name, engine);
@@ -124,10 +126,8 @@ export class TranslationService {
       return { text: cached.text, engine: cached.engine, cached: true };
     }
 
-    // 第一版术语表仅对 zh-CN 生效（含 zh-TW 在内的其他语言均禁用）
-    const matchingTerms = targetLanguage === 'zh-CN'
-      ? this.glossaryService.getMatchingTerms(text)
-      : [];
+    // 术语表始终按当前目标语言过滤；无匹配术语时不注入，避免混译
+    const matchingTerms = this.glossaryService.getMatchingTerms(text, targetLanguage);
     const errors: string[] = [];
 
     for (const engineName of getActiveTranslationPriority()) {
@@ -184,7 +184,7 @@ export class TranslationService {
     }
 
     const lang = normalizeTargetLanguage(targetLanguage);
-    const matchingTerms = lang === 'zh-CN' ? this.glossaryService.getMatchingTerms(trimmed) : [];
+    const matchingTerms = this.glossaryService.getMatchingTerms(trimmed, lang);
     return this.runEngine(engine, trimmed, matchingTerms, lang, configOverride);
   }
 
@@ -239,7 +239,7 @@ export class TranslationService {
 
   /**
    * 调用引擎翻译；不支持在 prompt 中携带术语表的引擎（百度/DeepL/自定义），
-   * 在本地对结果做术语后处理。术语提示与后处理仅对 zh-CN 生效。
+   * 在本地对结果做术语后处理。术语均为调用方按当前目标语言过滤后的结果。
    */
   private async runEngine(
     engine: TranslationEngine,
@@ -248,9 +248,7 @@ export class TranslationService {
     targetLanguage: TargetLanguage,
     configOverride?: Record<string, any>
   ): Promise<string> {
-    const effectiveGlossary = targetLanguage === 'zh-CN' ? glossary : [];
-    const raw = await engine.translate(text, undefined, targetLanguage, effectiveGlossary, configOverride);
-    if (targetLanguage !== 'zh-CN') return raw;
-    return engine.usesGlossaryPrompt ? raw : applyGlossary(raw, effectiveGlossary);
+    const raw = await engine.translate(text, undefined, targetLanguage, glossary, configOverride);
+    return engine.usesGlossaryPrompt ? raw : applyGlossary(raw, glossary);
   }
 }

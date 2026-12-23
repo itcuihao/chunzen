@@ -385,11 +385,11 @@ export class SidePanelProvider {
         this.sendInitState();
         break;
       case 'add-term':
-        this.glossaryService.add(msg.source, msg.target, msg.category);
+        this.glossaryService.add(msg.source, msg.target, msg.category, msg.targetLang ?? this.targetLanguage);
         this.syncGlossary();
         break;
       case 'update-term':
-        this.glossaryService.update(msg.id, msg.source, msg.target, msg.category);
+        this.glossaryService.update(msg.id, msg.source, msg.target, msg.category, msg.targetLang);
         this.syncGlossary();
         break;
       case 'delete-term':
@@ -908,7 +908,7 @@ export class SidePanelProvider {
 
     if (uris && uris.length > 0) {
       try {
-        const count = await this.glossaryService.importFromFile(uris[0].fsPath, category);
+        const count = await this.glossaryService.importFromFile(uris[0].fsPath, category, this.targetLanguage);
         this.syncGlossary();
         vscode.window.showInformationMessage(`成功导入 ${count} 条术语到分类「${category}」！`);
       } catch (err) {
@@ -1125,9 +1125,7 @@ export class SidePanelProvider {
   private async handleAiExplain(text: string, snapshot: LanguageSnapshot): Promise<AiExplainPayload> {
     let llmError: unknown;
     try {
-      const glossary = snapshot.targetLanguage === 'zh-CN'
-        ? this.glossaryService.getMatchingTerms(text)
-        : [];
+      const glossary = this.glossaryService.getMatchingTerms(text, snapshot.targetLanguage);
       const prompt = buildExplainSystemPrompt(glossary, snapshot.targetLanguage);
       const explainProfileId = this.configService.getTranslationConfig().openai.explainProfileId;
       const raw = await this.translationService.completeWithLlm(

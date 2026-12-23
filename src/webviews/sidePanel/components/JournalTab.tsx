@@ -1,9 +1,12 @@
 import { FunctionComponent } from 'react';
 import { useStore } from '../store';
-import { Award, AlertTriangle, TrendingUp, BookOpen, ExternalLink, Hash, ShieldCheck, Compass, Percent, Clock, Building, Send, Calendar, User, UserCheck } from 'lucide-react';
+import { Award, AlertTriangle, TrendingUp, BookOpen, ExternalLink, Hash, ShieldCheck, Compass, Percent, Clock, Building, Send, Calendar, User, UserCheck, Unlock, Lock, Quote } from 'lucide-react';
 
 export const JournalTab: FunctionComponent = () => {
   const info = useStore((state) => state.journalInfo);
+  const targetLanguage = useStore((state) => state.targetLanguage);
+  // 非中文目标语言：优先展示国际通用指标（被引数/IF/JCR/出版社/Open Access）
+  const isChineseUi = targetLanguage === 'zh-CN' || targetLanguage === 'zh-TW';
 
   if (!info) {
     return (
@@ -56,7 +59,7 @@ export const JournalTab: FunctionComponent = () => {
             <div className="flex flex-col p-3 rounded-lg border border-border bg-secondary/30 relative overflow-hidden group hover:border-accent/30 transition-colors">
               <div className="flex items-center gap-1.5 text-secondary-foreground">
                 <TrendingUp className="w-3.5 h-3.5 text-accent" />
-                <span className="text-[10px] font-medium tracking-wider uppercase">影响因子</span>
+                <span className="text-[10px] font-medium tracking-wider uppercase">{isChineseUi ? '影响因子' : 'Impact Factor'}</span>
               </div>
               <span className="text-xl font-bold text-foreground mt-1 tracking-tight select-text">
                 {info.impactFactor}
@@ -67,11 +70,26 @@ export const JournalTab: FunctionComponent = () => {
             </div>
           )}
 
+          {info.citedByCount !== undefined && (
+            <div className="flex flex-col p-3 rounded-lg border border-border bg-secondary/30 relative overflow-hidden group hover:border-accent/30 transition-colors">
+              <div className="flex items-center gap-1.5 text-secondary-foreground">
+                <Quote className="w-3.5 h-3.5 text-accent" />
+                <span className="text-[10px] font-medium tracking-wider uppercase">{isChineseUi ? '被引次数' : 'Citations'}</span>
+              </div>
+              <span className="text-xl font-bold text-foreground mt-1 tracking-tight select-text">
+                {info.citedByCount.toLocaleString()}
+              </span>
+              <div className="absolute right-[-10px] bottom-[-10px] opacity-5 group-hover:opacity-10 transition-opacity">
+                <Quote className="w-16 h-16 text-accent" />
+              </div>
+            </div>
+          )}
+
           {info.jcrRanking && (
             <div className="flex flex-col p-3 rounded-lg border border-border bg-secondary/30 relative overflow-hidden group hover:border-accent/30 transition-colors">
               <div className="flex items-center gap-1.5 text-secondary-foreground">
                 <Award className="w-3.5 h-3.5 text-[var(--badge-jcr-text)]" />
-                <span className="text-[10px] font-medium tracking-wider uppercase">JCR 分区</span>
+                <span className="text-[10px] font-medium tracking-wider uppercase">{isChineseUi ? 'JCR 分区' : 'JCR'}</span>
               </div>
               <span className="text-xl font-bold text-[var(--badge-jcr-text)] mt-1 tracking-tight select-text">
                 {info.jcrRanking}
@@ -81,11 +99,51 @@ export const JournalTab: FunctionComponent = () => {
               </div>
             </div>
           )}
+
+          {!isChineseUi && info.publisher && (
+            <div className="flex flex-col p-3 rounded-lg border border-border bg-secondary/30 relative overflow-hidden group hover:border-accent/30 transition-colors">
+              <div className="flex items-center gap-1.5 text-secondary-foreground">
+                <Building className="w-3.5 h-3.5 text-accent" />
+                <span className="text-[10px] font-medium tracking-wider uppercase">Publisher</span>
+              </div>
+              <span className="text-sm font-bold text-foreground mt-1 tracking-tight select-text break-words">
+                {info.publisher}
+              </span>
+            </div>
+          )}
+
+          {info.isOpenAccess !== undefined && (
+            <div className="flex flex-col p-3 rounded-lg border border-border bg-secondary/30 relative overflow-hidden group hover:border-accent/30 transition-colors">
+              <div className="flex items-center gap-1.5 text-secondary-foreground">
+                {info.isOpenAccess ? (
+                  <Unlock className="w-3.5 h-3.5 text-success" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 text-secondary-foreground/70" />
+                )}
+                <span className="text-[10px] font-medium tracking-wider uppercase">Open Access</span>
+              </div>
+              {info.isOpenAccess && info.openAccessUrl && /^https?:\/\//i.test(info.openAccessUrl) ? (
+                <a
+                  href={info.openAccessUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm font-bold text-success mt-1 tracking-tight inline-flex items-center gap-1 hover:underline select-text"
+                >
+                  {isChineseUi ? '开放获取' : 'Open Access'}
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              ) : (
+                <span className={`text-sm font-bold mt-1 tracking-tight select-text ${info.isOpenAccess ? 'text-success' : 'text-secondary-foreground'}`}>
+                  {info.isOpenAccess ? (isChineseUi ? '开放获取' : 'Open Access') : (isChineseUi ? '非开放获取' : 'Subscription')}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* CAS Rankings */}
+        {/* CAS Rankings：中文模式下作为主要分区信息展示；非中文模式后置弱化，保持兼容 */}
         {(info.casRanking || info.casSubRanking) && (
-          <div className="flex flex-wrap gap-2 mt-4 pt-3 border-t border-border/30">
+          <div className={`flex flex-wrap gap-2 mt-4 pt-3 border-t border-border/30 ${isChineseUi ? '' : 'opacity-70'}`}>
             {info.casRanking && (
               <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${getCasColorClass(info.casRanking)}`}>
                 中科院大类: {info.casRanking}
@@ -225,7 +283,7 @@ export const JournalTab: FunctionComponent = () => {
                   </div>
                 </div>
               )}
-              {info.publisher && (
+              {isChineseUi && info.publisher && (
                 <div className="flex items-center gap-2 p-2 rounded-md bg-secondary/20 border border-border/40 col-span-2">
                   <Building className="w-3.5 h-3.5 text-accent/80 flex-shrink-0" />
                   <div>
