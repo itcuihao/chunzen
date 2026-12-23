@@ -28,6 +28,8 @@ export interface TranslatePageParagraphsMessage {
 export interface PdfHoverMessage {
   type: 'pdf-hover';
   id?: string;
+  /** 仅当为 true 时侧边栏才滚动定位到该段落（悬停默认不滚动） */
+  scroll?: boolean;
 }
 
 export interface PageTextLoadedMessage {
@@ -152,15 +154,31 @@ export interface InitStateMessage {
   languageEpoch: number;
   uiLanguage?: UiLanguage;
   resolvedUiLanguage?: ResolvedUiLanguage;
+  /** VS Code 面包屑是否开启：侧边栏顶栏据此做高度对齐补偿 */
+  breadcrumbsEnabled?: boolean;
 }
 
 export interface UiLanguageChangedMessage extends UiLanguageState {
   type: 'ui-language-changed';
 }
 
+/** 宿主 → 侧边栏：VS Code 面包屑开关变更（只影响顶栏高度补偿，不触碰翻译/语言状态） */
+export interface BreadcrumbsChangedMessage {
+  type: 'breadcrumbs-changed';
+  enabled: boolean;
+}
+
+/** 宿主 → PDF 阅读器：侧边栏段落联动（始终高亮，仅 scroll 为 true 时滚动定位） */
+export interface SyncPanelHoverMessage {
+  type: 'sync-panel-hover';
+  id?: string;
+  scroll?: boolean;
+}
+
 /** 宿主 → PDF 阅读器：界面语言变更（只影响文案，不触碰译文与页缓存） */
 export type ExtToPdfMessage =
   | UiLanguageChangedMessage
+  | SyncPanelHoverMessage
   | { type: 'clear-translations'; targetLanguage?: TargetLanguage; languageEpoch?: number }
   | { type: 'layout-config'; config: unknown };
 
@@ -368,6 +386,7 @@ export type ExtToPanelMessage =
   | TargetLanguageResultMessage
   | UiLanguageChangedMessage
   | UiLanguageResultMessage
+  | BreadcrumbsChangedMessage
   | { type: 'mineru-status'; status: 'idle' | 'parsing' | 'done' | 'failed'; progress?: number; message?: string; error?: string }
   | { type: 'mineru-complete'; markdown: string }
   | { type: 'cache-size-sync'; size: number }
@@ -470,6 +489,8 @@ export interface TranslatePageMessage {
 export interface PanelHoverMessage {
   type: 'panel-hover';
   id?: string;
+  /** 点击段落触发：要求左侧 PDF 居中平滑滚动定位；悬停时不带此字段 */
+  scroll?: boolean;
 }
 
 export interface ExportDocMessage {

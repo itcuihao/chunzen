@@ -60,7 +60,7 @@ export class SidePanelProvider {
   public onTranslatePageRequested?: (pageNumber: number, paragraphs: Array<{ id: string; text: string }>, pdfUri?: string) => Promise<void>;
   public onGetPdfPagesTextRequested?: (pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string) => void;
   public onRefreshPageTextRequested?: () => Promise<void>;
-  public onPanelHoverRequested?: (id?: string) => Promise<void>;
+  public onPanelHoverRequested?: (id?: string, scroll?: boolean) => Promise<void>;
   public onLayoutConfigChanged?: (layoutConfig: LayoutConfig) => Promise<void> | void;
   public onJumpToPageRequested?: (pageNumber: number) => void;
   public onFindAndJumpToCaptionRequested?: (query: string) => void;
@@ -163,6 +163,16 @@ export class SidePanelProvider {
   /** 向侧边栏下发当前界面语言（不触碰任何翻译状态） */
   syncUiLanguageState(): void {
     this.postMessage({ type: 'ui-language-changed', ...this.getUiLanguageState() });
+  }
+
+  /** VS Code 面包屑开关：决定侧边栏顶栏是否需要 22px 高度对齐补偿 */
+  getBreadcrumbsEnabled(): boolean {
+    return vscode.workspace.getConfiguration('breadcrumbs').get<boolean>('enabled', true);
+  }
+
+  /** 仅广播面包屑开关，不触碰翻译/目标语言/界面语言状态 */
+  syncBreadcrumbsState(): void {
+    this.postMessage({ type: 'breadcrumbs-changed', enabled: this.getBreadcrumbsEnabled() });
   }
 
   /** 面板选择界面语言：保存到全局设置后回传实际生效值；不清空译文也不重置目标语言 */
@@ -622,7 +632,7 @@ export class SidePanelProvider {
       }
       case 'panel-hover':
         console.log('[Extension] SidePanelProvider received panel-hover from side panel webview with id:', msg.id);
-        await this.onPanelHoverRequested?.(msg.id);
+        await this.onPanelHoverRequested?.(msg.id, msg.scroll);
         break;
       case 'jump-to-page':
         this.onJumpToPageRequested?.(msg.pageNumber);
@@ -800,6 +810,7 @@ export class SidePanelProvider {
       mineruConfig: this.configService.getMineruConfig(),
       targetLanguage: this.targetLanguage,
       languageEpoch: this.languageEpoch,
+      breadcrumbsEnabled: this.getBreadcrumbsEnabled(),
       ...this.getUiLanguageState()
     });
   }

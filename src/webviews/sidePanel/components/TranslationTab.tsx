@@ -62,6 +62,7 @@ export const TranslationTab: FunctionComponent = () => {
   const languageResetToken = useStore((state) => state.languageResetToken);
   const suppressAutoTranslate = useStore((state) => state.suppressAutoTranslate);
   const activeParagraphId = useStore((state) => state.activeParagraphId);
+  const paragraphScrollRequest = useStore((state) => state.paragraphScrollRequest);
   const bibliography = useStore((state) => state.bibliography);
 
   const layoutMode = useStore((state) => state.layoutMode);
@@ -630,22 +631,34 @@ export const TranslationTab: FunctionComponent = () => {
     };
   }, [annotatedParagraphs]);
 
-  // Scroll active paragraph into view
+  // 仅当带滚动请求时才滚动到对应段落（悬停仅高亮，不抢滚动条）
   useEffect(() => {
-    if (activeParagraphId) {
-      const elements = document.querySelectorAll(`[data-paragraph-id="${activeParagraphId}"]`);
-      if (elements.length > 0) {
-        (elements[0] as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
+    if (!paragraphScrollRequest) return;
+    const elements = document.querySelectorAll(`[data-paragraph-id="${paragraphScrollRequest.id}"]`);
+    if (elements.length > 0) {
+      (elements[0] as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [activeParagraphId]);
+  }, [paragraphScrollRequest?.token]);
 
-  const handleParagraphHover = (id: string | null) => {
+  const handleParagraphHover = (id: string | null, scroll = false) => {
     useStore.setState({ activeParagraphId: id });
     postMessage({
       type: 'panel-hover',
-      id: id || undefined
+      id: id || undefined,
+      ...(scroll ? { scroll: true } : {})
     });
+  };
+
+  const handleParagraphClick = (e: React.MouseEvent, paraId: string) => {
+    // 选中文本时不触发定位，避免划词操作引发滚动
+    const selection = window.getSelection();
+    if (selection && selection.toString().trim().length > 0) return;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    // 高亮/引用/图表跳转与内联表单、按钮等交互元素不触发段落定位
+    if (target.closest('[data-highlight-id], [data-jump-citation], [data-jump-caption]')) return;
+    if (target.closest('button, input, textarea, select, a, label, [data-no-paragraph-click]')) return;
+    handleParagraphHover(paraId, true);
   };
 
   const renderEnglishParagraph = (para: AnnotatedPara) => {
@@ -789,12 +802,13 @@ export const TranslationTab: FunctionComponent = () => {
         data-paragraph-id={para.id}
         onMouseEnter={(e) => {
           if (e.buttons === 1) return; // Do not hover while selecting/dragging
-          handleParagraphHover(para.id);
+          handleParagraphHover(para.id, false);
         }}
         onMouseLeave={(e) => {
           if (e.buttons === 1) return; // Do not hover while selecting/dragging
-          handleParagraphHover(null);
+          handleParagraphHover(null, false);
         }}
+        onClick={(e) => handleParagraphClick(e, para.id)}
         className={`translation-tab-paragraph relative ${activeParagraphId === para.id ? 'active' : ''}`}
       >
         {child}
@@ -894,24 +908,24 @@ export const TranslationTab: FunctionComponent = () => {
     const translation = translationFull ? revealedTranslationFast(para.id, translationFull) : translationFull;
     return wrapHoverableParagraph(
       para,
-      <div className="mb-4 pb-3 border-b border-border/20 last:border-0">
+      <div className="mb-2.5 pb-2 border-b border-border/20 last:border-0">
         {para.blockType === 'table'
-          ? renderTableRow(`${para.id}-en`, para.text, `${paraClass(para, 'bi-en', prevPara)} mb-1.5`)
+          ? renderTableRow(`${para.id}-en`, para.text, `${paraClass(para, 'bi-en', prevPara)} mb-1`)
           : (
-            <p className={`${paraClass(para, 'bi-en', prevPara)} mb-1.5`}>
+            <p className={paraClass(para, 'bi-en', prevPara)}>
               {renderEnglishParagraph(para)}
             </p>
           )}
         {translation ? (
           para.blockType === 'table'
-            ? renderTableRow(`${para.id}-zh`, translation, `${paraClass(para, 'bi-zh', prevPara)} mt-1 border-l-2 border-primary/20 pl-3`)
+            ? renderTableRow(`${para.id}-zh`, translation, `${paraClass(para, 'bi-zh', prevPara)} mt-0.5`)
             : (
-              <p className={`${paraClass(para, 'bi-zh', prevPara)} mt-1 border-l-2 border-primary/20 pl-3 cz-para-appear`}>
+              <p className={`${paraClass(para, 'bi-zh', prevPara)} mt-0.5 cz-para-appear`}>
                 {renderChineseParagraph(para, translation)}
               </p>
             )
         ) : (isStreamingThisPage || (translationFull && !translation)) ? (
-          <div className="mt-1 border-l-2 border-primary/20 pl-3 flex flex-col gap-1.5 animate-pulse opacity-50" aria-hidden>
+          <div className="mt-0.5 flex flex-col gap-1.5 animate-pulse opacity-50" aria-hidden>
             <div className="h-2.5 bg-secondary/60 rounded w-11/12"></div>
             <div className="h-2.5 bg-secondary/60 rounded w-3/5"></div>
           </div>
@@ -1134,12 +1148,12 @@ export const TranslationTab: FunctionComponent = () => {
 
     return wrapHoverableParagraph(
       { id: para.id, text: para.originalText, role: para.role === 'table' ? 'small' : para.role } as any,
-      <div className="mb-4 pb-3 border-b border-border/20 last:border-0 text-left">
-        <div className="mb-1.5 italic text-secondary-foreground font-serif">
+      <div className="mb-2.5 pb-2 border-b border-border/20 last:border-0 text-left">
+        <div className="mb-1 italic text-secondary-foreground/80 font-serif text-left">
           {renderMineruContent(para.originalText, para.id)}
         </div>
         {textToRender && (
-          <div className="mt-1 border-l-2 border-primary/20 pl-3 text-foreground font-sans">
+          <div className="mt-0.5 text-foreground font-sans text-left">
             {renderMineruContent(textToRender, para.id)}
           </div>
         )}
@@ -1159,31 +1173,7 @@ export const TranslationTab: FunctionComponent = () => {
     );
   };
   return (
-    <div className="flex flex-col gap-4 animate-in fade-in duration-200">
-      {/* Compact Target Language Switcher */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Languages className="w-3.5 h-3.5 text-secondary-foreground/70 flex-shrink-0" />
-          <label htmlFor="translation-target-language" className="text-[10px] font-semibold text-secondary-foreground/80 whitespace-nowrap">
-            {t('translation.targetLanguage')}
-          </label>
-          <select
-            id="translation-target-language"
-            aria-label={t('translation.targetLanguageAria')}
-            value={pendingTargetLanguage ?? targetLanguage}
-            disabled={!!pendingLanguageRequestId}
-            onChange={(e) => requestTargetLanguageSwitch(e.target.value)}
-            className="h-6 px-2 text-[10px] font-semibold rounded-md border border-border/60 bg-secondary/30 text-foreground outline-none focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {TARGET_LANGUAGES.map((def) => (
-              <option key={def.code} value={def.code}>{def.label}</option>
-            ))}
-          </select>
-        </div>
-        {pendingLanguageRequestId && (
-          <span className="text-[9px] text-secondary-foreground/60 whitespace-nowrap">{t('translation.switching')}</span>
-        )}
-      </div>
+    <div className="flex flex-col gap-2.5 animate-in fade-in duration-200">
       {targetLanguageNotice && (
         <div className="flex items-start justify-between gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">
           <span className="break-all">
@@ -1237,6 +1227,25 @@ export const TranslationTab: FunctionComponent = () => {
             {t('translation.mode.bilingual')}
           </button>
         </div>
+        {/* Compact Target Language Switcher（与模式切换同一行，节省首屏高度） */}
+        <div className="flex items-center gap-1 flex-shrink-0" title={t('translation.targetLanguage')}>
+          <Languages className="w-3.5 h-3.5 text-secondary-foreground/70 flex-shrink-0" aria-hidden />
+          <select
+            id="translation-target-language"
+            aria-label={t('translation.targetLanguageAria')}
+            value={pendingTargetLanguage ?? targetLanguage}
+            disabled={!!pendingLanguageRequestId}
+            onChange={(e) => requestTargetLanguageSwitch(e.target.value)}
+            className="h-6 px-1.5 text-[10px] font-semibold rounded-md border border-border/60 bg-secondary/30 text-foreground outline-none focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {TARGET_LANGUAGES.map((def) => (
+              <option key={def.code} value={def.code}>{def.label}</option>
+            ))}
+          </select>
+        </div>
+        {pendingLanguageRequestId && (
+          <RefreshCw className="w-3 h-3 text-primary animate-spin flex-shrink-0" aria-label={t('translation.switching')} />
+        )}
         {/* {activePdfUri && (
           <label 
             onClick={_handleMineruToggle}
@@ -1358,17 +1367,14 @@ export const TranslationTab: FunctionComponent = () => {
       {/* The Academic PDF Paper Sheet */}
       <article
         onClick={handleArticleClick}
-        className={`relative bg-editor-bg border border-border/80 shadow-md rounded-md p-6 min-h-[300px] flex flex-col justify-between transition-all duration-300 ${
+        className={`relative bg-editor-bg border border-border/80 shadow-md rounded-md p-4 min-h-[300px] flex flex-col justify-between transition-all duration-300 ${
           hoverHighlightStyle === 'bar' ? 'hover-highlight-bar' : 'hover-highlight-overlay'
         }`}
       >
 
-        {/* Page Header */}
-        <div className="flex justify-between items-center border-b border-border/40 pb-2 mb-4">
-          <span className="text-[8px] font-mono tracking-widest text-secondary-foreground/60 uppercase">
-            {layoutMode === 'original' && t('translation.header.original')}
-            {layoutMode === 'translation' && t('translation.header.translation')}
-            {layoutMode === 'bilingual' && t('translation.header.bilingual')}
+        {/* Compact Page Header：仅保留页码与状态徽章/补译按钮，去掉装饰英文页眉 */}
+        <div className="flex justify-between items-center gap-2 mb-2">
+          <span className="text-[8px] font-mono tracking-wide text-secondary-foreground/50">
             {currentPageText && t('translation.header.page', { page: currentPageText.pageNumber })}
           </span>
           <div className="flex items-center gap-2">
@@ -1489,7 +1495,7 @@ export const TranslationTab: FunctionComponent = () => {
         </div>
 
         {/* Page Footer */}
-        <div className="flex justify-between items-center border-t border-border/30 pt-2.5 mt-5 text-[8px] font-mono text-secondary-foreground/40">
+        <div className="flex justify-between items-center border-t border-border/30 pt-2 mt-3 text-[8px] font-mono text-secondary-foreground/40">
           <span>{t('translation.footer.service')}</span>
           <span>{t('translation.footer.page', { page: currentPageText?.pageNumber || 1 })}</span>
         </div>

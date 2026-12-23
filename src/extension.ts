@@ -56,8 +56,8 @@ export function activate(context: vscode.ExtensionContext) {
   sidePanel.onRefreshPageTextRequested = async () => {
     await pdfProvider.refreshActivePageText();
   };
-  sidePanel.onPanelHoverRequested = async (id) => {
-    pdfProvider.hoverActivePageElement(id);
+  sidePanel.onPanelHoverRequested = async (id, scroll) => {
+    pdfProvider.hoverActivePageElement(id, scroll);
   };
   sidePanel.onLayoutConfigChanged = async () => {
     pdfProvider.syncLayoutConfigToAllViewers();
@@ -103,6 +103,10 @@ export function activate(context: vscode.ExtensionContext) {
         // 界面语言只同步文案：不触发目标语言协调，也不清空译文或页缓存
         sidePanel.syncUiLanguageState();
         pdfProvider.syncUiLanguageToAllViewers();
+      }
+      if (e.affectsConfiguration('breadcrumbs.enabled')) {
+        // 面包屑开关只影响侧边栏顶栏高度对齐，不触碰任何翻译/语言状态
+        sidePanel.syncBreadcrumbsState();
       }
       if (e.affectsConfiguration('chunzen')) {
         sidePanel.syncSettingsState();

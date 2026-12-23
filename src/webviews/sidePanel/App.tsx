@@ -43,6 +43,7 @@ export const App: FunctionComponent = () => {
   const setMineruConfig = useStore((state) => state.setMineruConfig);
   const hydrateLanguageState = useStore((state) => state.hydrateLanguageState);
   const hydrateUiLanguageState = useStore((state) => state.hydrateUiLanguageState);
+  const setBreadcrumbsEnabled = useStore((state) => state.setBreadcrumbsEnabled);
 
   const handleInitState = useCallback((msg: InitStateMessage) => {
     if (msg.glossary) setGlossaryTerms(msg.glossary);
@@ -63,6 +64,9 @@ export const App: FunctionComponent = () => {
     if (msg.uiLanguage && msg.resolvedUiLanguage) {
       hydrateUiLanguageState(msg.uiLanguage, msg.resolvedUiLanguage);
     }
+    if (typeof msg.breadcrumbsEnabled === 'boolean') {
+      setBreadcrumbsEnabled(msg.breadcrumbsEnabled);
+    }
   }, [
     setGlossaryTerms,
     setTranslationHistory,
@@ -77,7 +81,8 @@ export const App: FunctionComponent = () => {
     setLayoutConfig,
     setMineruConfig,
     hydrateLanguageState,
-    hydrateUiLanguageState
+    hydrateUiLanguageState,
+    setBreadcrumbsEnabled
   ]);
 
   const layoutConfig = useStore((state) => state.layoutConfig);
@@ -137,6 +142,9 @@ export const App: FunctionComponent = () => {
         break;
       case 'ui-language-result':
         useStore.getState().applyUiLanguageResult(msg);
+        break;
+      case 'breadcrumbs-changed':
+        setBreadcrumbsEnabled(msg.enabled);
         break;
       case 'update-journal':
         setJournalInfo(msg.info);
@@ -220,6 +228,10 @@ export const App: FunctionComponent = () => {
       case 'pdf-hover': {
         console.log('[Side Panel Webview] received pdf-hover with id:', msg.id);
         useStore.setState({ activeParagraphId: msg.id || null });
+        // 仅带滚动请求时才滚动侧边栏，纯悬停只同步高亮
+        if (msg.scroll === true && msg.id) {
+          useStore.getState().requestParagraphScroll(msg.id);
+        }
         break;
       }
       case 'cache-size-sync': {
@@ -299,7 +311,8 @@ export const App: FunctionComponent = () => {
     setGlossaryTerms,
     setTranslationHistory,
     setCurrentPageText,
-    setCacheSize
+    setCacheSize,
+    setBreadcrumbsEnabled
   ]);
 
   useEffect(() => {

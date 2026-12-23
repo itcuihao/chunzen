@@ -1241,9 +1241,12 @@ window.addEventListener('message', event => {
       console.log('[PDF Viewer] received sync-panel-hover with id:', message.id);
       if (message.id) {
         highlightPdfParagraph(message.id);
-        const firstSpan = textLayer.querySelector(`span[data-paragraph-id="${message.id}"]`);
-        if (firstSpan) {
-          firstSpan.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        // 悬停只同步高亮，仅点击触发（scroll === true）才滚动定位，避免鼠标滑过时页面乱跳
+        if (message.scroll === true) {
+          const firstSpan = textLayer.querySelector(`span[data-paragraph-id="${message.id}"]`);
+          if (firstSpan) {
+            firstSpan.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
         }
       } else {
         clearPdfHighlight();

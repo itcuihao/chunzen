@@ -43,18 +43,28 @@ const ZH_STYLES: Record<ParagraphRole, string> = {
   small: 'font-zhSerif text-[12px] leading-[1.7]',
 };
 
+// 双语对照：原文与译文保持一致的左对齐（避免原文居中/译文缩进竖线的跳跃感），
+// 并用更淡、更小的原文与主阅读色译文拉开视觉层级。
 const BI_EN_STYLES: Record<ParagraphRole, string> = {
-  title: 'font-serif text-[13px] font-bold text-center leading-[1.4] italic',
-  heading: 'font-serif text-[11px] font-bold leading-[1.4] italic',
-  body: 'font-serif text-[11px] leading-[1.5] italic text-secondary-foreground',
-  small: 'font-serif text-[9.5px] leading-[1.4] italic text-secondary-foreground/60',
+  title: 'font-serif text-[12px] font-bold text-left leading-[1.4] italic text-secondary-foreground/80',
+  heading: 'font-serif text-[11px] font-bold text-left leading-[1.4] italic text-secondary-foreground/80',
+  body: 'font-serif text-[10.5px] text-left leading-[1.5] italic text-secondary-foreground/80',
+  small: 'font-serif text-[9.5px] text-left leading-[1.4] italic text-secondary-foreground/60',
 };
 
 const BI_ZH_STYLES: Record<ParagraphRole, string> = {
-  title: 'font-zhSerif text-[16px] font-bold text-center leading-[1.6] tracking-wide',
-  heading: 'font-zhSerif text-[14px] font-bold leading-[1.8] tracking-wide',
-  body: 'font-zhSerif text-[14px] leading-[2.0] font-medium tracking-wide text-foreground',
-  small: 'font-zhSerif text-[12px] leading-[1.7] text-secondary-foreground',
+  title: 'font-zhSerif text-[15px] font-bold text-left leading-[1.6] tracking-wide text-foreground',
+  heading: 'font-zhSerif text-[14px] font-bold text-left leading-[1.7] tracking-wide text-foreground',
+  body: 'font-zhSerif text-[14px] leading-[1.9] font-medium tracking-wide text-left text-foreground',
+  small: 'font-zhSerif text-[12px] leading-[1.7] text-left text-secondary-foreground',
+};
+
+// 双语块内垂直间距收紧，避免段落之间留白过多
+const BI_SPACING: Record<ParagraphRole, string> = {
+  title: 'mb-1.5',
+  heading: 'mb-1',
+  body: 'mb-1',
+  small: 'mb-0.5',
 };
 
 const PARA_SPACING: Record<ParagraphRole, string> = {
@@ -307,8 +317,9 @@ export function paraClass(
     : '';
   // Add font-bold from PDF data when role doesn't already include bold
   const boldClass = (para.bold && role !== 'title' && role !== 'heading') ? 'font-bold' : '';
-  const spacing = (role === 'heading' && isHeadingContinuation(prevPara, para))
-    ? 'mb-1'
-    : PARA_SPACING[role];
+  const isBilingual = mode === 'bi-en' || mode === 'bi-zh';
+  const spacing = isBilingual
+    ? (role === 'heading' && isHeadingContinuation(prevPara, para) ? 'mb-0.5' : BI_SPACING[role])
+    : (role === 'heading' && isHeadingContinuation(prevPara, para) ? 'mb-1' : PARA_SPACING[role]);
   return `${styles[role]} ${indent} ${boldClass} ${spacing}`;
 }

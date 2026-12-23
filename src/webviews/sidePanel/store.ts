@@ -60,6 +60,13 @@ interface PanelState {
   setActiveTab: (tab: TabId) => void;
   activeParagraphId: string | null;
   setActiveParagraphId: (id: string | null) => void;
+  /** 被动激活时的滚动请求：仅当消息显式要求滚动才递增 token，避免悬停抢滚动条 */
+  paragraphScrollRequest: { id: string; token: number } | null;
+  requestParagraphScroll: (id: string) => void;
+
+  // Breadcrumbs alignment state（独立于翻译/语言状态，仅影响顶栏高度补偿）
+  breadcrumbsEnabled: boolean;
+  setBreadcrumbsEnabled: (enabled: boolean) => void;
 
   // Target Language State (host epoch isolates stale responses)
   targetLanguage: TargetLanguage;
@@ -217,12 +224,20 @@ function clearTranslationState(state: PanelState): Partial<PanelState> {
   };
 }
 
+let paragraphScrollToken = 0;
+
 export const useStore = create<PanelState>((set) => ({
   // UI State initial
   activeTab: 'translation',
   setActiveTab: (activeTab) => set({ activeTab }),
   activeParagraphId: null,
   setActiveParagraphId: (activeParagraphId) => set({ activeParagraphId }),
+  paragraphScrollRequest: null,
+  requestParagraphScroll: (id) => set({ paragraphScrollRequest: { id, token: ++paragraphScrollToken } }),
+
+  // Breadcrumbs alignment initial（默认开启，等待宿主 init-state 校正）
+  breadcrumbsEnabled: true,
+  setBreadcrumbsEnabled: (breadcrumbsEnabled) => set({ breadcrumbsEnabled }),
 
   // Target Language State initial
   targetLanguage: 'zh-CN',

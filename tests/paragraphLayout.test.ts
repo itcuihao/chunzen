@@ -104,6 +104,24 @@ test('paraClass: 标题续行使用更小的下边距', () => {
   assert.ok(paraClass(cur, 'en').includes('mb-3'));
 });
 
+test('paraClass: 双语对照标题与正文保持左对齐，原文更淡、译文为主阅读色', () => {
+  const title = para({ id: 't', role: 'title' });
+  const body = para({ id: 'b', role: 'body' });
+  for (const mode of ['bi-en', 'bi-zh'] as const) {
+    for (const node of [title, body]) {
+      const cls = paraClass(node, mode);
+      assert.ok(cls.includes('text-left'), `${mode} ${node.role} 应左对齐`);
+      assert.ok(!cls.includes('text-center'), `${mode} ${node.role} 不应居中`);
+    }
+  }
+  // 原文略淡（/80），译文主阅读色（text-foreground）
+  assert.ok(paraClass(body, 'bi-en').includes('text-secondary-foreground/80'));
+  assert.ok(paraClass(body, 'bi-zh').includes('text-foreground'));
+  // 双语块内垂直间距收紧
+  assert.ok(paraClass(body, 'bi-en').includes('mb-1'));
+  assert.ok(paraClass(title, 'bi-zh').includes('mb-1.5'));
+});
+
 test('splitChineseSentences: 中文句末标点后无空白也能断句，保留无标点尾句', () => {
   assert.deepEqual(splitChineseSentences('第一句。第二句！第三句？结尾'), ['第一句。', '第二句！', '第三句？', '结尾']);
   assert.deepEqual(splitChineseSentences('带空白。 下一句。'), ['带空白。 ', '下一句。']);
