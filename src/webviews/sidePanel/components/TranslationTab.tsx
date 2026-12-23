@@ -28,7 +28,8 @@ import {
   groupParagraphsIntoBlocks,
   alignSentences,
   translationUnits,
-  paraClass
+  paraClass,
+  findMissingTranslatableParagraphs
 } from '../paragraphLayout';
 import { renderMathInText, applyHighlightsToMineruText, applyJumpLinksToMineruText } from '../mineruText';
 import { renderTextWithHighlightsAndCitations, renderTextWithPlaceholders } from './TextRenderers';
@@ -413,6 +414,10 @@ export const TranslationTab: FunctionComponent = () => {
   const hasTranslations = !!(currentPageText?.translations && Object.values(currentPageText.translations).some(t => !!t));
   const pageHasTranslations = isMineruActiveView ? hasMineruTranslations : hasTranslations;
   const isStreamingThisPage = !!(pageStreaming && currentPageText && pageStreaming.pageNumber === currentPageText.pageNumber);
+  const missingParagraphs = useMemo(
+    () => (currentPageText ? findMissingTranslatableParagraphs(currentPageText.paragraphs, currentPageText.translations) : []),
+    [currentPageText?.paragraphs, currentPageText?.translations]
+  );
 
   // Auto-translate on page turn if remembered mode is translation or bilingual.
   // 流式进行中不重触发：首批结果到达前 pageHasTranslations 仍为 false。
@@ -708,6 +713,22 @@ export const TranslationTab: FunctionComponent = () => {
       type: 'translate-page',
       pageNumber: currentPageText.pageNumber,
       paragraphs: translatableParagraphs,
+      pdfUri: activePdfUri ?? undefined
+    });
+  };
+
+  const handleTranslateMissing = () => {
+    if (!currentPageText) return;
+    const missing = findMissingTranslatableParagraphs(currentPageText.paragraphs, currentPageText.translations);
+    if (missing.length === 0) return;
+    useStore.setState({ isTranslating: true, suppressAutoTranslate: false });
+    postMessage({
+      type: 'translate-page',
+      pageNumber: currentPageText.pageNumber,
+      paragraphs: missing.map(para => ({
+        id: para.id,
+        text: protectTextWithPlaceholders(para.text)
+      })),
       pdfUri: activePdfUri ?? undefined
     });
   };
@@ -1313,13 +1334,24 @@ export const TranslationTab: FunctionComponent = () => {
       {error && (pageHasTranslations || isStreamingThisPage) && (
         <div className="bg-error/5 border border-error/20 rounded-lg p-2.5 flex items-start justify-between gap-2 text-[10px] text-error font-semibold animate-in slide-in-from-top duration-200">
           <span className="break-all leading-relaxed">{error}</span>
-          <button
-            onClick={() => useStore.setState({ translationError: '' })}
-            title={t('translation.dismissError')}
-            className="bg-transparent border-0 cursor-pointer text-error/70 hover:text-error flex-shrink-0 p-0.5"
-          >
-            <X className="w-3 h-3" />
-          </button>
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {missingParagraphs.length > 0 && (
+              <button
+                onClick={handleTranslateMissing}
+                disabled={isStreamingThisPage}
+                className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 bg-secondary/30 border border-border/50 text-secondary-foreground hover:text-foreground hover:bg-secondary/50 rounded cursor-pointer transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {t('translation.retryMissing', { count: missingParagraphs.length })}
+              </button>
+            )}
+            <button
+              onClick={() => useStore.setState({ translationError: '' })}
+              title={t('translation.dismissError')}
+              className="bg-transparent border-0 cursor-pointer text-error/70 hover:text-error flex-shrink-0 p-0.5"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1350,6 +1382,14 @@ export const TranslationTab: FunctionComponent = () => {
                 {t('translation.status.translated')}
               </span>
             ) : null}
+            {pageHasTranslations && !isStreamingThisPage && layoutMode !== 'original' && missingParagraphs.length > 0 && (
+              <button
+                onClick={handleTranslateMissing}
+                className="inline-flex items-center gap-1 text-[8px] font-bold px-1.5 py-0.5 bg-secondary/30 border border-border/50 text-secondary-foreground hover:text-foreground hover:bg-secondary/50 rounded cursor-pointer transition-colors duration-150"
+              >
+                {t('translation.retryMissing', { count: missingParagraphs.length })}
+              </button>
+            )}
           </div>
         </div>
 

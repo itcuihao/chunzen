@@ -6,7 +6,8 @@ import {
   isCollapsibleNoiseSkip,
   previousSemanticParagraph,
   getParagraphColumnIndex,
-  groupParagraphsIntoBlocks
+  groupParagraphsIntoBlocks,
+  findMissingTranslatableParagraphs
 } from '../src/webviews/sidePanel/paragraphLayout.ts';
 
 const para = (over: Partial<AnnotatedPara> & { id: string }): AnnotatedPara => ({
@@ -177,4 +178,36 @@ test('alignSentences: 非中文目标语言逐句对齐，句数不一致时保�
     alignSentences(en, 'Primera frase. Segunda frase. Tercera frase.', 'es'),
     [{ id: 's1', text: 'Primera frase. Segunda frase. Tercera frase.' }]
   );
+});
+
+test('findMissingTranslatableParagraphs: 筛选可翻译且尚无有效译文的段落', () => {
+  const list: AnnotatedPara[] = [
+    para({ id: 'p1', text: 'First paragraph.' }),
+    para({ id: 'p2', text: 'Second paragraph.' }),
+    para({ id: 'skip', text: 'Watermark', skipped: true }),
+    para({ id: 'rule', text: '', lineMarker: 'horizontal-rule' }),
+    para({ id: 'blank', text: '   \n  ' }),
+    para({ id: 'p3', text: 'Third paragraph.' })
+  ];
+  // 全未译：过滤 skipped / horizontal-rule / 空白，返回所有可翻译段
+  assert.deepEqual(
+    findMissingTranslatableParagraphs(list, undefined).map(p => p.id),
+    ['p1', 'p2', 'p3']
+  );
+  assert.deepEqual(
+    findMissingTranslatableParagraphs(list, {}).map(p => p.id),
+    ['p1', 'p2', 'p3']
+  );
+  // 部分已译 + 纯空白译文仍视为缺失
+  assert.deepEqual(
+    findMissingTranslatableParagraphs(list, { p1: '第一段', p2: '   ', p3: '\n' }).map(p => p.id),
+    ['p2', 'p3']
+  );
+  // 全部已译
+  assert.deepEqual(
+    findMissingTranslatableParagraphs(list, { p1: '甲', p2: '乙', p3: '丙' }),
+    []
+  );
+  // 空列表
+  assert.deepEqual(findMissingTranslatableParagraphs([], undefined), []);
 });

@@ -97,6 +97,31 @@ export function isHeadingContinuation(prev: AnnotatedPara | undefined, cur: Anno
   return false;
 }
 
+export interface TranslatableParagraphLike {
+  id: string;
+  text: string;
+  skipped?: boolean;
+  lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image';
+}
+
+/**
+ * 当前页可翻译段落中尚未有非空译文的段落列表。
+ * 与整页翻译的段落筛选口径一致：跳过 skipped、horizontal-rule 与空白段落。
+ * 译文缺失、空字符串或纯空白都视为未翻译。
+ */
+export function findMissingTranslatableParagraphs<T extends TranslatableParagraphLike>(
+  paragraphs: readonly T[],
+  translations: Record<string, string> | undefined | null
+): T[] {
+  return paragraphs.filter(
+    (para) =>
+      !para.skipped &&
+      para.lineMarker !== 'horizontal-rule' &&
+      !!para.text.trim() &&
+      !translations?.[para.id]?.trim()
+  );
+}
+
 export function isCollapsibleNoiseSkip(para: AnnotatedPara | undefined): boolean {
   if (!para?.skipped) return false;
   const reason = (para.skipReason || '').toLowerCase();

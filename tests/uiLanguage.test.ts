@@ -216,3 +216,12 @@ test('界面语言切换链路不触发译文清理或目标语言协调', () =>
   const handlerBody = handler.slice(0, handler.indexOf('/** VS Code 外部'));
   assert.ok(!/clearAllTranslationsForLanguageSwitch|languageEpoch|saveTargetLanguage/.test(handlerBody));
 });
+
+test('补译剩余按钮文案在 zh-CN / en 字典中均存在且占位符一致', () => {
+  assert.ok('translation.retryMissing' in zhCN);
+  assert.ok('translation.retryMissing' in en);
+  assert.match(zhCN['translation.retryMissing'], /\{count\}/);
+  assert.match(en['translation.retryMissing'], /\{count\}/);
+  assert.equal(formatMessage(zhCN['translation.retryMissing'], { count: 3 }), '补译剩余 (3)');
+  assert.equal(formatMessage(en['translation.retryMissing'], { count: 3 }), 'Retry Missing (3)');
+});

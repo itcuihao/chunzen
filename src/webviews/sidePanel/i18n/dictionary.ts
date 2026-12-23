@@ -292,6 +292,7 @@ export const zhCN = {
   'translation.header.page': '（第 {page} 页）',
   'translation.status.translating': '翻译中 {current}/{total}',
   'translation.status.translated': '已翻译',
+  'translation.retryMissing': '补译剩余 ({count})',
   'translation.loading.title': '正在翻译第 {page} 页',
   'translation.loading.desc': '正在使用高精度学术翻译引擎进行整页解析与对照翻译，请稍候...',
   'translation.mineru.title': '整页学术翻译 (AI 排版)',
@@ -675,6 +676,7 @@ export const en = {
   'translation.header.page': ' (PAGE {page})',
   'translation.status.translating': 'Translating {current}/{total}',
   'translation.status.translated': 'TRANSLATED',
+  'translation.retryMissing': 'Retry Missing ({count})',
   'translation.loading.title': 'Translating page {page}',
   'translation.loading.desc':
     'Parsing and translating the whole page with the academic translation engine, please wait...',

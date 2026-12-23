@@ -91,8 +91,8 @@ html, body {
   position: fixed;
   top: 0; left: 0; right: 0;
   height: 44px;
-  background: var(--toolbar-bg);
-  border-bottom: 1px solid var(--toolbar-border);
+  background: linear-gradient(to bottom, var(--bg) 0%, var(--bg) 72%, transparent 100%);
+  border-bottom: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -110,8 +110,15 @@ html, body {
 
 .toolbar-center {
   flex: 1;
+  min-width: 0;
   text-align: center;
   overflow: hidden;
+}
+
+@media (max-width: 600px) {
+  .toolbar-center {
+    display: none;
+  }
 }
 
 .pdf-title {
@@ -518,6 +525,7 @@ html body.theme-light {
   display: flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
   box-shadow: 0 8px 30px var(--hud-shadow, rgba(0, 0, 0, 0.45));
   z-index: 95;
   opacity: 1;
@@ -564,6 +572,13 @@ html body.theme-light {
   font-size: 12px;
   color: var(--text-muted);
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.floating-hud #hud-page-total {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .floating-hud #hud-page-input {
