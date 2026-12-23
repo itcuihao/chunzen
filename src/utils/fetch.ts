@@ -105,11 +105,143 @@ function isLinkFailure(err: any): boolean {
     || /tunneling socket could not be established/i.test(message);
 }
 
+const SENSITIVE_HEADER_NAMES = new Set([
+  'authorization',
+  'proxy-authorization',
+  'x-api-key',
+  'api-key',
+  'apikey',
+  'x-goog-api-key',
+  'cookie',
+  'set-cookie'
+]);
+
+const SENSITIVE_QUERY_PATTERN = /^(?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature)$/i;
+
+export interface FetchRedactionOptions {
+  sensitive?: boolean;
+  secrets?: string[];
+}
+
+/** 把各种 headers 表示法展开为 [name, value] 列表 */
+function headerEntries(headers: any): Array<[string, string]> {
+  if (!headers) return [];
+  if (typeof headers.forEach === 'function' && typeof headers.get === 'function') {
+    const entries: Array<[string, string]> = [];
+    headers.forEach((value: any, key: any) => entries.push([String(key), String(value)]));
+    return entries;
+  }
+  if (Array.isArray(headers)) {
+    return headers
+      .filter((pair) => Array.isArray(pair) && pair.length >= 2)
+      .map((pair) => [String(pair[0]), String(pair[1])]);
+  }
+  if (typeof headers === 'object') {
+    return Object.entries(headers).map(([key, value]) => [key, String(value)]);
+  }
+  return [];
+}
+
+function hasSensitiveHeaders(headers: any): boolean {
+  return headerEntries(headers).some(([name]) => SENSITIVE_HEADER_NAMES.has(name.toLowerCase()));
+}
+
+function collectQuerySecrets(url: string): string[] {
+  const secrets: string[] = [];
+  try {
+    const parsed = new URL(url);
+    for (const [key, value] of parsed.searchParams.entries()) {
+      if (SENSITIVE_QUERY_PATTERN.test(key) && value) secrets.push(value);
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return secrets;
+}
+
+function collectSecrets(init: any, url: string): string[] {
+  const secrets = new Set<string>(collectQuerySecrets(url));
+  for (const [name, value] of headerEntries(init?.headers)) {
+    if (!SENSITIVE_HEADER_NAMES.has(name.toLowerCase())) continue;
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    secrets.add(trimmed);
+    // Authorization: Bearer <token> —— 单独把 token 也加入脱敏集合
+    for (const part of trimmed.split(/\s+/)) {
+      if (part.length >= 3) secrets.add(part);
+    }
+  }
+  return [...secrets].filter((s) => s.length >= 3).sort((a, b) => b.length - a.length);
+}
+
+/** 对文本中出现的敏感值、URL 查询参数做脱敏 */
+export function redactSensitiveText(value: string, secrets: string[] = []): string {
+  let out = String(value ?? '');
+  for (const secret of secrets) {
+    if (!secret) continue;
+    out = out.split(secret).join('[REDACTED]');
+  }
+  out = out.replace(
+    /([?&](?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature)=)[^&\s"'<>]+/gi,
+    '$1[REDACTED]'
+  );
+  return out;
+}
+
+/** 对 URL 中的敏感查询参数做脱敏（保留主机与路径便于排查） */
+export function redactSensitiveUrl(url: string): string {
+  return String(url ?? '').replace(
+    /([?&](?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature)=)[^&#\s]*/gi,
+    '$1[REDACTED]'
+  );
+}
+
+/** 构造一个只保留安全字段的脱敏错误对象，避免底层 request/headers 随 cause 泄露 */
+function sanitizeErrorObject(err: any, secrets: string[]): any {
+  if (!err || typeof err !== 'object') {
+    return new Error(redactSensitiveText(String(err), secrets));
+  }
+  const message = redactSensitiveText(String(err.message || err.code || 'Request failed'), secrets);
+  const sanitized = new Error(message);
+  sanitized.name = typeof err.name === 'string' ? err.name : 'Error';
+  for (const key of ['code', 'errno', 'status', 'statusCode', 'syscall'] as const) {
+    if (err[key] !== undefined && typeof err[key] !== 'object') {
+      (sanitized as any)[key] = err[key];
+    }
+  }
+  if (typeof err.stack === 'string') {
+    sanitized.stack = redactSensitiveText(err.stack, secrets);
+  }
+  if (err.cause !== undefined) {
+    (sanitized as any).cause = sanitizeErrorObject(err.cause, secrets);
+  }
+  return sanitized;
+}
+
+function isSensitiveInit(init: any): boolean {
+  return init?.sensitive === true || hasSensitiveHeaders(init?.headers);
+}
+
+function stripCustomInit(init: any): any {
+  if (!init || typeof init !== 'object') return init;
+  const { sensitive: _sensitive, ...rest } = init;
+  return rest;
+}
+
 /** 把底层错误包装成能看懂的一句话：区分超时、证书、DNS、代理 */
-export function describeFetchError(err: any, url: string): Error {
+export function describeFetchError(
+  err: any,
+  url: string,
+  options?: FetchRedactionOptions
+): Error {
+  const sensitive = options?.sensitive === true;
+  const secrets = options?.secrets ?? [];
+  const safeUrl = sensitive ? redactSensitiveUrl(url) : url;
   const code = err?.code || err?.cause?.code || err?.errno || '';
   const isAbort = err?.name === 'AbortError' || err?.name === 'TimeoutError';
-  if (isAbort) return err;
+  if (isAbort) {
+    return sensitive ? sanitizeErrorObject(err, secrets) : err;
+  }
 
   const hints: Record<string, string> = {
     ETIMEDOUT: '连接超时：该地址可能被网络阻断，或需要配置代理（VS Code 设置 http.proxy / 环境变量 HTTPS_PROXY）',
@@ -120,10 +252,98 @@ export function describeFetchError(err: any, url: string): Error {
     DEPTH_ZERO_SELF_SIGNED_CERT: '自签名证书：企业代理环境可关闭 http.proxyStrictSSL',
     UNABLE_TO_VERIFY_LEAF_SIGNATURE: '证书链无法验证：企业代理环境可关闭 http.proxyStrictSSL'
   };
-  const detail = hints[code] || (err?.cause?.message || err?.message || String(err));
-  const wrapped = new Error(`${url} → ${code ? `${code}：` : ''}${detail}`);
-  (wrapped as any).cause = err;
+  const rawDetail = hints[code] || (err?.cause?.message || err?.message || String(err));
+  const detail = sensitive ? redactSensitiveText(String(rawDetail), secrets) : rawDetail;
+  const wrapped = new Error(`${safeUrl} → ${code ? `${code}：` : ''}${detail}`);
+  (wrapped as any).cause = sensitive ? sanitizeErrorObject(err, secrets) : err;
   return wrapped;
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 5;
+
+function getHeaderValue(headers: any, name: string): string | undefined {
+  if (!headers) return undefined;
+  if (typeof headers.get === 'function') {
+    const value = headers.get(name);
+    return value === null || value === undefined ? undefined : String(value);
+  }
+  const lower = name.toLowerCase();
+  for (const [key, value] of headerEntries(headers)) {
+    if (key.toLowerCase() === lower) return value;
+  }
+  return undefined;
+}
+
+/**
+ * 敏感请求手动处理重定向：
+ * - 只允许同 host 跳转，拒绝跨 host（防止 Authorization / API Key 被转发到第三方）
+ * - 禁止 https 降级为 http
+ * - 最多跟随 5 次
+ */
+async function fetchWithManualRedirects(
+  doFetch: (targetUrl: string, targetInit: any) => Promise<Response>,
+  initialUrl: string,
+  init: any,
+  secrets: string[]
+): Promise<Response> {
+  let initialHost = '';
+  let initialProtocol = '';
+  try {
+    const parsed = new URL(initialUrl);
+    initialHost = parsed.host;
+    initialProtocol = parsed.protocol;
+  } catch {
+    throw new Error('Invalid request URL');
+  }
+
+  let currentUrl = initialUrl;
+  let currentInit = { ...(init || {}), redirect: 'manual' };
+  const mutableSecrets = new Set(secrets);
+
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+    const resp = await doFetch(currentUrl, currentInit);
+    if (!REDIRECT_STATUSES.has(resp.status)) return resp;
+
+    const location = getHeaderValue(resp.headers, 'location');
+    if (!location) return resp;
+
+    let next: URL;
+    try {
+      next = new URL(location, currentUrl);
+    } catch {
+      throw new Error('Refusing malformed redirect for sensitive request');
+    }
+    if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+      throw new Error('Refusing unsupported redirect protocol for sensitive request');
+    }
+    if (initialProtocol === 'https:' && next.protocol !== 'https:') {
+      throw new Error('Refusing https downgrade redirect for sensitive request');
+    }
+    if (next.host !== initialHost) {
+      throw new Error('Refusing cross-host redirect for sensitive request');
+    }
+    for (const secret of collectQuerySecrets(next.toString())) mutableSecrets.add(secret);
+
+    if (redirects === MAX_REDIRECTS) {
+      throw new Error('Too many redirects for sensitive request');
+    }
+
+    const method = String(currentInit.method || 'GET').toUpperCase();
+    if (resp.status === 303 || ((resp.status === 301 || resp.status === 302) && method !== 'GET' && method !== 'HEAD')) {
+      currentInit = { ...currentInit, method: 'GET', body: undefined };
+      if (currentInit.headers && typeof currentInit.headers === 'object' && !Array.isArray(currentInit.headers)) {
+        const nextHeaders: Record<string, string> = {};
+        for (const [k, v] of Object.entries(currentInit.headers as Record<string, string>)) {
+          if (k.toLowerCase() !== 'content-length' && k.toLowerCase() !== 'content-type') nextHeaders[k] = v;
+        }
+        currentInit.headers = nextHeaders;
+      }
+    }
+    currentUrl = next.toString();
+  }
+
+  throw new Error('Too many redirects for sensitive request');
 }
 
 /**
@@ -133,21 +353,40 @@ export function describeFetchError(err: any, url: string): Error {
  * 1. 有代理 → 走代理；无代理 → 直连
  * 2. 当前链路出现超时/DNS/连接重置 → 换另一条链路再试一次（带代理↔直连）
  *
- * 这样企业代理配置错误时不会让所有网络功能直接哑掉，也不会把底层
- * `fetch failed` 这种无信息量的错误抛给上层。
+ * 敏感请求（init.sensitive === true，或携带 Authorization / API Key 等敏感头）：
+ * - 所有日志、包装错误与底层 cause 都会对密钥与敏感查询参数脱敏
+ * - 强制 redirect: 'manual'，只允许同 host 重定向，拒绝跨 host / https 降级
  */
 export async function customFetch(url: string, init?: any): Promise<Response> {
+  const sensitive = isSensitiveInit(init);
+  const requestInit = stripCustomInit(init);
+  const secrets = collectSecrets(requestInit, url);
   const agent = getProxyAgent(url);
   const attempts: Array<{ label: string; run: () => Promise<Response> }> = [];
 
+  const makeRunner = (kind: 'proxy' | 'direct' | 'node-fetch'): (targetUrl: string, targetInit: any) => Promise<Response> => {
+    if (kind === 'proxy') {
+      return (targetUrl, targetInit) => nodeFetch(targetUrl, { ...targetInit, agent }) as unknown as Promise<Response>;
+    }
+    if (kind === 'direct') {
+      return (targetUrl, targetInit) => fetch(targetUrl, targetInit) as unknown as Promise<Response>;
+    }
+    return (targetUrl, targetInit) => nodeFetch(targetUrl, targetInit as NodeFetchRequestInit) as unknown as Promise<Response>;
+  };
+
+  const wrapAttempt = (kind: 'proxy' | 'direct' | 'node-fetch'): () => Promise<Response> => {
+    const runner = makeRunner(kind);
+    if (!sensitive) return () => runner(url, requestInit);
+    return () => fetchWithManualRedirects(runner, url, requestInit, secrets);
+  };
+
   if (agent) {
-    const options: NodeFetchRequestInit = { ...init, agent };
-    attempts.push({ label: '代理', run: () => nodeFetch(url, options) as unknown as Promise<Response> });
-    attempts.push({ label: '直连', run: () => fetch(url, init) as unknown as Promise<Response> });
+    attempts.push({ label: '代理', run: wrapAttempt('proxy') });
+    attempts.push({ label: '直连', run: wrapAttempt('direct') });
   } else {
-    attempts.push({ label: '直连', run: () => fetch(url, init) as unknown as Promise<Response> });
+    attempts.push({ label: '直连', run: wrapAttempt('direct') });
     // 原生 fetch 与 node-fetch 的 socket 建立路径不同，前者失败时后者往往能通
-    attempts.push({ label: 'node-fetch', run: () => nodeFetch(url, init as NodeFetchRequestInit) as unknown as Promise<Response> });
+    attempts.push({ label: 'node-fetch', run: wrapAttempt('node-fetch') });
   }
 
   let lastError: any;
@@ -157,16 +396,23 @@ export async function customFetch(url: string, init?: any): Promise<Response> {
     } catch (err: any) {
       lastError = err;
       // 被 AbortSignal 取消是调用方的意图，不要掩盖也不要重试
-      if (err?.name === 'AbortError' || err?.name === 'TimeoutError') throw err;
+      if (err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+        if (sensitive) throw sanitizeErrorObject(err, secrets);
+        throw err;
+      }
 
       const hasNext = index < attempts.length - 1;
       if (hasNext && isLinkFailure(err)) {
-        console.warn(`[ChunZen] ${attempt.label}请求失败（${err?.code || err?.message}），尝试${attempts[index + 1].label}: ${url}`);
+        const logUrl = sensitive ? redactSensitiveUrl(url) : url;
+        const logErr = sensitive
+          ? redactSensitiveText(String(err?.code || err?.message || ''), secrets)
+          : String(err?.code || err?.message);
+        console.warn(`[ChunZen] ${attempt.label}请求失败（${logErr}），尝试${attempts[index + 1].label}: ${logUrl}`);
         continue;
       }
-      throw describeFetchError(err, url);
+      throw describeFetchError(err, url, { sensitive, secrets });
     }
   }
 
-  throw describeFetchError(lastError, url);
+  throw describeFetchError(lastError, url, { sensitive, secrets });
 }

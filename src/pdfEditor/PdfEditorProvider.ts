@@ -1,6 +1,12 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import { PdfViewerToExtMessage } from '../types/messages';
+import type {
+  PdfViewerToExtMessage,
+  CopyTextMessage,
+  OpenExternalUrlMessage,
+  ResolveLocalCitationMessage,
+  ExtendBibliographyScanMessage
+} from '../types/messages';
 import { TranslationService } from '../services/translationService';
 import { JournalService } from '../services/journalService';
 import { SidePanelProvider, type LanguageSnapshot } from '../sidePanel/SidePanelProvider';
@@ -11,13 +17,14 @@ import {
   hasPageParagraphsChanged,
   matchesSessionPageRequest,
 } from '../services/documentSessionStore';
-import { JournalInfo } from '../types/models';
+import { CitationDocumentState, JournalInfo } from '../types/models';
 import { getNonce } from '../utils/nonce';
 import { logInfo, logWarn } from '../utils/logger';
 import { DoiMetadata, DoiResolver } from '../services/doiResolver';
 import { startProgress, advanceProgress, shouldAbort, summarizeFailure } from '../services/pageTranslateProgress';
 import { getDictionary } from '../webviews/sidePanel/i18n/dictionary';
 import type { UiLanguageState } from '../types/config';
+import { sanitizeHttpsPdfUrl } from '../services/citationHelpers';
 
 /**
  * PDF 自定义编辑器 Provider
@@ -138,6 +145,10 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
               type: 'clear-translations',
               ...this.sidePanel.getLanguageSnapshot()
             });
+            webviewPanel.webview.postMessage({
+              type: 'sync-citations',
+              state: this.sidePanel.getCitationState(key)
+            });
             break;
 
           case 'pdf-fingerprint':
@@ -152,6 +163,13 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
             break;
 
           case 'doi-found':
+            // 引文查询不依赖 chunzen.journal.enabled：DOI / arXiv 一出现就独立触发
+            if (msg.doi || msg.arxivId) {
+              void this.sidePanel.startCitationLookupForDocument(key, {
+                doi: msg.doi,
+                arxivId: msg.arxivId
+              });
+            }
             await this.handleDoiFound(key, msg.doi, msg.issn, msg.journal);
             break;
 
@@ -196,6 +214,22 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
 
           case 'pdf-bibliography-extracted':
             this.sidePanel.syncBibliography(key, msg.bibliography);
+            break;
+
+          case 'copy-text':
+            await this.handlePopoverMessage(key, msg);
+            break;
+
+          case 'open-external-url':
+            await this.handlePopoverMessage(key, msg);
+            break;
+
+          case 'extend-bibliography-scan':
+            await this.handlePopoverMessage(key, msg);
+            break;
+
+          case 'resolve-local-citation':
+            await this.handlePopoverMessage(key, msg);
             break;
         }
       },
@@ -611,6 +645,94 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         config: layoutConfig
       });
     }
+  }
+
+  /** 把某文档的最新引文状态同步给该文档的所有 PDF 阅读器 panel（Inline Citation Popover 数据源） */
+  public syncCitationStateToViewer(uri: string, state: CitationDocumentState | null): void {
+    for (const [panel, panelUri] of this.panelUris.entries()) {
+      if (panelUri.toString() === uri) {
+        panel.webview.postMessage({ type: 'sync-citations', state });
+      }
+    }
+  }
+
+  public syncCitationLlmResultToViewer(
+    uri: string,
+    result: { ok: boolean; key: string; index?: number; error?: string; errorCode?: 'no-llm' | 'llm-failed' }
+  ): void {
+    for (const [panel, panelUri] of this.panelUris.entries()) {
+      if (panelUri.toString() === uri) {
+        panel.webview.postMessage({ type: 'citation-llm-result', ...result });
+      }
+    }
+  }
+
+  /**
+   * 处理 PDF 阅读器 Inline Citation Popover 发出的消息。
+   * 所有结果都按 documentKey（当前面板 URI）回传，不依赖 activePdfUri。
+   */
+  public async handlePopoverMessage(
+    documentKey: string,
+    msg: CopyTextMessage | OpenExternalUrlMessage | ResolveLocalCitationMessage | ExtendBibliographyScanMessage
+  ): Promise<void> {
+    switch (msg.type) {
+      case 'copy-text':
+        try {
+          await vscode.env.clipboard.writeText(msg.text);
+        } catch {
+          vscode.window.showWarningMessage('复制到剪贴板失败');
+        }
+        return;
+
+      case 'open-external-url': {
+        const safeUrl = sanitizeHttpsPdfUrl(msg.url);
+        if (!safeUrl) {
+          vscode.window.showWarningMessage('已拒绝不安全的链接（仅允许 HTTPS 公共地址）');
+          return;
+        }
+        try {
+          await vscode.env.openExternal(vscode.Uri.parse(safeUrl));
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          vscode.window.showWarningMessage(`打开外部链接失败：${detail}`);
+        }
+        return;
+      }
+
+      case 'extend-bibliography-scan':
+        this.requestBibliographyExtraction(true, documentKey);
+        return;
+
+      case 'resolve-local-citation':
+        try {
+          await this.sidePanel.resolveLocalCitationForDocument(documentKey, msg.key, msg.index);
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          this.syncCitationLlmResultToViewer(documentKey, {
+            ok: false,
+            key: msg.key,
+            index: msg.index,
+            error: detail,
+            errorCode: 'llm-failed'
+          });
+        }
+        return;
+    }
+  }
+
+  /** 重新提取参考文献（extended=true 时扫描全文）；指定 targetUri 时仅针对该文档的 panel */
+  public requestBibliographyExtraction(extended = false, targetUri?: string): void {
+    if (targetUri) {
+      for (const [panel, panelUri] of this.panelUris.entries()) {
+        if (panelUri.toString() === targetUri) {
+          panel.webview.postMessage({ type: 'request-bibliography-extract', extended });
+        }
+      }
+      return;
+    }
+    const panel = this.resolveActivePanel();
+    if (!panel) return;
+    panel.webview.postMessage({ type: 'request-bibliography-extract', extended });
   }
 
   private getHtml(webview: vscode.Webview, pdfUri: vscode.Uri): string {

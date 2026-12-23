@@ -92,3 +92,91 @@ export interface SelectionHighlight {
   note?: string;
   createdAt: number;
 }
+// ── Citations / references ──
+
+export type CitationSource = 'openalex' | 'semantic-scholar' | 'llm' | 'local';
+
+export type CitationFetchStatus =
+  | 'idle'
+  | 'loading'
+  | 'ok'
+  | 'not-found'
+  | 'rate-limited'
+  | 'network'
+  | 'timeout';
+
+export type CitationSortKey = 'year' | 'citedBy';
+export type CitationSortDirection = 'asc' | 'desc';
+
+export interface CitationWork {
+  /** Stable identifier, e.g. OpenAlex work id, Semantic Scholar paper id, or local/llm id */
+  id: string;
+  source: CitationSource;
+  title?: string;
+  year?: number;
+  authors?: string[];
+  venue?: string;
+  citedByCount?: number;
+  doi?: string;
+  arxivId?: string;
+  abstract?: string;
+  /** Only true/false when the data source explicitly reports it; undefined means unknown. */
+  isRetracted?: boolean;
+  isOpenAccess?: boolean;
+  /** Validated HTTPS URL to an open-access PDF (only safe https URLs are kept). */
+  pdfUrl?: string;
+  landingUrl?: string;
+  volume?: string;
+  issue?: string;
+  pages?: string;
+  publisher?: string;
+}
+
+export interface LocalBibliographyEntry {
+  key: string;
+  text: string;
+  pageNumber: number;
+  /** Original position in the PDF.js extracted array (preserves duplicate keys). */
+  index?: number;
+}
+
+export type CitationMatchMethod = 'doi' | 'arxiv' | 'title' | 'author-year' | 'llm';
+
+export interface CitationEntry {
+  key: string;
+  local?: LocalBibliographyEntry;
+  work?: CitationWork;
+  matchMethod?: CitationMatchMethod;
+  llmParsed?: boolean;
+}
+
+export interface CitationPaper {
+  title?: string;
+  year?: number;
+  authors?: string[];
+  venue?: string;
+  doi?: string;
+  arxivId?: string;
+  citedByCount?: number;
+  /** Only true/false when explicitly reported; undefined means unknown / not checked. */
+  isRetracted?: boolean;
+  isOpenAccess?: boolean;
+  pdfUrl?: string;
+  landingUrl?: string;
+  abstract?: string;
+  source?: CitationSource;
+  openAlexId?: string;
+}
+
+export interface CitationDocumentState {
+  uri?: string;
+  runId: number;
+  status: CitationFetchStatus;
+  paper?: CitationPaper;
+  references: CitationEntry[];
+  citedBy: CitationWork[];
+  related: CitationWork[];
+  localBibliography: LocalBibliographyEntry[];
+  error?: string;
+  updatedAt?: number;
+}

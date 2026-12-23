@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { GeneralSettings, JournalSourceType, LayoutConfig, MineruConfig, UiLanguage, ResolvedUiLanguage } from '../types/config';
+import type { AcademicDataConfig, GeneralSettings, JournalSourceType, LayoutConfig, MineruConfig, UiLanguage, ResolvedUiLanguage } from '../types/config';
 import { normalizeUiLanguage, resolveUiLanguage } from './uiLanguage';
 import { getDisabledEngineSet, getEngineNames, getEngines, getTranslationPriority } from './engines/registry';
 import { normalizeDisabledEngines, normalizePriority } from './enginePriority';
@@ -89,6 +89,25 @@ export class ConfigService {
     return {
       autoOpen: cfg.get<boolean>('autoOpen', true)
     };
+  }
+
+  /** 学术数据源（BYOK）：仅用于引文/撤稿查询，明文保存在全局 settings.json，不使用 SecretStorage */
+  getAcademicDataConfig(): AcademicDataConfig {
+    const cfg = vscode.workspace.getConfiguration('chunzen.academicData');
+    return {
+      openalexApiKey: cfg.get<string>('openalex.apiKey', '').trim(),
+      semanticScholarApiKey: cfg.get<string>('semanticScholar.apiKey', '').trim()
+    };
+  }
+
+  async saveAcademicDataConfig(config: Partial<AcademicDataConfig>): Promise<void> {
+    const cfg = vscode.workspace.getConfiguration('chunzen.academicData');
+    if (typeof config.openalexApiKey === 'string') {
+      await cfg.update('openalex.apiKey', config.openalexApiKey.trim(), vscode.ConfigurationTarget.Global);
+    }
+    if (typeof config.semanticScholarApiKey === 'string') {
+      await cfg.update('semanticScholar.apiKey', config.semanticScholarApiKey.trim(), vscode.ConfigurationTarget.Global);
+    }
   }
 
   getCacheConfig() {

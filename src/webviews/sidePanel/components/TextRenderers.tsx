@@ -1,13 +1,76 @@
 // Pure render helpers: turn paragraph text into React nodes with citation/figure/DOI/URL jumps and highlights.
 // No hooks and no store access — they depend only on their arguments and postMessage.
 
-import { ReactNode } from 'react';
+import { ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
 import { postMessage } from '../vscode';
 import { SelectionHighlight } from '../../../types/models';
 import { convertSupTagsToUnicode, parseCitationKeys, parseAuthorYearCitations } from '../../../utils/academicHelper';
 import { mapHtmlToPlain, preprocessLinks } from '../textProcessing';
 import type { AnnotatedPara } from '../paragraphLayout';
 import type { TranslateFn } from '../i18n';
+import { dispatchCitationPopoverLeave, dispatchCitationPopoverOpen } from './CitationPanel';
+
+
+const citationHoverTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearCitationHoverTimer(key: string): void {
+  const timer = citationHoverTimers.get(key);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    citationHoverTimers.delete(key);
+  }
+}
+
+/** Hover previews after 200ms; click pins the preview card. Never jumps directly to a PDF page. */
+function citationInteractionProps(key: string) {
+  return {
+    'data-citation-key': key,
+    onMouseEnter: (e: ReactMouseEvent<HTMLElement>) => {
+      clearCitationHoverTimer(key);
+      const el = e.currentTarget;
+      const timer = setTimeout(() => {
+        citationHoverTimers.delete(key);
+        const rect = el.getBoundingClientRect();
+        dispatchCitationPopoverOpen({
+          key,
+          rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
+          pinned: false
+        });
+      }, 200);
+      citationHoverTimers.set(key, timer);
+    },
+    onMouseLeave: () => {
+      clearCitationHoverTimer(key);
+      dispatchCitationPopoverLeave();
+    },
+    onClick: (e: ReactMouseEvent<HTMLElement>) => {
+      e.stopPropagation();
+      clearCitationHoverTimer(key);
+      window.getSelection()?.removeAllRanges();
+      const rect = e.currentTarget.getBoundingClientRect();
+      dispatchCitationPopoverOpen({
+        key,
+        rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
+        pinned: true
+      });
+    }
+  };
+}
+
+function renderCitationKeySpan(key: string, hasRef: boolean, t: TranslateFn): ReactNode {
+  const className = hasRef
+    ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-mono font-bold px-0.5"
+    : "text-zinc-600 dark:text-zinc-400 font-mono px-0.5 cursor-pointer hover:underline";
+  return (
+    <span
+      {...citationInteractionProps(key)}
+      className={className}
+      title={t('renderer.citationPreview', { key })}
+    >
+      {key}
+    </span>
+  );
+}
 
 function renderFormattedContent(text: string): ReactNode {
   if (!text) return '';
@@ -69,33 +132,12 @@ function renderTextSegmentWithJumps(
       parts.push(
         <span key={`citation-${matchIndex}`} className="select-none text-zinc-500 dark:text-zinc-400 font-sans">
           [
-          {keys.map((key, idx) => {
-            const hasRef = bibliography[key];
-            const className = hasRef 
-              ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-mono font-bold px-0.5"
-              : "text-zinc-600 dark:text-zinc-400 font-mono px-0.5";
-            return (
-              <span key={idx}>
-                {idx > 0 && ','}
-                <span 
-                  className={className}
-                  onClick={(e) => {
-                    if (hasRef) {
-                      e.stopPropagation();
-                      window.getSelection()?.removeAllRanges();
-                      postMessage({
-                        type: 'jump-to-page',
-                        pageNumber: bibliography[key].pageNumber
-                      });
-                    }
-                  }}
-                  title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
-                >
-                  {key}
-                </span>
-              </span>
-            );
-          })}
+          {keys.map((key, idx) => (
+            <span key={idx}>
+              {idx > 0 && ','}
+              {renderCitationKeySpan(key, !!bibliography[key], t)}
+            </span>
+          ))}
           ]
         </span>
       );
@@ -125,22 +167,13 @@ function renderTextSegmentWithJumps(
       const hasRef = bibliography[key];
       
       parts.push(
-        <span 
+        <span
           key={`narrative-${matchIndex}`}
-          className={hasRef 
-            ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5" 
-            : "text-zinc-600 dark:text-zinc-400 px-0.5"}
-          onClick={(e) => {
-            if (hasRef) {
-              e.stopPropagation();
-              window.getSelection()?.removeAllRanges();
-              postMessage({
-                type: 'jump-to-page',
-                pageNumber: bibliography[key].pageNumber
-              });
-            }
-          }}
-          title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
+          {...citationInteractionProps(key)}
+          className={hasRef
+            ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5"
+            : "text-zinc-600 dark:text-zinc-400 px-0.5 cursor-pointer hover:underline"}
+          title={t('renderer.citationPreview', { key })}
         >
           {renderFormattedContent(taggedMatchText)}
         </span>
@@ -181,20 +214,11 @@ function renderTextSegmentWithJumps(
               renderedItems.push(
                 <span
                   key={`parenthetical-multi-${i}-${ci}`}
+                  {...citationInteractionProps(cite.key)}
                   className={hasRef
                     ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5"
-                    : "text-zinc-600 dark:text-zinc-400 px-0.5"}
-                  onClick={(e) => {
-                    if (hasRef) {
-                      e.stopPropagation();
-                      window.getSelection()?.removeAllRanges();
-                      postMessage({
-                        type: 'jump-to-page',
-                        pageNumber: bibliography[cite.key].pageNumber
-                      });
-                    }
-                  }}
-                  title={hasRef ? t('renderer.jumpToRef', { key: cite.key }) : undefined}
+                    : "text-zinc-600 dark:text-zinc-400 px-0.5 cursor-pointer hover:underline"}
+                  title={t('renderer.citationPreview', { key: cite.key })}
                 >
                   {cite.rawText}
                 </span>
@@ -212,20 +236,11 @@ function renderTextSegmentWithJumps(
           renderedItems.push(
             <span
               key={`parenthetical-item-${i}`}
+              {...citationInteractionProps(key)}
               className={hasRef
                 ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5"
-                : "text-zinc-600 dark:text-zinc-400 px-0.5"}
-              onClick={(e) => {
-                if (hasRef) {
-                  e.stopPropagation();
-                  window.getSelection()?.removeAllRanges();
-                  postMessage({
-                    type: 'jump-to-page',
-                    pageNumber: bibliography[key].pageNumber
-                  });
-                }
-              }}
-              title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
+                : "text-zinc-600 dark:text-zinc-400 px-0.5 cursor-pointer hover:underline"}
+              title={t('renderer.citationPreview', { key })}
             >
               {renderFormattedContent(itemTaggedText.trim())}
             </span>
@@ -281,33 +296,12 @@ function renderTextSegmentWithJumps(
       const keys = parseCitationKeys(citationKeysStr);
       parts.push(
         <sup key={`citation-${matchIndex}`} className="select-none text-zinc-500 dark:text-zinc-400 font-sans">
-          {keys.map((key, idx) => {
-            const hasRef = bibliography[key];
-            const className = hasRef 
-              ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-mono font-bold px-0.5"
-              : "text-zinc-600 dark:text-zinc-400 font-mono px-0.5";
-            return (
-              <span key={idx}>
-                {idx > 0 && ','}
-                <span 
-                  className={className}
-                  onClick={(e) => {
-                    if (hasRef) {
-                      e.stopPropagation();
-                      window.getSelection()?.removeAllRanges();
-                      postMessage({
-                        type: 'jump-to-page',
-                        pageNumber: bibliography[key].pageNumber
-                      });
-                    }
-                  }}
-                  title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
-                >
-                  {key}
-                </span>
-              </span>
-            );
-          })}
+          {keys.map((key, idx) => (
+            <span key={idx}>
+              {idx > 0 && ','}
+              {renderCitationKeySpan(key, !!bibliography[key], t)}
+            </span>
+          ))}
         </sup>
       );
     }
@@ -561,33 +555,12 @@ export function renderTextWithPlaceholders(
           const keys = parseCitationKeys(data.key);
           resultNodes.push(
             <sup key={`placeholder-sup-${i}`} className="select-none text-zinc-500 dark:text-zinc-400 font-sans">
-              {keys.map((key, keyIdx) => {
-                const hasRef = bibliography[key];
-                const className = hasRef 
-                  ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-mono font-bold px-0.5"
-                  : "text-zinc-600 dark:text-zinc-400 font-mono px-0.5";
-                return (
-                  <span key={keyIdx}>
-                    {keyIdx > 0 && ','}
-                    <span 
-                      className={className}
-                      onClick={(e) => {
-                        if (hasRef) {
-                          e.stopPropagation();
-                          window.getSelection()?.removeAllRanges();
-                          postMessage({
-                            type: 'jump-to-page',
-                            pageNumber: bibliography[key].pageNumber
-                          });
-                        }
-                      }}
-                      title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
-                    >
-                      {key}
-                    </span>
-                  </span>
-                );
-              })}
+              {keys.map((key, keyIdx) => (
+                <span key={keyIdx}>
+                  {keyIdx > 0 && ','}
+                  {renderCitationKeySpan(key, !!bibliography[key], t)}
+                </span>
+              ))}
             </sup>
           );
         } else {
@@ -596,61 +569,16 @@ export function renderTextWithPlaceholders(
       } else if (type === 'CZNUM') {
         const data = nums[idx];
         if (data) {
-          const keysStr = data.key;
-          const keys: string[] = [];
-          const subParts = keysStr.split(',');
-          for (const subPart of subParts) {
-            const trimmed = subPart.trim();
-            if (trimmed.includes('-') || trimmed.includes('–')) {
-              const hyphen = trimmed.includes('-') ? '-' : '–';
-              const [startStr, endStr] = trimmed.split(hyphen);
-              const start = parseInt(startStr.trim(), 10);
-              const end = parseInt(endStr.trim(), 10);
-              if (!isNaN(start) && !isNaN(end)) {
-                const low = Math.min(start, end);
-                const high = Math.max(start, end);
-                for (let k = low; k <= high; k++) {
-                  keys.push(String(k));
-                }
-              }
-            } else {
-              const k = parseInt(trimmed, 10);
-              if (!isNaN(k)) {
-                keys.push(String(k));
-              }
-            }
-          }
-
+          const keys = parseCitationKeys(data.key);
           resultNodes.push(
             <span key={`placeholder-num-${i}`} className="select-none text-zinc-500 dark:text-zinc-400 font-sans">
               [
-              {keys.map((key, keyIdx) => {
-                const hasRef = bibliography[key];
-                const className = hasRef 
-                  ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-mono font-bold px-0.5"
-                  : "text-zinc-600 dark:text-zinc-400 font-mono px-0.5";
-                return (
-                  <span key={keyIdx}>
-                    {keyIdx > 0 && ','}
-                    <span 
-                      className={className}
-                      onClick={(e) => {
-                        if (hasRef) {
-                          e.stopPropagation();
-                          window.getSelection()?.removeAllRanges();
-                          postMessage({
-                            type: 'jump-to-page',
-                            pageNumber: bibliography[key].pageNumber
-                          });
-                        }
-                      }}
-                      title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
-                    >
-                      {key}
-                    </span>
-                  </span>
-                );
-              })}
+              {keys.map((key, keyIdx) => (
+                <span key={keyIdx}>
+                  {keyIdx > 0 && ','}
+                  {renderCitationKeySpan(key, !!bibliography[key], t)}
+                </span>
+              ))}
               ]
             </span>
           );
@@ -686,22 +614,13 @@ export function renderTextWithPlaceholders(
           const key = `${data.author.toLowerCase()}-${data.year.toLowerCase()}`;
           const hasRef = bibliography[key];
           resultNodes.push(
-            <span 
+            <span
               key={`placeholder-nar-${i}`}
-              className={hasRef 
-                ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5" 
-                : "text-zinc-600 dark:text-zinc-400 px-0.5"}
-              onClick={(e) => {
-                if (hasRef) {
-                  e.stopPropagation();
-                  window.getSelection()?.removeAllRanges();
-                  postMessage({
-                    type: 'jump-to-page',
-                    pageNumber: bibliography[key].pageNumber
-                  });
-                }
-              }}
-              title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
+              {...citationInteractionProps(key)}
+              className={hasRef
+                ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5"
+                : "text-zinc-600 dark:text-zinc-400 px-0.5 cursor-pointer hover:underline"}
+              title={t('renderer.citationPreview', { key })}
             >
               {renderFormattedContent(data.match)}
             </span>
@@ -728,22 +647,13 @@ export function renderTextWithPlaceholders(
               const hasRef = bibliography[key];
               
               renderedItems.push(
-                <span 
+                <span
                   key={`parenthetical-item-${k}`}
-                  className={hasRef 
-                    ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5" 
-                    : "text-zinc-600 dark:text-zinc-400 px-0.5"}
-                  onClick={(e) => {
-                    if (hasRef) {
-                      e.stopPropagation();
-                      window.getSelection()?.removeAllRanges();
-                      postMessage({
-                        type: 'jump-to-page',
-                        pageNumber: bibliography[key].pageNumber
-                      });
-                    }
-                  }}
-                  title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
+                  {...citationInteractionProps(key)}
+                  className={hasRef
+                    ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5"
+                    : "text-zinc-600 dark:text-zinc-400 px-0.5 cursor-pointer hover:underline"}
+                  title={t('renderer.citationPreview', { key })}
                 >
                   {renderFormattedContent(itemObj.taggedText.trim())}
                 </span>

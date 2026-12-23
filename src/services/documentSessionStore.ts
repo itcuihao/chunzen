@@ -1,6 +1,6 @@
 // Pure module: per-document session state isolation (no vscode dependency)
 
-import type { JournalInfo } from '../types/models';
+import type { CitationDocumentState, CitationWork, JournalInfo } from '../types/models';
 import type { TargetLanguage } from '../types/config';
 import type {
   ExportDocMessage,
@@ -37,6 +37,11 @@ export interface DocumentSession {
   pendingExport: PendingExportResult | null;
   fingerprint?: string;
   pageTranslateRunId: number;
+  lastCitationState: CitationDocumentState | null;
+  citationRunId: number;
+  citationQuery?: { doi?: string; arxivId?: string; title?: string };
+  citationOnlineReferences?: CitationWork[];
+  citationLocalLlm?: Record<string, CitationWork>;
 }
 
 function isSameLanguageContext(
@@ -147,6 +152,11 @@ function createEmptySession(): DocumentSession {
     pendingExport: null,
     fingerprint: undefined,
     pageTranslateRunId: 0,
+    lastCitationState: null,
+    citationRunId: 0,
+    citationQuery: undefined,
+    citationOnlineReferences: undefined,
+    citationLocalLlm: undefined,
   };
 }
 
@@ -188,6 +198,18 @@ export class DocumentSessionStore {
   isCurrentRun(uri: string, runId: number): boolean {
     const session = this.sessions.get(uri);
     return session !== undefined && session.pageTranslateRunId === runId;
+  }
+
+  /** Citation lookup run id per document (isolated from page translation run ids). */
+  nextCitationRunId(uri: string): number {
+    const session = this.getOrCreate(uri);
+    session.citationRunId += 1;
+    return session.citationRunId;
+  }
+
+  isCurrentCitationRun(uri: string, runId: number): boolean {
+    const session = this.sessions.get(uri);
+    return session !== undefined && session.citationRunId === runId;
   }
 
   /**

@@ -258,6 +258,16 @@
           "default": "ablesci",
           "description": "%chunzen.config.journal_source.description%"
         },
+        "chunzen.academicData.openalex.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "%chunzen.config.academicData_openalex_apiKey.description%"
+        },
+        "chunzen.academicData.semanticScholar.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "%chunzen.config.academicData_semanticScholar_apiKey.description%"
+        },
         "chunzen.layout.useModel": {
           "type": "boolean",
           "default": false,

@@ -189,3 +189,10 @@ test('mergeJournalMetadata 透传论文级字段且不修改原期刊对象', ()
   assert.equal(merged.publishYear, '2020');
   assert.equal(merged.paperSource, 'openalex');
 });
+
+test('doiResolver.ts 不再硬编码 mailto:chunzen@example.com', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/services/doiResolver.ts', import.meta.url), 'utf8');
+  assert.ok(!source.includes('mailto:chunzen@example.com'));
+  assert.ok(!source.includes('chunzen@example.com'));
+});

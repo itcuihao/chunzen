@@ -8,6 +8,7 @@ import { TranslationTab } from './components/TranslationTab';
 import { JournalTab } from './components/JournalTab';
 import { GlossaryTab } from './components/GlossaryTab';
 import { SettingsTab } from './components/SettingsTab';
+import { CitationPopover } from './components/CitationPanel';
 
 /** 统一校验消息语言快照：epoch 或 targetLanguage 与当前状态不一致即视为过期 */
 function isStaleLanguageMessage(msg: { targetLanguage?: string; languageEpoch?: number }): boolean {
@@ -36,6 +37,10 @@ export const App: FunctionComponent = () => {
   const setEngineConfigs = useStore((state) => state.setEngineConfigs);
   const setJournalEnabled = useStore((state) => state.setJournalEnabled);
   const setJournalSource = useStore((state) => state.setJournalSource);
+  const setAcademicDataConfig = useStore((state) => state.setAcademicDataConfig);
+  const setCitationState = useStore((state) => state.setCitationState);
+  const setCitationLlmNotice = useStore((state) => state.setCitationLlmNotice);
+  const setBibliographyEntries = useStore((state) => state.setBibliographyEntries);
   const setSidePanelAutoOpen = useStore((state) => state.setSidePanelAutoOpen);
   const setCacheMaxSize = useStore((state) => state.setCacheMaxSize);
   const setCacheSize = useStore((state) => state.setCacheSize);
@@ -53,6 +58,7 @@ export const App: FunctionComponent = () => {
     if (msg.engineConfigs) setEngineConfigs(msg.engineConfigs);
     if (typeof msg.journalEnabled === 'boolean') setJournalEnabled(msg.journalEnabled);
     if (msg.journalSource) setJournalSource(msg.journalSource);
+    if (msg.academicDataConfig) setAcademicDataConfig(msg.academicDataConfig);
     if (typeof msg.sidePanelAutoOpen === 'boolean') setSidePanelAutoOpen(msg.sidePanelAutoOpen);
     if (msg.cacheMaxSize !== undefined && msg.cacheMaxSize !== null) setCacheMaxSize(msg.cacheMaxSize);
     if (msg.cacheSize !== undefined && msg.cacheSize !== null) setCacheSize(msg.cacheSize);
@@ -75,6 +81,7 @@ export const App: FunctionComponent = () => {
     setEngineConfigs,
     setJournalEnabled,
     setJournalSource,
+    setAcademicDataConfig,
     setSidePanelAutoOpen,
     setCacheMaxSize,
     setCacheSize,
@@ -251,11 +258,22 @@ export const App: FunctionComponent = () => {
         break;
       }
       case 'sync-bibliography': {
-        const bibRecord: Record<string, { text: string; pageNumber: number }> = {};
-        for (const item of msg.bibliography) {
-          bibRecord[item.key] = { text: item.text, pageNumber: item.pageNumber };
-        }
-        useStore.getState().setBibliography(bibRecord);
+        // 保留完整数组（含重复 key），不再静默覆盖
+        setBibliographyEntries(msg.bibliography);
+        break;
+      }
+      case 'sync-citations': {
+        setCitationState(msg.state);
+        break;
+      }
+      case 'citation-llm-result': {
+        setCitationLlmNotice({
+          ok: msg.ok,
+          key: msg.key,
+          index: msg.index,
+          error: msg.error,
+          errorCode: msg.errorCode
+        });
         break;
       }
       case 'export-progress': {
@@ -268,7 +286,12 @@ export const App: FunctionComponent = () => {
           mineruMarkdown: null,
           mineruStatus: 'idle',
           mineruProgress: 0,
-          mineruError: null
+          mineruError: null,
+          // 切换文档立即清空旧引文/参考文献状态，随后由 sync-citations / sync-bibliography 回放新文档状态
+          citationState: null,
+          citationLlmNotice: null,
+          bibliographyEntries: [],
+          bibliography: {}
         });
         break;
       }
@@ -312,7 +335,10 @@ export const App: FunctionComponent = () => {
     setTranslationHistory,
     setCurrentPageText,
     setCacheSize,
-    setBreadcrumbsEnabled
+    setBreadcrumbsEnabled,
+    setBibliographyEntries,
+    setCitationState,
+    setCitationLlmNotice
   ]);
 
   useEffect(() => {
@@ -323,6 +349,7 @@ export const App: FunctionComponent = () => {
 
   return (
     <div className="panel-app flex flex-col h-screen overflow-hidden text-foreground bg-background select-none">
+      <CitationPopover />
       <TabBar />
       <div className="tab-content flex-1 overflow-y-auto px-4 py-3">
         {activeTab === 'translation' && <TranslationTab />}

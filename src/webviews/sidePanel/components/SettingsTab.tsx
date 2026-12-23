@@ -40,6 +40,7 @@ export const SettingsTab: FunctionComponent = () => {
       <EngineSettings />
       <AppearanceSettings />
       <JournalSourceSettings />
+      <AcademicDataSettings />
       <AdvancedLayoutModelSettings />
       <GeneralSettings />
       <BuildInfo />
@@ -871,6 +872,124 @@ const JournalSourceSettings: FunctionComponent = () => {
             </div>
           </div>
         )}
+      </div>
+    </section>
+  );
+};
+
+// ── 3b. AcademicDataSettings (BYOK 学术数据源，明文存于全局 settings.json) ──
+
+const AcademicDataSettings: FunctionComponent = () => {
+  const { t } = useI18n();
+  const config = useStore((state) => state.academicDataConfig) || { openalexApiKey: '', semanticScholarApiKey: '' };
+  const setAcademicDataConfig = useStore((state) => state.setAcademicDataConfig);
+  const [openalexKey, setOpenalexKey] = useState(config.openalexApiKey || '');
+  const [semanticScholarKey, setSemanticScholarKey] = useState(config.semanticScholarApiKey || '');
+  const [showOpenalex, setShowOpenalex] = useState(false);
+  const [showSemanticScholar, setShowSemanticScholar] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setOpenalexKey(config.openalexApiKey || '');
+    setSemanticScholarKey(config.semanticScholarApiKey || '');
+  }, [config.openalexApiKey, config.semanticScholarApiKey]);
+
+  const handleSave = () => {
+    const next = {
+      openalexApiKey: openalexKey.trim(),
+      semanticScholarApiKey: semanticScholarKey.trim()
+    };
+    setAcademicDataConfig(next);
+    postMessage({ type: 'save-academic-data-config', config: next });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2500);
+  };
+
+  return (
+    <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-card">
+        <div className="flex items-center gap-2">
+          <Database className="w-4 h-4 text-accent" />
+          <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
+            {t('settings.academic.section')}
+          </span>
+        </div>
+        <span className="text-[9.5px] text-secondary-foreground/55">BYOK</span>
+      </div>
+      <div className="p-3.5 flex flex-col gap-3">
+        <div className="flex items-start gap-1.5 p-2.5 rounded bg-secondary/35 border border-border/30 text-secondary-foreground text-[10px] leading-relaxed">
+          <Info className="w-3.5 h-3.5 mt-0.5 text-accent flex-shrink-0" />
+          <span>{t('settings.academic.description')}</span>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[10px] font-semibold text-secondary-foreground/80 tracking-wider uppercase">
+            {t('settings.academic.openalex.label')}
+          </label>
+          <div className="relative flex items-center">
+            <input
+              type={showOpenalex ? 'text' : 'password'}
+              className="w-full pl-3 pr-9 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
+              placeholder={t('settings.academic.openalex.placeholder')}
+              value={openalexKey}
+              onChange={(e) => { setOpenalexKey(e.target.value); setSaved(false); }}
+              spellCheck={false}
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              onClick={() => setShowOpenalex((v) => !v)}
+              className="absolute right-2 text-secondary-foreground/50 hover:text-foreground p-1 rounded"
+              title={showOpenalex ? 'Hide' : 'Show'}
+            >
+              {showOpenalex ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+          <span className="text-[9.5px] text-secondary-foreground/60">{t('settings.academic.openalex.hint')}</span>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[10px] font-semibold text-secondary-foreground/80 tracking-wider uppercase">
+            {t('settings.academic.semanticScholar.label')}
+          </label>
+          <div className="relative flex items-center">
+            <input
+              type={showSemanticScholar ? 'text' : 'password'}
+              className="w-full pl-3 pr-9 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
+              placeholder={t('settings.academic.semanticScholar.placeholder')}
+              value={semanticScholarKey}
+              onChange={(e) => { setSemanticScholarKey(e.target.value); setSaved(false); }}
+              spellCheck={false}
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              onClick={() => setShowSemanticScholar((v) => !v)}
+              className="absolute right-2 text-secondary-foreground/50 hover:text-foreground p-1 rounded"
+              title={showSemanticScholar ? 'Hide' : 'Show'}
+            >
+              {showSemanticScholar ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+          <span className="text-[9.5px] text-secondary-foreground/60">{t('settings.academic.semanticScholar.hint')}</span>
+        </div>
+
+        <div className="text-[9.5px] text-secondary-foreground/60 leading-relaxed">
+          {t('settings.academic.storageNote')}
+        </div>
+
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={handleSave}
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded text-white transition-all ${
+              saved ? 'bg-success hover:bg-success' : 'bg-primary hover:bg-primary-hover shadow-sm'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            {saved ? t('settings.academic.saved') : t('settings.academic.save')}
+          </button>
+        </div>
       </div>
     </section>
   );

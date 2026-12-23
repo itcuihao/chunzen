@@ -557,3 +557,66 @@ test('目标语言切换清空所有已打开 PDF 会话译文并推进 pageTran
   assert.equal(c.lastPageText, null);
   assert.equal(store.isCurrentRun(uriC, runC), false);
 });
+
+test('引文状态按文档隔离，citationRunId 独立递增并在 remove 后重置', () => {
+  const store = new DocumentSessionStore();
+  const uriA = 'file:///cite-a.pdf';
+  const uriB = 'file:///cite-b.pdf';
+
+  const a = store.getOrCreate(uriA);
+  const b = store.getOrCreate(uriB);
+  assert.equal(a.lastCitationState, null);
+  assert.equal(a.citationRunId, 0);
+
+  const runA1 = store.nextCitationRunId(uriA);
+  const runB1 = store.nextCitationRunId(uriB);
+  assert.equal(runA1, 1);
+  assert.equal(runB1, 1);
+  assert.equal(store.isCurrentCitationRun(uriA, runA1), true);
+  assert.equal(store.isCurrentCitationRun(uriA, runB1), true);
+  const runA2 = store.nextCitationRunId(uriA);
+  assert.equal(runA2, 2);
+  assert.equal(store.isCurrentCitationRun(uriA, runA1), false);
+  assert.equal(store.isCurrentCitationRun(uriA, runA2), true);
+  // 不影响另一文档
+  assert.equal(store.isCurrentCitationRun(uriB, runB1), true);
+
+  a.lastCitationState = {
+    uri: uriA,
+    runId: runA2,
+    status: 'ok',
+    references: [],
+    citedBy: [],
+    related: [],
+    localBibliography: []
+  };
+  assert.equal(b.lastCitationState, null);
+  assert.equal(store.get(uriA)?.lastCitationState?.status, 'ok');
+  assert.equal(store.get(uriB)?.lastCitationState, null);
+
+  store.remove(uriA);
+  assert.equal(store.isCurrentCitationRun(uriA, runA2), false);
+  const reopened = store.getOrCreate(uriA);
+  assert.equal(reopened.citationRunId, 0);
+  assert.equal(reopened.lastCitationState, null);
+  assert.equal(store.nextCitationRunId(uriA), 1);
+});
+
+test('切换目标语言不清空引文状态', () => {
+  const store = new DocumentSessionStore();
+  const uri = 'file:///cite-lang.pdf';
+  const session = store.getOrCreate(uri);
+  session.lastCitationState = {
+    uri,
+    runId: 1,
+    status: 'ok',
+    paper: { title: 'Paper', isRetracted: true },
+    references: [],
+    citedBy: [],
+    related: [],
+    localBibliography: []
+  };
+  store.clearAllTranslationsForLanguageSwitch('en', 2);
+  assert.equal(session.lastCitationState?.paper?.title, 'Paper');
+  assert.equal(session.lastCitationState?.paper?.isRetracted, true);
+});

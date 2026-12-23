@@ -125,3 +125,90 @@ describe('describeFetchError', () => {
     assert.match(err.message, /something odd/);
   });
 });
+
+describe('customFetch sensitive requests', () => {
+  test('敏感请求错误与 URL 查询参数脱敏，不泄露 API Key', async () => {
+    const s = await serve(() => {});
+    const base = s.url;
+    await s.close();
+    const secret = 'top-secret-api-key';
+    await assert.rejects(
+      () => customFetch(`${base}/works?api_key=${secret}`, {
+        sensitive: true,
+        headers: { Authorization: `Bearer ${secret}` }
+      }),
+      (err: any) => {
+        assert.ok(!String(err.message).includes(secret), `message leaked secret: ${err.message}`);
+        assert.ok(!String(err.cause?.message || '').includes(secret), 'cause leaked secret');
+        assert.match(err.message, /REDACTED/);
+        return true;
+      }
+    );
+  });
+
+  test('敏感请求允许同 host 重定向并手动跟随', async () => {
+    const s = await serve((req, res) => {
+      if (req.url === '/a') {
+        res.writeHead(302, { Location: '/b' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    try {
+      const resp = await customFetch(`${s.url}/a`, {
+        sensitive: true,
+        headers: { Authorization: 'Bearer secret-token' }
+      });
+      assert.equal(resp.status, 200);
+      assert.deepEqual(await resp.json(), { ok: true });
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('敏感请求拒绝跨 host 重定向且不泄露密钥', async () => {
+    const target = await serve((_req, res) => {
+      res.writeHead(200);
+      res.end('target');
+    });
+    const source = await serve((_req, res) => {
+      res.writeHead(302, { Location: `${target.url}/steal?api_key=redirect-secret` });
+      res.end();
+    });
+    try {
+      await assert.rejects(
+        () => customFetch(`${source.url}/start`, {
+          sensitive: true,
+          headers: { Authorization: 'Bearer header-secret' }
+        }),
+        (err: any) => {
+          assert.match(err.message, /cross-host redirect/i);
+          assert.ok(!String(err.message).includes('header-secret'));
+          assert.ok(!String(err.message).includes('redirect-secret'));
+          assert.ok(!String(err.cause?.message || '').includes('header-secret'));
+          return true;
+        }
+      );
+    } finally {
+      await source.close();
+      await target.close();
+    }
+  });
+
+  test('describeFetchError 在敏感模式下脱敏包装错误与底层 cause', () => {
+    const err = {
+      code: 'ECONNREFUSED',
+      message: 'failed with Bearer super-secret',
+      cause: { code: 'ECONNREFUSED', message: 'cause super-secret api_key=super-secret' }
+    };
+    const wrapped = describeFetchError(err, 'https://api.example.org/works?api_key=super-secret', {
+      sensitive: true,
+      secrets: ['super-secret']
+    });
+    assert.ok(!wrapped.message.includes('super-secret'));
+    assert.match(wrapped.message, /REDACTED/);
+    assert.ok(!String((wrapped as any).cause?.message || '').includes('super-secret'));
+  });
+});

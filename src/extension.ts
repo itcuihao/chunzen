@@ -72,6 +72,15 @@ export function activate(context: vscode.ExtensionContext) {
   sidePanel.onTargetLanguageChanged = (snapshot) => {
     pdfProvider.handleTargetLanguageChanged(snapshot);
   };
+  sidePanel.onCitationStateChanged = (uri, state) => {
+    pdfProvider.syncCitationStateToViewer(uri, state);
+  };
+  sidePanel.onExtendBibliographyScanRequested = () => {
+    pdfProvider.requestBibliographyExtraction(true);
+  };
+  sidePanel.onCitationLlmResult = (uri, result) => {
+    pdfProvider.syncCitationLlmResultToViewer(uri, result);
+  };
 
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(

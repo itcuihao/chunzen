@@ -248,3 +248,24 @@ test('界面语言与翻译目标语言解耦：互相切换不干扰', async ()
     (globalThis as any).__chunzenTestConfigUpdates = originalUpdates;
   }
 });
+
+test('学术数据源配置：默认空字符串，保存时 trim 并写入全局设置', async () => {
+  const service = new ConfigService();
+  assert.deepEqual(service.getAcademicDataConfig(), {
+    openalexApiKey: '',
+    semanticScholarApiKey: ''
+  });
+
+  await service.saveAcademicDataConfig({
+    openalexApiKey: '  oa-key  ',
+    semanticScholarApiKey: ' s2-key '
+  });
+  assert.deepEqual(service.getAcademicDataConfig(), {
+    openalexApiKey: 'oa-key',
+    semanticScholarApiKey: 's2-key'
+  });
+  const updates = ((globalThis as any).__chunzenTestConfigUpdates || []) as Array<{ section: string; key: string; value: unknown }>;
+  const relevant = updates.filter((u) => u.section === 'chunzen.academicData');
+  assert.ok(relevant.some((u) => u.key === 'openalex.apiKey' && u.value === 'oa-key'));
+  assert.ok(relevant.some((u) => u.key === 'semanticScholar.apiKey' && u.value === 's2-key'));
+});

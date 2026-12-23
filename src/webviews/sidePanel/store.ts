@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { TranslationHistoryEntry, JournalInfo, GlossaryEntry, SelectionHighlight } from '../../types/models';
-import { JournalSource, LayoutConfig, MineruConfig, TargetLanguage, UiLanguage, ResolvedUiLanguage } from '../../types/config';
+import { TranslationHistoryEntry, JournalInfo, GlossaryEntry, SelectionHighlight, CitationDocumentState, LocalBibliographyEntry } from '../../types/models';
+import { AcademicDataConfig, JournalSource, LayoutConfig, MineruConfig, TargetLanguage, UiLanguage, ResolvedUiLanguage } from '../../types/config';
 import { normalizeTargetLanguage } from '../../services/engines/targetLanguages';
 import { normalizeUiLanguage } from '../../services/uiLanguage';
 import type { TargetLanguageResultMessage, UiLanguageResultMessage } from '../../types/messages';
@@ -153,6 +153,8 @@ interface PanelState {
   setJournalEnabled: (enabled: boolean) => void;
   journalSource: JournalSource;
   setJournalSource: (source: JournalSource) => void;
+  academicDataConfig: AcademicDataConfig;
+  setAcademicDataConfig: (config: AcademicDataConfig) => void;
   sidePanelAutoOpen: boolean;
   setSidePanelAutoOpen: (autoOpen: boolean) => void;
   cacheMaxSize: number;
@@ -180,6 +182,20 @@ interface PanelState {
   setExportProgress: (val: PanelState['exportProgress']) => void;
   bibliography: Record<string, { text: string; pageNumber: number }>;
   setBibliography: (bibliography: Record<string, { text: string; pageNumber: number }>) => void;
+  /** 原始 PDF.js 参考文献数组（保留重复 key，不静默覆盖） */
+  bibliographyEntries: LocalBibliographyEntry[];
+  setBibliographyEntries: (entries: Array<{ key: string; text: string; pageNumber: number }>) => void;
+  /** 每文档引文状态（由宿主 sync-citations 下发） */
+  citationState: CitationDocumentState | null;
+  setCitationState: (state: CitationDocumentState | null) => void;
+  citationLlmNotice: {
+    ok: boolean;
+    key: string;
+    index?: number;
+    error?: string;
+    errorCode?: 'no-llm' | 'llm-failed';
+  } | null;
+  setCitationLlmNotice: (notice: PanelState['citationLlmNotice']) => void;
   activePdfUri: string | null;
   setActivePdfUri: (uri: string | null) => void;
   highlights: SelectionHighlight[];
@@ -407,6 +423,8 @@ export const useStore = create<PanelState>((set) => ({
   setJournalEnabled: (journalEnabled) => set({ journalEnabled }),
   journalSource: { type: 'ablesci' },
   setJournalSource: (journalSource) => set({ journalSource }),
+  academicDataConfig: { openalexApiKey: '', semanticScholarApiKey: '' },
+  setAcademicDataConfig: (academicDataConfig) => set({ academicDataConfig }),
   sidePanelAutoOpen: true,
   setSidePanelAutoOpen: (sidePanelAutoOpen) => set({ sidePanelAutoOpen }),
   cacheMaxSize: 500,
@@ -449,6 +467,27 @@ export const useStore = create<PanelState>((set) => ({
   setExportProgress: (exportProgress) => set({ exportProgress }),
   bibliography: {},
   setBibliography: (bibliography) => set({ bibliography }),
+  bibliographyEntries: [],
+  setBibliographyEntries: (entries) => set(() => {
+    const normalized: LocalBibliographyEntry[] = entries.map((entry, index) => ({
+      key: String(entry.key),
+      text: String(entry.text || ''),
+      pageNumber: Number(entry.pageNumber) || 1,
+      index
+    }));
+    const record: Record<string, { text: string; pageNumber: number }> = {};
+    // 重复 key 不再静默覆盖：首个条目保留给内联跳转，完整数组保存在 bibliographyEntries
+    for (const entry of normalized) {
+      if (!(entry.key in record)) {
+        record[entry.key] = { text: entry.text, pageNumber: entry.pageNumber };
+      }
+    }
+    return { bibliographyEntries: normalized, bibliography: record };
+  }),
+  citationState: null,
+  setCitationState: (citationState) => set({ citationState }),
+  citationLlmNotice: null,
+  setCitationLlmNotice: (citationLlmNotice) => set({ citationLlmNotice }),
   activePdfUri: null,
   setActivePdfUri: (activePdfUri) => set({ activePdfUri }),
   highlights: [],

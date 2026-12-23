@@ -1,9 +1,10 @@
-import { FunctionComponent } from 'react';
+import { FunctionComponent, useState } from 'react';
 import { useStore } from '../store';
 import { useI18n } from '../i18n';
-import { Award, AlertTriangle, TrendingUp, BookOpen, ExternalLink, Hash, ShieldCheck, Compass, Percent, Clock, Building, Send, Calendar, User, UserCheck, Unlock, Lock, Quote } from 'lucide-react';
+import { Award, AlertTriangle, TrendingUp, BookOpen, ExternalLink, Hash, ShieldCheck, Compass, Percent, Clock, Building, Send, Calendar, User, UserCheck, Unlock, Lock, Quote, FileText } from 'lucide-react';
+import { CitationPanel } from './CitationPanel';
 
-export const JournalTab: FunctionComponent = () => {
+const JournalInfoView: FunctionComponent = () => {
   const info = useStore((state) => state.journalInfo);
   // 期刊布局只跟随独立的界面语言，与翻译目标语言无关
   const { t, resolvedUiLanguage } = useI18n();
@@ -362,6 +363,63 @@ export const JournalTab: FunctionComponent = () => {
           </div>
         </section>
       )}
+    </div>
+  );
+};
+
+// ── Top-level "Paper & Citations" tab: retraction warning + two subviews ──
+
+export const JournalTab: FunctionComponent = () => {
+  const { t } = useI18n();
+  const citationState = useStore((state) => state.citationState);
+  const [subview, setSubview] = useState<'journal' | 'citations'>('journal');
+
+  // 仅当 OpenAlex 明确返回 is_retracted === true 时展示撤稿警示；未知或查询失败绝不显示“未撤稿”
+  const isRetracted = citationState?.paper?.isRetracted === true;
+
+  return (
+    <div className="flex flex-col gap-4 animate-in fade-in duration-200">
+      {isRetracted && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-red-500/50 bg-red-500/10 p-3 text-red-700 dark:text-red-400"
+        >
+          <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <div className="flex flex-col gap-0.5">
+            <span className="text-xs font-bold">{t('journal.retractedWarning')}</span>
+            <span className="text-[10px] opacity-85">{t('journal.retractedHint')}</span>
+          </div>
+        </div>
+      )}
+
+      <div className="flex gap-1.5 p-1 rounded-lg border border-border bg-secondary/30">
+        <button
+          type="button"
+          onClick={() => setSubview('journal')}
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-semibold transition-colors ${
+            subview === 'journal'
+              ? 'bg-background text-foreground shadow-sm border border-border/60'
+              : 'text-secondary-foreground hover:text-foreground'
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          {t('journal.subview.journal')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubview('citations')}
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-semibold transition-colors ${
+            subview === 'citations'
+              ? 'bg-background text-foreground shadow-sm border border-border/60'
+              : 'text-secondary-foreground hover:text-foreground'
+          }`}
+        >
+          <FileText className="w-3.5 h-3.5" />
+          {t('journal.subview.citations')}
+        </button>
+      </div>
+
+      {subview === 'journal' ? <JournalInfoView /> : <CitationPanel />}
     </div>
   );
 };

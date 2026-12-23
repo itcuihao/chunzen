@@ -82,32 +82,44 @@ export function convertSupTagsToUnicode(text: string): string {
   });
 }
 
+/** Hard cap so a malicious PDF citation like "[1-99999999]" cannot freeze the UI. */
+export const MAX_CITATION_KEYS = 500;
+/** A single numeric range wider than this is treated as malformed and skipped. */
+export const MAX_CITATION_RANGE_SPAN = 200;
+
 /**
  * Parses a citation string (e.g. "1-3", "1,2", "¹⁻³") into an array of individual citation keys.
+ * Expansion is bounded in both range width and total key count.
  */
 export function parseCitationKeys(citationStr: string): string[] {
   const normalized = normalizeSuperscript(citationStr.trim());
   const keys: string[] = [];
+  if (!normalized) return keys;
   const parts = normalized.split(',');
 
   for (const part of parts) {
+    if (keys.length >= MAX_CITATION_KEYS) break;
     const trimmed = part.trim();
+    if (!trimmed) continue;
     if (trimmed.includes('-') || trimmed.includes('–') || trimmed.includes('—')) {
       const hyphen = trimmed.includes('-') ? '-' : (trimmed.includes('–') ? '–' : '—');
-      const [startStr, endStr] = trimmed.split(hyphen);
+      const rangeParts = trimmed.split(hyphen);
+      if (rangeParts.length !== 2) continue;
+      const [startStr, endStr] = rangeParts;
       const start = parseInt(startStr.trim(), 10);
       const end = parseInt(endStr.trim(), 10);
 
-      if (!isNaN(start) && !isNaN(end)) {
+      if (!isNaN(start) && !isNaN(end) && start >= 0 && end >= 0) {
         const low = Math.min(start, end);
         const high = Math.max(start, end);
-        for (let i = low; i <= high; i++) {
+        if (high - low > MAX_CITATION_RANGE_SPAN) continue;
+        for (let i = low; i <= high && keys.length < MAX_CITATION_KEYS; i++) {
           keys.push(String(i));
         }
       }
     } else {
       const key = parseInt(trimmed, 10);
-      if (!isNaN(key)) {
+      if (!isNaN(key) && key >= 0) {
         keys.push(String(key));
       }
     }

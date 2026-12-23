@@ -34,6 +34,11 @@ export interface LayoutConfig {
   renderScale: 'auto' | 'balanced' | 'high';
 }
 
+export interface AcademicDataConfig {
+  openalexApiKey: string;
+  semanticScholarApiKey: string;
+}
+
 export interface MineruConfig {
   enable: boolean;
   apiType: 'agent' | 'standard';

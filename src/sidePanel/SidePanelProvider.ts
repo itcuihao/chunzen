@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { ExtToPanelMessage, PanelToExtMessage } from '../types/messages';
-import { JournalInfo } from '../types/models';
+import { CitationDocumentState, CitationWork, JournalInfo } from '../types/models';
 import { getNonce } from '../utils/nonce';
 import { TranslationService } from '../services/translationService';
 import { GlossaryService } from '../services/glossaryService';
@@ -12,6 +12,10 @@ import { normalizeUiLanguage } from '../services/uiLanguage';
 import { MineruCoordinator } from './mineruCoordinator';
 import { buildExplainSystemPrompt, parseExplainOutput } from '../services/engines/llmPrompt';
 import { getEngines } from '../services/engines/registry';
+import { CitationService } from '../services/citationService';
+import { buildReferenceEntries, indexLocalBibliography, sanitizeHttpsPdfUrl } from '../services/citationHelpers';
+import { DoiExtractor } from '../services/doiExtractor';
+import { redactSensitiveText } from '../utils/fetch';
 import {
   normalizeTargetLanguage,
   type TargetLanguage
@@ -33,6 +37,41 @@ type AiExplainPayload = Pick<
 export interface LanguageSnapshot {
   targetLanguage: TargetLanguage;
   languageEpoch: number;
+}
+
+function parseLocalReferenceJson(raw: string): {
+  title?: string;
+  authors?: string[];
+  year?: number;
+  venue?: string;
+  doi?: string;
+  arxivId?: string;
+} | null {
+  const cleaned = raw
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start === -1 || end === -1 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(cleaned.slice(start, end + 1));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const title = typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim() : undefined;
+    const authors = Array.isArray(parsed.authors)
+      ? parsed.authors.filter((a: unknown): a is string => typeof a === 'string' && a.trim().length > 0).map((a: string) => a.trim())
+      : undefined;
+    let year: number | undefined;
+    if (typeof parsed.year === 'number' && Number.isFinite(parsed.year)) year = Math.round(parsed.year);
+    else if (typeof parsed.year === 'string' && /^\d{4}$/.test(parsed.year.trim())) year = Number(parsed.year.trim());
+    const venue = typeof parsed.venue === 'string' && parsed.venue.trim() ? parsed.venue.trim() : undefined;
+    const doi = typeof parsed.doi === 'string' && parsed.doi.trim() ? parsed.doi.trim() : undefined;
+    const arxivId = typeof parsed.arxivId === 'string' && parsed.arxivId.trim() ? parsed.arxivId.trim() : undefined;
+    if (!title && !authors && !year && !venue && !doi && !arxivId) return null;
+    return { title, authors, year, venue, doi, arxivId };
+  } catch {
+    return null;
+  }
 }
 
 const EMPTY_PAGE_TEXT: SessionPageText = {
@@ -66,6 +105,15 @@ export class SidePanelProvider {
   public onFindAndJumpToCaptionRequested?: (query: string) => void;
   /** 目标语言有效值变更时通知 PDF 侧：失效旧页任务并清空所有 viewer 页缓存 */
   public onTargetLanguageChanged?: (snapshot: LanguageSnapshot) => void;
+  /** 引文状态变化时同步给对应 PDF 阅读器（Inline Citation Popover 使用） */
+  public onCitationStateChanged?: (uri: string, state: CitationDocumentState | null) => void;
+  /** 用户点击扩展扫描时通知 PDF 侧重新扫描全部页面 */
+  public onExtendBibliographyScanRequested?: () => void;
+  /** LLM 解析本地条目结果同步给 PDF 阅读器 Popover */
+  public onCitationLlmResult?: (
+    uri: string,
+    result: { ok: boolean; key: string; index?: number; error?: string; errorCode?: 'no-llm' | 'llm-failed' }
+  ) => void;
 
   private targetLanguage: TargetLanguage;
   private languageEpoch = 0;
@@ -382,6 +430,11 @@ export class SidePanelProvider {
       bibliography: session?.lastBibliography ?? []
     });
 
+    this.postMessage({
+      type: 'sync-citations',
+      state: session?.lastCitationState ?? null
+    });
+
     this.syncHighlights(targetUri);
 
     if (targetUri) {
@@ -516,6 +569,40 @@ export class SidePanelProvider {
         }
         if (msg.settings.layout) {
           await this.onLayoutConfigChanged?.(this.configService.getLayoutConfig());
+        }
+        break;
+      case 'save-academic-data-config':
+        await this.configService.saveAcademicDataConfig(msg.config);
+        this.syncSettingsState();
+        break;
+      case 'request-citations':
+        await this.handleRequestCitations();
+        break;
+      case 'resolve-local-citation':
+        await this.handleResolveLocalCitation(this.sessionStore.getActivePdf(), msg.key, msg.index);
+        break;
+      case 'extend-bibliography-scan':
+        this.onExtendBibliographyScanRequested?.();
+        break;
+      case 'open-external-url': {
+        const safeUrl = sanitizeHttpsPdfUrl(msg.url);
+        if (!safeUrl) {
+          vscode.window.showWarningMessage('已拒绝不安全的链接（仅允许 HTTPS 公共地址）');
+          break;
+        }
+        try {
+          await vscode.env.openExternal(vscode.Uri.parse(safeUrl));
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          vscode.window.showWarningMessage(`打开外部链接失败：${detail}`);
+        }
+        break;
+      }
+      case 'copy-text':
+        try {
+          await vscode.env.clipboard.writeText(msg.text);
+        } catch {
+          vscode.window.showWarningMessage('复制到剪贴板失败');
         }
         break;
       case 'trigger-mineru-parse': {
@@ -770,11 +857,266 @@ export class SidePanelProvider {
   syncBibliography(uri: string, bibliography: SessionBibliography): void {
     const session = this.sessionStore.get(uri);
     if (!session) return;
-    session.lastBibliography = bibliography;
+    // 保留原始数组（包含重复 key），不静默覆盖
+    session.lastBibliography = bibliography.map((entry) => ({ ...entry }));
+    const localEntries = indexLocalBibliography(session.lastBibliography);
+    const prev = session.lastCitationState;
+    const nextState: CitationDocumentState = {
+      uri,
+      runId: session.citationRunId,
+      status: prev?.status ?? 'idle',
+      ...(prev?.paper ? { paper: prev.paper } : {}),
+      references: buildReferenceEntries(
+        localEntries,
+        session.citationOnlineReferences ?? [],
+        session.citationLocalLlm
+      ),
+      citedBy: prev?.citedBy ?? [],
+      related: prev?.related ?? [],
+      localBibliography: localEntries,
+      ...(prev?.error ? { error: prev.error } : {}),
+      updatedAt: Date.now()
+    };
+    session.lastCitationState = nextState;
     if (this.sessionStore.isActive(uri)) {
       this.postMessage({
         type: 'sync-bibliography',
-        bibliography
+        bibliography: session.lastBibliography
+      });
+      this.postMessage({ type: 'sync-citations', state: nextState });
+    }
+    this.onCitationStateChanged?.(uri, nextState);
+  }
+
+  /** 当前文档引文状态（供 PDF 阅读器初始化时回放） */
+  getCitationState(uri: string): CitationDocumentState | null {
+    const session = this.sessionStore.get(uri);
+    return session?.lastCitationState ?? null;
+  }
+
+  private buildIdleCitationState(uri: string, session: ReturnType<DocumentSessionStore['getOrCreate']>): CitationDocumentState {
+    const localEntries = indexLocalBibliography(session.lastBibliography);
+    return {
+      uri,
+      runId: session.citationRunId,
+      status: 'idle',
+      references: buildReferenceEntries(localEntries, [], session.citationLocalLlm),
+      citedBy: [],
+      related: [],
+      localBibliography: localEntries,
+      updatedAt: Date.now()
+    };
+  }
+
+  private broadcastCitationState(uri: string, state: CitationDocumentState): void {
+    const session = this.sessionStore.get(uri);
+    if (session) session.lastCitationState = state;
+    if (this.sessionStore.isActive(uri)) {
+      this.postMessage({ type: 'sync-citations', state });
+    }
+    this.onCitationStateChanged?.(uri, state);
+  }
+
+  /** 由 DOI / arXiv 标识触发当前论文引文查询（不依赖 chunzen.journal.enabled） */
+  async startCitationLookupForDocument(
+    uri: string,
+    query: { doi?: string; arxivId?: string; title?: string }
+  ): Promise<void> {
+    const session = this.sessionStore.get(uri);
+    if (!session) return;
+    const normalizedQuery = {
+      doi: DoiExtractor.normalizeDoi(query.doi),
+      arxivId: query.arxivId?.trim() || undefined,
+      title: query.title?.trim() || undefined
+    };
+    if (!normalizedQuery.doi && !normalizedQuery.arxivId && !normalizedQuery.title) return;
+    session.citationQuery = normalizedQuery;
+    const runId = this.sessionStore.nextCitationRunId(uri);
+    const localEntries = indexLocalBibliography(session.lastBibliography);
+    const loadingState: CitationDocumentState = {
+      uri,
+      runId,
+      status: 'loading',
+      ...(session.lastCitationState?.paper ? { paper: session.lastCitationState.paper } : {}),
+      references: buildReferenceEntries(localEntries, session.citationOnlineReferences ?? [], session.citationLocalLlm),
+      citedBy: session.lastCitationState?.citedBy ?? [],
+      related: session.lastCitationState?.related ?? [],
+      localBibliography: localEntries,
+      updatedAt: Date.now()
+    };
+    this.broadcastCitationState(uri, loadingState);
+
+    const cfg = this.configService.getAcademicDataConfig();
+    let result;
+    try {
+      const service = new CitationService({
+        openalexApiKey: cfg.openalexApiKey,
+        semanticScholarApiKey: cfg.semanticScholarApiKey
+      });
+      result = await service.lookupPaper(normalizedQuery);
+    } catch (err) {
+      result = {
+        status: 'network' as const,
+        references: { status: 'network' as const, items: [], pagesFetched: 0, truncated: false },
+        citedBy: { status: 'network' as const, items: [], pagesFetched: 0, truncated: false },
+        related: { status: 'network' as const, items: [], pagesFetched: 0, truncated: false },
+        error: redactSensitiveText(
+          err instanceof Error ? err.message : String(err),
+          [cfg.openalexApiKey, cfg.semanticScholarApiKey]
+        )
+      };
+    }
+    if (
+      this.sessionStore.get(uri) !== session ||
+      !this.sessionStore.isCurrentCitationRun(uri, runId)
+    ) {
+      return;
+    }
+    const onlineReferences = result.references?.items ?? [];
+    session.citationOnlineReferences = onlineReferences;
+    const nextState: CitationDocumentState = {
+      uri,
+      runId,
+      status: result.status,
+      ...(result.paper ? { paper: result.paper } : {}),
+      references: buildReferenceEntries(localEntries, onlineReferences, session.citationLocalLlm),
+      citedBy: result.citedBy?.items ?? [],
+      related: result.related?.items ?? [],
+      localBibliography: localEntries,
+      ...(result.error ? { error: result.error } : {}),
+      updatedAt: Date.now()
+    };
+    this.broadcastCitationState(uri, nextState);
+  }
+
+  private async handleRequestCitations(): Promise<void> {
+    const uri = this.sessionStore.getActivePdf();
+    if (!uri) return;
+    const session = this.sessionStore.get(uri);
+    if (!session) return;
+    const query = session.citationQuery || {
+      doi: session.lastCitationState?.paper?.doi,
+      arxivId: session.lastCitationState?.paper?.arxivId
+    };
+    if (query.doi || query.arxivId || query.title) {
+      await this.startCitationLookupForDocument(uri, query);
+    } else {
+      const state = session.lastCitationState ?? this.buildIdleCitationState(uri, session);
+      this.broadcastCitationState(uri, state);
+    }
+  }
+
+  private emitCitationLlmResult(
+    uri: string,
+    result: { ok: boolean; key: string; index?: number; error?: string; errorCode?: 'no-llm' | 'llm-failed' }
+  ): void {
+    this.postMessage({ type: 'citation-llm-result', ...result });
+    this.onCitationLlmResult?.(uri, result);
+  }
+
+  /** 供 PDF 阅读器弹窗显式指定文档 URI 解析本地参考文献，避免多 PDF 下依赖 activePdf 错位 */
+  public async resolveLocalCitationForDocument(uri: string, key: string, index?: number): Promise<void> {
+    await this.handleResolveLocalCitation(uri, key, index);
+  }
+
+  private async handleResolveLocalCitation(uri: string | undefined, key: string, index?: number): Promise<void> {
+    if (!uri) return;
+    const session = this.sessionStore.get(uri);
+    if (!session) {
+      this.emitCitationLlmResult(uri, { ok: false, key, index, errorCode: 'llm-failed' });
+      return;
+    }
+    const localEntries = indexLocalBibliography(session.lastBibliography);
+    const target = typeof index === 'number'
+      ? localEntries.find((entry) => entry.index === index)
+      : localEntries.find((entry) => entry.key === key);
+    if (!target || typeof target.index !== 'number') {
+      this.emitCitationLlmResult(uri, { ok: false, key, index, errorCode: 'llm-failed' });
+      return;
+    }
+    const systemPrompt = [
+      'You are an academic reference parser.',
+      'Extract metadata from the raw reference string below.',
+      'Return ONLY a JSON object with keys: title (string), authors (string[]), year (number or null),',
+      'venue (string), doi (string or null), arxivId (string or null).',
+      'Do not invent values that are not present; omit unknown values as null/empty.'
+    ].join(' ');
+    try {
+      const raw = await this.translationService.completeWithLlm(systemPrompt, target.text);
+      if (!raw) {
+        this.emitCitationLlmResult(uri, {
+          ok: false,
+          key,
+          index: target.index,
+          errorCode: 'no-llm'
+        });
+        return;
+      }
+      const parsed = parseLocalReferenceJson(raw);
+      if (!parsed) {
+        this.emitCitationLlmResult(uri, {
+          ok: false,
+          key,
+          index: target.index,
+          errorCode: 'llm-failed'
+        });
+        return;
+      }
+      if (this.sessionStore.get(uri) !== session) {
+        this.emitCitationLlmResult(uri, {
+          ok: false,
+          key,
+          index: target.index,
+          errorCode: 'llm-failed'
+        });
+        return;
+      }
+      const work: CitationWork = {
+        id: `llm:${target.index}`,
+        source: 'llm',
+        title: parsed.title,
+        authors: parsed.authors,
+        year: parsed.year,
+        venue: parsed.venue,
+        doi: DoiExtractor.normalizeDoi(parsed.doi),
+        arxivId: parsed.arxivId,
+        isRetracted: undefined
+      };
+      session.citationLocalLlm = {
+        ...(session.citationLocalLlm || {}),
+        [String(target.index)]: work
+      };
+      const prev = session.lastCitationState;
+      const nextState: CitationDocumentState = {
+        uri,
+        runId: session.citationRunId,
+        status: prev?.status ?? 'idle',
+        ...(prev?.paper ? { paper: prev.paper } : {}),
+        references: buildReferenceEntries(localEntries, session.citationOnlineReferences ?? [], session.citationLocalLlm),
+        citedBy: prev?.citedBy ?? [],
+        related: prev?.related ?? [],
+        localBibliography: localEntries,
+        ...(prev?.error ? { error: prev.error } : {}),
+        updatedAt: Date.now()
+      };
+      this.broadcastCitationState(uri, nextState);
+      this.emitCitationLlmResult(uri, {
+        ok: true,
+        key,
+        index: target.index
+      });
+    } catch (err) {
+      const cfg = this.configService.getAcademicDataConfig();
+      const detail = redactSensitiveText(
+        err instanceof Error ? err.message : String(err),
+        [cfg.openalexApiKey, cfg.semanticScholarApiKey]
+      );
+      this.emitCitationLlmResult(uri, {
+        ok: false,
+        key,
+        index: target.index,
+        error: detail,
+        errorCode: 'llm-failed'
       });
     }
   }
@@ -808,6 +1150,7 @@ export class SidePanelProvider {
       cacheSize: this.translationService.getCacheSize(),
       layoutConfig: this.configService.getLayoutConfig(),
       mineruConfig: this.configService.getMineruConfig(),
+      academicDataConfig: this.configService.getAcademicDataConfig(),
       targetLanguage: this.targetLanguage,
       languageEpoch: this.languageEpoch,
       breadcrumbsEnabled: this.getBreadcrumbsEnabled(),

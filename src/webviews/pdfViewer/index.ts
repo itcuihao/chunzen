@@ -3,6 +3,10 @@
 import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, renderPageToCanvas, getPageText, extractHorizontalRules } from './pdfRenderer';
 import { buildTextLayer, Paragraph, LayoutHints } from './textLayer';
 import { createTranslator, type MessageKey, type MessageParams } from '../sidePanel/i18n/dictionary';
+import { DoiExtractor } from '../../services/doiExtractor';
+import { parseAuthorYearCitations, parseCitationKeys } from '../../utils/academicHelper';
+import { generateBibTeX, sanitizeHttpsPdfUrl } from '../../services/citationHelpers';
+import type { CitationDocumentState, CitationWork, LocalBibliographyEntry } from '../../types/models';
 
 
 declare function acquireVsCodeApi(): { postMessage(msg: unknown): void };
@@ -33,6 +37,8 @@ let totalPages = 0;
 let scale = 1.2;
 let renderEpoch = 0;
 let layoutConfig: LayoutConfig = { ...defaultLayoutConfig };
+let citationState: CitationDocumentState | null = null;
+let localBibliographyEntries: LocalBibliographyEntry[] = [];
 
 // ── UI language (independent from translation target language) ──
 let resolvedUiLanguage: 'zh-CN' | 'en' = document.documentElement.lang === 'en' ? 'en' : 'zh-CN';
@@ -48,6 +54,7 @@ function applyUiLanguage(language: unknown): void {
   document.title = translate('pdf.title');
   applyToolbarLabels();
   applyLoadingText();
+  if (pdfCitationPopoverState) renderPdfCitationPopover();
 }
 
 function applyToolbarLabels(): void {
@@ -264,6 +271,7 @@ async function renderCurrentPage() {
   currentParagraphs = newParagraphs;
   activeHoverParagraphId = null;
   hideParagraphHoverOverlay();
+  annotateCitationSpans();
 
   // Retrieve cached translations for current page if available
   const cacheObj = pageTranslationsCache.get(currentPage);
@@ -701,7 +709,8 @@ async function extractMetaFromFirstPage() {
 
     // Normalize spacing that often occurs in PDF text layer extraction (e.g. "10. 1038 / s..." or "10 . 1038")
     const cleanedText = text.replace(/10\s*\.\s*/gi, '10.').replace(/\s*\/\s*/g, '/').replace(/\s*-\s*/g, '-');
-    const doiMatch = cleanedText.match(/\b(10\.\d{4,9}\/[^\s"<>{}|\\^`[\]]+)/i);
+    const doi = DoiExtractor.extractDoi(cleanedText) || DoiExtractor.extractDoi(text);
+    const arxivId = DoiExtractor.extractArxivId(text) || DoiExtractor.extractArxivId(cleanedText);
     const issnMatch = text.match(/\b(\d{4}-\d{3}[\dX])\b/);
     const journalPatterns = [
       /(?:Nature|Science|Cell|PNAS|PLOS|IEEE|ACM|Journal of|Proceedings of)\s+[\w\s]{2,40}/i
@@ -712,10 +721,11 @@ async function extractMetaFromFirstPage() {
       if (m) { journal = m[0].trim(); break; }
     }
 
-    if (doiMatch || issnMatch || journal) {
+    if (doi || arxivId || issnMatch || journal) {
       vscode.postMessage({
         type: 'doi-found',
-        doi: doiMatch ? doiMatch[1].replace(/[.,;)\]]+$/, '') : undefined,
+        doi,
+        arxivId,
         issn: issnMatch ? issnMatch[1] : undefined,
         journal
       });
@@ -773,6 +783,429 @@ function clearPdfHighlight() {
   hideParagraphHoverOverlay();
   activeHoverParagraphId = null;
 }
+
+
+// ── Inline citation preview popover (3 tiers, same behavior as side panel) ──
+
+interface PdfCitationPopoverState {
+  key: string;
+  pinned: boolean;
+  rect?: { left: number; top: number; right: number; bottom: number; width: number; height: number };
+}
+
+let pdfCitationPopoverEl: HTMLDivElement | null = null;
+let pdfCitationPopoverState: PdfCitationPopoverState | null = null;
+let pdfCitationHoverTimer: number | null = null;
+let pdfCitationCloseTimer: number | null = null;
+let pdfCitationExpandedText = false;
+let pdfCitationAbstractOpen = false;
+let pdfCitationLlmPending = false;
+let pdfCitationLlmNotice: string | null = null;
+let pdfCitationCopied = false;
+let pdfCitationCopiedTimer: number | null = null;
+
+function clearPdfCitationHoverTimer(): void {
+  if (pdfCitationHoverTimer !== null) {
+    window.clearTimeout(pdfCitationHoverTimer);
+    pdfCitationHoverTimer = null;
+  }
+}
+
+function clearPdfCitationCloseTimer(): void {
+  if (pdfCitationCloseTimer !== null) {
+    window.clearTimeout(pdfCitationCloseTimer);
+    pdfCitationCloseTimer = null;
+  }
+}
+
+function schedulePdfCitationClose(delay = 150): void {
+  clearPdfCitationCloseTimer();
+  pdfCitationCloseTimer = window.setTimeout(() => {
+    pdfCitationCloseTimer = null;
+    if (pdfCitationPopoverState && !pdfCitationPopoverState.pinned) {
+      hidePdfCitationPopover();
+    }
+  }, delay);
+}
+
+function ensurePdfCitationPopover(): HTMLDivElement {
+  if (pdfCitationPopoverEl) return pdfCitationPopoverEl;
+  const el = document.createElement('div');
+  el.id = 'citation-popover';
+  el.className = 'citation-popover hidden';
+  el.addEventListener('mouseenter', () => clearPdfCitationCloseTimer());
+  el.addEventListener('mouseleave', () => {
+    if (!pdfCitationPopoverState?.pinned) schedulePdfCitationClose(150);
+  });
+  el.addEventListener('click', (e) => e.stopPropagation());
+  document.body.appendChild(el);
+  pdfCitationPopoverEl = el;
+  return el;
+}
+
+function hidePdfCitationPopover(): void {
+  clearPdfCitationCloseTimer();
+  pdfCitationPopoverState = null;
+  pdfCitationExpandedText = false;
+  pdfCitationAbstractOpen = false;
+  pdfCitationLlmPending = false;
+  pdfCitationLlmNotice = null;
+  if (pdfCitationPopoverEl) pdfCitationPopoverEl.classList.add('hidden');
+}
+
+function resolvePdfCitationEntry(key: string): {
+  tier: 1 | 2 | 3;
+  local?: LocalBibliographyEntry;
+  work?: CitationWork;
+} {
+  const refs = citationState?.references ?? [];
+  const matched = refs.find((entry) => entry.local?.key === key);
+  if (matched?.local) {
+    return matched.work
+      ? { tier: 1, local: matched.local, work: matched.work }
+      : { tier: 2, local: matched.local };
+  }
+  const locals = citationState?.localBibliography?.length
+    ? citationState.localBibliography
+    : localBibliographyEntries;
+  const local = locals.find((entry) => entry.key === key);
+  if (local) {
+    const work = refs.find((entry) => entry.local?.key === key && entry.work)?.work;
+    return work ? { tier: 1, local, work } : { tier: 2, local };
+  }
+  return { tier: 3 };
+}
+
+function makePdfPopoverButton(label: string, className: string, onClick: () => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `citation-btn ${className}`;
+  button.textContent = label;
+  button.addEventListener('click', (e) => {
+    e.stopPropagation();
+    onClick();
+  });
+  return button;
+}
+
+function renderPdfCitationPopover(): void {
+  const state = pdfCitationPopoverState;
+  if (!state) return;
+  const el = ensurePdfCitationPopover();
+  while (el.firstChild) el.removeChild(el.firstChild);
+  el.classList.remove('hidden');
+
+  const resolved = resolvePdfCitationEntry(state.key);
+  const local = resolved.local;
+  const work = resolved.work;
+
+  if (resolved.tier === 1 && work) {
+    const header = document.createElement('div');
+    header.className = 'citation-popover-header';
+    const keySpan = document.createElement('span');
+    keySpan.className = 'citation-key';
+    keySpan.textContent = `[${state.key}]`;
+    header.appendChild(keySpan);
+    if (work.year !== undefined) {
+      const year = document.createElement('span');
+      year.className = 'citation-meta';
+      year.textContent = String(work.year);
+      header.appendChild(year);
+    }
+    if (work.citedByCount !== undefined) {
+      const cited = document.createElement('span');
+      cited.className = 'citation-meta';
+      cited.textContent = translate('popover.citedBy', { count: work.citedByCount });
+      header.appendChild(cited);
+    }
+    if (work.isRetracted === true) {
+      const retracted = document.createElement('span');
+      retracted.className = 'citation-retracted';
+      retracted.textContent = translate('popover.retracted');
+      header.appendChild(retracted);
+    }
+    el.appendChild(header);
+
+    if (work.title) {
+      const title = document.createElement('div');
+      title.className = 'citation-title';
+      title.textContent = work.title;
+      el.appendChild(title);
+    }
+    if (work.authors && work.authors.length > 0) {
+      const authors = document.createElement('div');
+      authors.className = 'citation-authors';
+      const first = work.authors.slice(0, 3).join(', ');
+      authors.textContent = work.authors.length > 3 ? `${first}, ${translate('popover.authorsMore')}` : first;
+      el.appendChild(authors);
+    }
+    if (work.venue) {
+      const venue = document.createElement('div');
+      venue.className = 'citation-venue';
+      venue.textContent = work.venue;
+      el.appendChild(venue);
+    }
+    if (work.abstract) {
+      const toggle = makePdfPopoverButton(
+        pdfCitationAbstractOpen ? translate('popover.abstractHide') : translate('popover.abstractShow'),
+        'citation-link-btn',
+        () => {
+          pdfCitationAbstractOpen = !pdfCitationAbstractOpen;
+          renderPdfCitationPopover();
+        }
+      );
+      el.appendChild(toggle);
+      if (pdfCitationAbstractOpen) {
+        const abstract = document.createElement('p');
+        abstract.className = 'citation-abstract';
+        abstract.textContent = work.abstract;
+        el.appendChild(abstract);
+      }
+    }
+
+    const footer = document.createElement('div');
+    footer.className = 'citation-popover-footer';
+    if (local) {
+      footer.appendChild(makePdfPopoverButton(
+        translate('popover.jumpToPage', { page: local.pageNumber }),
+        'primary',
+        () => {
+          hidePdfCitationPopover();
+          void goToPage(local.pageNumber);
+        }
+      ));
+    }
+    footer.appendChild(makePdfPopoverButton(
+      pdfCitationCopied ? translate('popover.copied') : translate('popover.copyBibtex'),
+      '',
+      () => {
+        const bibtex = generateBibTeX(work);
+        if (!bibtex) return;
+        vscode.postMessage({ type: 'copy-text', text: bibtex });
+        pdfCitationCopied = true;
+        if (pdfCitationCopiedTimer !== null) window.clearTimeout(pdfCitationCopiedTimer);
+        pdfCitationCopiedTimer = window.setTimeout(() => {
+          pdfCitationCopied = false;
+          if (pdfCitationPopoverState) renderPdfCitationPopover();
+        }, 1600);
+        renderPdfCitationPopover();
+      }
+    ));
+    const safePdf = sanitizeHttpsPdfUrl(work.pdfUrl);
+    if (safePdf) {
+      footer.appendChild(makePdfPopoverButton(
+        translate('popover.openPdf'),
+        '',
+        () => {
+          vscode.postMessage({ type: 'open-external-url', url: safePdf });
+        }
+      ));
+    }
+    el.appendChild(footer);
+  } else if (resolved.tier === 2 && local) {
+    const header = document.createElement('div');
+    header.className = 'citation-popover-header';
+    const keySpan = document.createElement('span');
+    keySpan.className = 'citation-key';
+    keySpan.textContent = `[${state.key}]`;
+    header.appendChild(keySpan);
+    const meta = document.createElement('span');
+    meta.className = 'citation-meta';
+    meta.textContent = translate('popover.localRef', { page: local.pageNumber });
+    header.appendChild(meta);
+    el.appendChild(header);
+
+    const text = document.createElement('p');
+    text.className = `citation-local-text${pdfCitationExpandedText ? ' expanded' : ''}`;
+    text.textContent = local.text;
+    el.appendChild(text);
+    if (local.text.length > 220) {
+      el.appendChild(makePdfPopoverButton(
+        pdfCitationExpandedText ? translate('popover.collapseText') : translate('popover.expandText'),
+        'citation-link-btn',
+        () => {
+          pdfCitationExpandedText = !pdfCitationExpandedText;
+          renderPdfCitationPopover();
+        }
+      ));
+    }
+
+    const footer = document.createElement('div');
+    footer.className = 'citation-popover-footer';
+    footer.appendChild(makePdfPopoverButton(
+      translate('popover.jumpToPage', { page: local.pageNumber }),
+      'primary',
+      () => {
+        hidePdfCitationPopover();
+        void goToPage(local.pageNumber);
+      }
+    ));
+    const llmBtn = makePdfPopoverButton(
+      pdfCitationLlmPending ? translate('popover.llmParsing') : translate('popover.llmParse'),
+      '',
+      () => {
+        if (pdfCitationLlmPending) return;
+        pdfCitationLlmPending = true;
+        pdfCitationLlmNotice = null;
+        vscode.postMessage({
+          type: 'resolve-local-citation',
+          key: state.key,
+          index: local.index
+        });
+        renderPdfCitationPopover();
+      }
+    );
+    llmBtn.disabled = pdfCitationLlmPending;
+    footer.appendChild(llmBtn);
+    el.appendChild(footer);
+    if (pdfCitationLlmNotice) {
+      const notice = document.createElement('div');
+      notice.className = 'citation-error';
+      notice.textContent = pdfCitationLlmNotice;
+      el.appendChild(notice);
+    }
+  } else {
+    const unknown = document.createElement('div');
+    unknown.className = 'citation-unknown';
+    unknown.textContent = translate('popover.unknown', { key: state.key });
+    el.appendChild(unknown);
+    const footer = document.createElement('div');
+    footer.className = 'citation-popover-footer';
+    footer.appendChild(makePdfPopoverButton(
+      translate('popover.extendScan'),
+      '',
+      () => {
+        vscode.postMessage({ type: 'extend-bibliography-scan' });
+        hidePdfCitationPopover();
+      }
+    ));
+    el.appendChild(footer);
+  }
+
+  const rect = state.rect;
+  const width = 340;
+  const margin = 8;
+  let left = rect ? rect.left : 24;
+  let top = rect ? rect.bottom + 8 : 80;
+  left = Math.max(margin, Math.min(left, Math.max(margin, window.innerWidth - width - margin)));
+  if (rect && top + 320 > window.innerHeight) top = Math.max(margin, rect.top - 320);
+  top = Math.max(margin, Math.min(top, Math.max(margin, window.innerHeight - 120)));
+  el.style.left = `${left}px`;
+  el.style.top = `${top}px`;
+}
+
+function showPdfCitationPopover(
+  key: string,
+  rect: { left: number; top: number; right: number; bottom: number; width: number; height: number },
+  pinned: boolean
+): void {
+  if (pdfCitationPopoverState?.pinned && !pinned) return;
+  if (pdfCitationPopoverState?.key !== key) {
+    pdfCitationExpandedText = false;
+    pdfCitationAbstractOpen = false;
+    pdfCitationLlmPending = false;
+    pdfCitationLlmNotice = null;
+    pdfCitationCopied = false;
+  }
+  pdfCitationPopoverState = { key, pinned, rect };
+  clearPdfCitationCloseTimer();
+  renderPdfCitationPopover();
+}
+
+function annotateCitationSpans(): void {
+  if (!textLayer) return;
+  const tokenRegex = /\[(\d+(?:\s*[-–,]\s*\d+)*)\]|\b([A-Z][a-zA-Z\u00C0-\u017F-]+)(?:\s+et\s+al\.|\s+等|\s+and\s+[A-Z][a-zA-Z\u00C0-\u017F-]+)?\s*\((18\d{2}|19\d{2}|20\d{2})([a-z])?\)|\(([^()]*\b(?:18|19|20)\d{2}[a-z]?[^()]*)\)/g;
+  for (const para of currentParagraphs) {
+    for (const sentence of para.sentences ?? []) {
+      const spans = Array.from(textLayer.querySelectorAll(`span[data-sentence-id="${sentence.id}"]`)) as HTMLSpanElement[];
+      if (spans.length === 0) continue;
+      const offsets: Array<{ span: HTMLSpanElement; start: number; end: number }> = [];
+      let fullText = '';
+      for (const span of spans) {
+        const text = span.textContent || '';
+        const start = fullText.length;
+        fullText += text;
+        offsets.push({ span, start, end: fullText.length });
+      }
+      const applyKey = (start: number, end: number, key: string) => {
+        for (const offset of offsets) {
+          if (offset.end > start && offset.start < end) {
+            if (!offset.span.dataset.citationKey) offset.span.dataset.citationKey = key;
+            offset.span.classList.add('pdf-citation-hit');
+          }
+        }
+      };
+      tokenRegex.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = tokenRegex.exec(fullText)) !== null) {
+        const start = match.index;
+        const end = tokenRegex.lastIndex;
+        if (match[1]) {
+          const keys = parseCitationKeys(match[1]);
+          if (keys.length > 0) applyKey(start, end, keys[0]);
+        } else if (match[2]) {
+          const author = match[2].toLowerCase();
+          const year = `${match[3]}${match[4] || ''}`.toLowerCase();
+          applyKey(start, end, `${author}-${year}`);
+        } else if (match[5]) {
+          const items = match[5].split(/[;；]/);
+          for (const item of items) {
+            const parsed = parseAuthorYearCitations(item);
+            if (parsed.length > 0) {
+              applyKey(start, end, parsed[0].key);
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// Citation hover/click listeners on textLayer (preview/pin only, never direct page jump)
+textLayer.addEventListener('mouseover', (e) => {
+  const target = (e.target as HTMLElement | null)?.closest?.('span[data-citation-key]') as HTMLElement | null;
+  if (!target) return;
+  const key = target.dataset.citationKey;
+  if (!key) return;
+  clearPdfCitationHoverTimer();
+  clearPdfCitationCloseTimer();
+  const rect = target.getBoundingClientRect();
+  const rectCopy = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
+  pdfCitationHoverTimer = window.setTimeout(() => {
+    pdfCitationHoverTimer = null;
+    showPdfCitationPopover(key, rectCopy, false);
+  }, 200);
+});
+
+textLayer.addEventListener('mouseout', (e) => {
+  const target = (e.target as HTMLElement | null)?.closest?.('span[data-citation-key]');
+  if (!target) return;
+  clearPdfCitationHoverTimer();
+  schedulePdfCitationClose(150);
+});
+
+textLayer.addEventListener('click', (e) => {
+  const target = (e.target as HTMLElement | null)?.closest?.('span[data-citation-key]') as HTMLElement | null;
+  if (!target) return;
+  const key = target.dataset.citationKey;
+  if (!key) return;
+  const selection = window.getSelection();
+  if (selection && selection.toString().trim().length > 0) return;
+  clearPdfCitationHoverTimer();
+  const rect = target.getBoundingClientRect();
+  showPdfCitationPopover(key, { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height }, true);
+});
+
+document.addEventListener('click', (e) => {
+  if (!pdfCitationPopoverState?.pinned) return;
+  const target = e.target as HTMLElement | null;
+  if (!target) return;
+  if (pdfCitationPopoverEl && pdfCitationPopoverEl.contains(target)) return;
+  if (target.closest?.('span[data-citation-key]')) return;
+  hidePdfCitationPopover();
+});
+
 
 // Hover event listeners on textLayer (paragraph-level sync)
 textLayer.addEventListener('mouseover', (e) => {
@@ -881,6 +1314,11 @@ setTimeout(hideHud, 1000);
 document.addEventListener('keydown', e => {
   const activeEl = document.activeElement;
   if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || (activeEl as HTMLElement).isContentEditable)) {
+    return;
+  }
+
+  if (e.key === 'Escape' && pdfCitationPopoverState) {
+    hidePdfCitationPopover();
     return;
   }
 
@@ -1329,7 +1767,25 @@ window.addEventListener('message', event => {
       break;
     }
     case 'request-bibliography-extract': {
-      extractBibliography().catch(err => console.error('[PDF Viewer] Manual bibliography extraction error:', err));
+      extractBibliography(message.extended === true).catch(err => console.error('[PDF Viewer] Manual bibliography extraction error:', err));
+      break;
+    }
+    case 'sync-citations': {
+      citationState = message.state ?? null;
+      localBibliographyEntries = citationState?.localBibliography ?? [];
+      if (pdfCitationPopoverState) renderPdfCitationPopover();
+      break;
+    }
+    case 'citation-llm-result': {
+      pdfCitationLlmPending = false;
+      if (message.ok) {
+        pdfCitationLlmNotice = null;
+      } else {
+        pdfCitationLlmNotice = message.errorCode === 'no-llm'
+          ? translate('citation.llmNoLlm')
+          : translate('citation.llmFailed', { detail: message.error || '' });
+      }
+      if (pdfCitationPopoverState) renderPdfCitationPopover();
       break;
     }
     case 'jump-to-page': {
@@ -1549,10 +2005,10 @@ async function startBackgroundScan() {
   console.log('[PDF Viewer] Background scan completed. All pages cached.');
 }
 
-async function extractBibliography() {
+async function extractBibliography(extended = false) {
   if (!pdfDoc || totalPages === 0) return;
 
-  const startScanPage = Math.max(1, totalPages - 14);
+  const startScanPage = extended ? 1 : Math.max(1, totalPages - 14);
   let refStartPage = -1;
 
   // Scan backwards from totalPages down to Math.max(1, totalPages - 14) to find references start page
@@ -1698,13 +2154,13 @@ async function extractBibliography() {
     }
   }
 
-  if (bibEntries.length > 0) {
-    console.log(`[PDF Viewer] Successfully extracted ${bibEntries.length} bibliography entries.`);
-    vscode.postMessage({
-      type: 'pdf-bibliography-extracted',
-      bibliography: bibEntries
-    });
-  }
+  console.log(`[PDF Viewer] Extracted ${bibEntries.length} bibliography entries (extended=${extended}).`);
+  // 空数组也发送，宿主据此清空旧文档的本地参考文献状态
+  vscode.postMessage({
+    type: 'pdf-bibliography-extracted',
+    bibliography: bibEntries,
+    ...(extended ? { extended: true } : {})
+  });
 }
 
 // Early UI language handshake: registered before PDF loading so labels can switch

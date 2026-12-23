@@ -43,5 +43,7 @@
   "chunzen.config.layout_renderScale.markdownDescription": "PDF rendering sharpness (supersampling factor). Retina/HiDPI displays already render at physical pixels by default; higher levels rasterize pages at a higher resolution before scaling down for crisper text, at the cost of more GPU memory and rendering time. Switch back to `auto` if you experience stutter or high memory usage.",
   "chunzen.config.layout_renderScale.enumDescriptions.0": "Auto (adapts to screen resolution, recommended)",
   "chunzen.config.layout_renderScale.enumDescriptions.1": "Balanced: 1.5x supersampling, sharper text, ~2.3x GPU memory",
-  "chunzen.config.layout_renderScale.enumDescriptions.2": "High: 2x supersampling, sharpest text, ~4x GPU memory; large pages or fast page turns may slow down"
+  "chunzen.config.layout_renderScale.enumDescriptions.2": "High: 2x supersampling, sharpest text, ~4x GPU memory; large pages or fast page turns may slow down",
+  "chunzen.config.academicData_openalex_apiKey.description": "OpenAlex API key for citation and retraction lookups (free). Stored in plain text in global settings.json, not SecretStorage; never logged",
+  "chunzen.config.academicData_semanticScholar_apiKey.description": "Optional Semantic Scholar API key for supplementing or falling back citation data. Stored in plain text in global settings.json, not SecretStorage; never logged"
 }

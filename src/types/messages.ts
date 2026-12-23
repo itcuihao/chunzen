@@ -1,7 +1,7 @@
 // All message types for webview ↔ extension host communication
 
-import type { GlossaryEntry, JournalInfo, TranslationHistoryEntry, SelectionHighlight } from './models';
-import type { GeneralSettings, JournalSource, LayoutConfig, MineruConfig, TargetLanguage, UiLanguage, ResolvedUiLanguage, UiLanguageState } from './config';
+import type { GlossaryEntry, JournalInfo, TranslationHistoryEntry, SelectionHighlight, CitationDocumentState } from './models';
+import type { AcademicDataConfig, GeneralSettings, JournalSource, LayoutConfig, MineruConfig, TargetLanguage, UiLanguage, ResolvedUiLanguage, UiLanguageState } from './config';
 
 // ── PDF Viewer → Extension ──
 
@@ -15,6 +15,7 @@ export interface PdfFingerprintMessage {
 export interface DoiFoundMessage {
   type: 'doi-found';
   doi?: string;
+  arxivId?: string;
   issn?: string;
   journal?: string;
 }
@@ -92,6 +93,8 @@ export interface PdfPagesTextResultMessage {
 export interface PdfBibliographyExtractedMessage {
   type: 'pdf-bibliography-extracted';
   bibliography: Array<{ key: string; text: string; pageNumber: number }>;
+  /** True when triggered by an explicit extended scan request. */
+  extended?: boolean;
 }
 
 export type PdfViewerToExtMessage =
@@ -108,6 +111,10 @@ export type PdfViewerToExtMessage =
   | PdfHoverMessage
   | PdfPagesTextResultMessage
   | PdfBibliographyExtractedMessage
+  | CopyTextMessage
+  | OpenExternalUrlMessage
+  | ResolveLocalCitationMessage
+  | ExtendBibliographyScanMessage
   | { type: 'toggle-pdf-fullscreen' }
   | { type: 'open-side-panel' };
 
@@ -149,6 +156,7 @@ export interface InitStateMessage {
   cacheSize?: number;
   layoutConfig: LayoutConfig;
   mineruConfig?: MineruConfig;
+  academicDataConfig?: AcademicDataConfig;
   engineConfigs: Record<string, Record<string, string>>;
   targetLanguage: TargetLanguage;
   languageEpoch: number;
@@ -179,8 +187,10 @@ export interface SyncPanelHoverMessage {
 export type ExtToPdfMessage =
   | UiLanguageChangedMessage
   | SyncPanelHoverMessage
+  | SyncCitationsMessage
   | { type: 'clear-translations'; targetLanguage?: TargetLanguage; languageEpoch?: number }
-  | { type: 'layout-config'; config: unknown };
+  | { type: 'layout-config'; config: unknown }
+  | { type: 'request-bibliography-extract'; extended?: boolean };
 
 export interface EnginesStatusMessage {
   type: 'engines-status';
@@ -285,6 +295,20 @@ export interface SyncBibliographyMessage {
   bibliography: Array<{ key: string; text: string; pageNumber: number }>;
 }
 
+export interface SyncCitationsMessage {
+  type: 'sync-citations';
+  state: CitationDocumentState | null;
+}
+
+export interface CitationLlmResultMessage {
+  type: 'citation-llm-result';
+  ok: boolean;
+  key: string;
+  index?: number;
+  error?: string;
+  errorCode?: 'no-llm' | 'llm-failed';
+}
+
 export interface AddHighlightMessage {
   type: 'add-highlight';
   id?: string;
@@ -380,6 +404,8 @@ export type ExtToPanelMessage =
   | PdfHoverMessage
   | ExportProgressMessage
   | SyncBibliographyMessage
+  | SyncCitationsMessage
+  | CitationLlmResultMessage
   | SyncHighlightsMessage
   | SetActivePdfMessage
   | AiExplainResultMessage
@@ -441,6 +467,35 @@ export interface SetEngineEnabledMessage {
 export interface SaveGeneralSettingsMessage {
   type: 'save-general-settings';
   settings: GeneralSettings;
+}
+
+export interface SaveAcademicDataConfigMessage {
+  type: 'save-academic-data-config';
+  config: Partial<AcademicDataConfig>;
+}
+
+export interface RequestCitationsMessage {
+  type: 'request-citations';
+}
+
+export interface ResolveLocalCitationMessage {
+  type: 'resolve-local-citation';
+  key: string;
+  index?: number;
+}
+
+export interface ExtendBibliographyScanMessage {
+  type: 'extend-bibliography-scan';
+}
+
+export interface OpenExternalUrlMessage {
+  type: 'open-external-url';
+  url: string;
+}
+
+export interface CopyTextMessage {
+  type: 'copy-text';
+  text: string;
 }
 
 export interface AddTermMessage {
@@ -511,6 +566,12 @@ export type PanelToExtMessage =
   | SetEnginePriorityMessage
   | SetEngineEnabledMessage
   | SaveGeneralSettingsMessage
+  | SaveAcademicDataConfigMessage
+  | RequestCitationsMessage
+  | ResolveLocalCitationMessage
+  | ExtendBibliographyScanMessage
+  | OpenExternalUrlMessage
+  | CopyTextMessage
   | AddTermMessage
   | UpdateTermMessage
   | DeleteTermMessage

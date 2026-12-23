@@ -33,6 +33,7 @@ import {
 } from '../paragraphLayout';
 import { renderMathInText, applyHighlightsToMineruText, applyJumpLinksToMineruText } from '../mineruText';
 import { renderTextWithHighlightsAndCitations, renderTextWithPlaceholders } from './TextRenderers';
+import { dispatchCitationPopoverOpen } from './CitationPanel';
 
 interface MineruPara {
   id: string;
@@ -1079,20 +1080,19 @@ export const TranslationTab: FunctionComponent = () => {
       }
     }
     
-    // Handle citation jumps
+    // Handle citation clicks: only open/pin the preview popover, never jump directly to a PDF page
     const citationSpan = target.closest('[data-jump-citation]');
     if (citationSpan) {
       const key = citationSpan.getAttribute('data-jump-citation')!;
-      const hasRef = bibliography[key];
-      if (hasRef) {
-        e.stopPropagation();
-        window.getSelection()?.removeAllRanges();
-        postMessage({
-          type: 'jump-to-page',
-          pageNumber: bibliography[key].pageNumber
-        });
-        return;
-      }
+      e.stopPropagation();
+      window.getSelection()?.removeAllRanges();
+      const rect = citationSpan.getBoundingClientRect();
+      dispatchCitationPopoverOpen({
+        key,
+        rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
+        pinned: true
+      });
+      return;
     }
     
     // Handle figure jumps

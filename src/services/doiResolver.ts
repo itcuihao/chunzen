@@ -183,7 +183,7 @@ export class DoiResolver {
     const url = `https://api.crossref.org/works/${encodeURIComponent(doi)}`;
     const resp = await customFetch(url, {
       headers: {
-        'User-Agent': 'ChunZenAcademicReader/1.0 (mailto:chunzen@example.com)'
+        'User-Agent': 'ChunZenAcademicReader/1.0'
       },
       signal: AbortSignal.timeout(5000)
     });
@@ -204,7 +204,7 @@ export class DoiResolver {
     const url = `https://api.openalex.org/works/https://doi.org/${encodeURIComponent(doi)}`;
     const resp = await customFetch(url, {
       headers: {
-        'User-Agent': 'ChunZenAcademicReader/1.0 (mailto:chunzen@example.com)'
+        'User-Agent': 'ChunZenAcademicReader/1.0'
       },
       signal: AbortSignal.timeout(5000)
     });

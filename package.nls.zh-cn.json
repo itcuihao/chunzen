@@ -43,5 +43,7 @@
   "chunzen.config.layout_renderScale.markdownDescription": "PDF 渲染清晰度（超采样倍率）。Retina/高分屏默认已按物理像素渲染；调高档位会以更高分辨率栅格化页面再缩放显示，文字边缘更锐利，代价是显存与渲染耗时增加。若出现卡顿或内存吃紧请调回 `auto`。",
   "chunzen.config.layout_renderScale.enumDescriptions.0": "自动（适配屏幕分辨率，推荐）",
   "chunzen.config.layout_renderScale.enumDescriptions.1": "均衡：超采样 1.5 倍，文字更锐利，显存占用约 2.3 倍",
-  "chunzen.config.layout_renderScale.enumDescriptions.2": "高清：超采样 2 倍，最锐利，显存占用约 4 倍，大页面或快速翻页可能变慢"
+  "chunzen.config.layout_renderScale.enumDescriptions.2": "高清：超采样 2 倍，最锐利，显存占用约 4 倍，大页面或快速翻页可能变慢",
+  "chunzen.config.academicData_openalex_apiKey.description": "OpenAlex 引文与撤稿查询 API Key（免费）。以明文保存在全局 settings.json 中（非 SecretStorage），不会写入日志",
+  "chunzen.config.academicData_semanticScholar_apiKey.description": "可选的 Semantic Scholar API Key，用于补充或兜底引文数据。以明文保存在全局 settings.json 中（非 SecretStorage），不会写入日志"
 }
