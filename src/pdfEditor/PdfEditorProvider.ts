@@ -6,8 +6,14 @@ import { JournalService } from '../services/journalService';
 import { SidePanelProvider } from '../sidePanel/SidePanelProvider';
 import { HistoryService } from '../services/historyService';
 import { ConfigService } from '../services/configService';
+import {
+  DocumentSessionStore,
+  hasPageParagraphsChanged,
+  matchesSessionPageParagraphs,
+} from '../services/documentSessionStore';
+import { JournalInfo } from '../types/models';
 import { getNonce } from '../utils/nonce';
-import { DoiResolver } from '../services/doiResolver';
+import { DoiMetadata, DoiResolver } from '../services/doiResolver';
 import { startProgress, advanceProgress, shouldAbort, summarizeFailure } from '../services/pageTranslateProgress';
 
 /**
@@ -22,14 +28,13 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
   private sidePanel: SidePanelProvider;
   private historyService: HistoryService;
   private configService: ConfigService;
+  private sessionStore: DocumentSessionStore;
   private context: vscode.ExtensionContext;
 
   // 每个文档对应的 WebView
   private webviews = new Map<string, vscode.WebviewPanel>();
   private panelUris = new Map<vscode.WebviewPanel, vscode.Uri>();
   private activeWebviewPanel: vscode.WebviewPanel | undefined;
-  /** 整页翻译运行号：翻页/重新翻译时递增，旧循环据此自行退出 */
-  private pageTranslateRunId = 0;
   public onActivePdfChanged?: () => void;
 
   constructor(
@@ -38,7 +43,8 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     journalService: JournalService,
     sidePanel: SidePanelProvider,
     historyService: HistoryService,
-    configService: ConfigService
+    configService: ConfigService,
+    sessionStore: DocumentSessionStore = new DocumentSessionStore()
   ) {
     this.context = context;
     this.translationService = translationService;
@@ -46,6 +52,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     this.sidePanel = sidePanel;
     this.historyService = historyService;
     this.configService = configService;
+    this.sessionStore = sessionStore;
   }
 
   async openCustomDocument(
@@ -63,6 +70,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
   ): Promise<void> {
     const uri = document.uri;
     const key = uri.toString();
+    this.sessionStore.getOrCreate(key);
     this.webviews.set(key, webviewPanel);
     this.panelUris.set(webviewPanel, uri);
     this.activeWebviewPanel = webviewPanel;
@@ -108,8 +116,8 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
             break;
 
           case 'ready':
-            // WebView 就绪，按用户设置决定是否自动弹出右侧面板
-            if (this.configService.getSidePanelConfig().autoOpen) {
+            // WebView 就绪，仅当前活跃文档按用户设置决定是否自动弹出右侧面板
+            if (this.sessionStore.isActive(key) && this.configService.getSidePanelConfig().autoOpen) {
               this.sidePanel.show();
             }
             webviewPanel.webview.postMessage({
@@ -118,22 +126,41 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
             });
             break;
 
+          case 'pdf-fingerprint':
+            this.sidePanel.setDocumentFingerprint(key, msg.fingerprint);
+            break;
+
           case 'pdf-hover':
-            console.log('[Extension] PdfEditorProvider received pdf-hover from webview, forwarding to sidePanel with id:', msg.id);
-            this.sidePanel.postMessage({ type: 'pdf-hover', id: msg.id });
+            if (this.sessionStore.isActive(key)) {
+              console.log('[Extension] PdfEditorProvider received pdf-hover from webview, forwarding to sidePanel with id:', msg.id);
+              this.sidePanel.postMessage({ type: 'pdf-hover', id: msg.id });
+            }
             break;
 
           case 'doi-found':
-            await this.handleDoiFound(msg.doi, msg.issn, msg.journal);
+            await this.handleDoiFound(key, msg.doi, msg.issn, msg.journal);
             break;
 
           case 'translate-page-paragraphs':
-            await this.handleTranslatePageParagraphs(webviewPanel, msg.pageNumber, msg.paragraphs);
+            await this.handleTranslatePageParagraphs(webviewPanel, key, msg.pageNumber, msg.paragraphs);
             break;
 
-          case 'page-text-loaded':
-            this.sidePanel.syncPageText(msg.pageNumber, msg.paragraphs, msg.columnsCount, msg.translations);
+          case 'page-text-loaded': {
+            const session = this.sessionStore.get(key);
+            const prevPageText = session?.lastPageText;
+            const nextPageText = {
+              pageNumber: msg.pageNumber,
+              paragraphs: msg.paragraphs,
+              columnsCount: msg.columnsCount,
+              translations: msg.translations
+            };
+            if (prevPageText && hasPageParagraphsChanged(prevPageText, nextPageText)) {
+              // 翻页或同页段落数量/ID/原文变化时递增本桶翻译运行号，使旧翻译任务立即失效
+              this.sessionStore.nextRunId(key);
+            }
+            this.sidePanel.syncPageText(key, nextPageText);
             break;
+          }
 
           case 'figure-screenshot-captured':
             await this.handleFigureScreenshotCaptured(webviewPanel, msg.pageNumber, msg.dataUrl);
@@ -144,11 +171,11 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
             break;
 
           case 'pdf-pages-text-result':
-            this.sidePanel.handlePdfPagesTextResult(msg.paragraphs);
+            await this.sidePanel.handlePdfPagesTextResult(key, msg.paragraphs, msg.requestId);
             break;
 
           case 'pdf-bibliography-extracted':
-            this.sidePanel.syncBibliography(msg.bibliography);
+            this.sidePanel.syncBibliography(key, msg.bibliography);
             break;
         }
       },
@@ -157,11 +184,35 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     );
 
     webviewPanel.onDidDispose(() => {
-      this.webviews.delete(key);
       this.panelUris.delete(webviewPanel);
-      if (this.activeWebviewPanel === webviewPanel) {
-        this.activeWebviewPanel = undefined;
+      let sameUriPanel: vscode.WebviewPanel | undefined;
+      for (const [panel, u] of this.panelUris) {
+        if (u.toString() === key) {
+          sameUriPanel = panel;
+          break;
+        }
       }
+      if (sameUriPanel) {
+        if (this.webviews.get(key) === webviewPanel) {
+          this.webviews.set(key, sameUriPanel);
+        }
+        if (this.activeWebviewPanel === webviewPanel) {
+          this.activeWebviewPanel = sameUriPanel;
+        }
+        this.onActivePdfChanged?.();
+        return;
+      }
+      this.webviews.delete(key);
+      const wasActive = this.activeWebviewPanel === webviewPanel || this.sessionStore.isActive(key);
+      if (wasActive) {
+        this.activeWebviewPanel = undefined;
+        const nextPanel = this.resolveActivePanel();
+        this.activeWebviewPanel = nextPanel;
+        const nextUri = nextPanel ? this.panelUris.get(nextPanel) : undefined;
+        // 先切换活跃文档（无剩余 PDF 时触发 syncDocumentState(undefined) 清空侧栏），再释放旧会话桶
+        this.sidePanel.setActivePdf(nextUri);
+      }
+      this.sessionStore.remove(key);
       this.onActivePdfChanged?.();
     });
   }
@@ -223,17 +274,21 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
   }
 
   private async handleDoiFound(
+    uri: string,
     doi?: string,
     issn?: string,
     journal?: string
   ): Promise<void> {
-    const journalCfg = vscode.workspace.getConfiguration('chunzen.journal');
-    if (!journalCfg.get<boolean>('enabled', true)) return;
+    const capturedSession = this.sessionStore.get(uri);
+    if (!capturedSession) return;
 
-    const preferredSource = journalCfg.get<'ablesci' | 'letpub'>('source', 'ablesci');
+    const journalCfg = this.configService.getJournalConfig();
+    if (!journalCfg.enabled) return;
+
+    const preferredSource = journalCfg.source;
 
     let resolvedQuery = issn || journal || doi;
-    let paperMeta: any = {};
+    let paperMeta: DoiMetadata = {};
 
     // 1. 优先使用 DOI 并在后台解析出准确的 ISSN / 期刊名以及论文元数据
     if (doi) {
@@ -250,21 +305,25 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     }
 
     if (!resolvedQuery) return;
+    if (this.sessionStore.get(uri) !== capturedSession) return;
 
     try {
       const info = await this.journalService.query(resolvedQuery, preferredSource);
+      if (this.sessionStore.get(uri) !== capturedSession) return;
       if (info) {
-        if (doi) info.doi = doi;
-        
-        // 合并论文级元数据
-        if (paperMeta.publishYear) info.publishYear = paperMeta.publishYear;
-        if (paperMeta.firstAuthor) info.firstAuthor = paperMeta.firstAuthor;
-        if (paperMeta.firstAuthorAffiliation) info.firstAuthorAffiliation = paperMeta.firstAuthorAffiliation;
-        if (paperMeta.lastAuthor) info.lastAuthor = paperMeta.lastAuthor;
-        if (paperMeta.lastAuthorAffiliation) info.lastAuthorAffiliation = paperMeta.lastAuthorAffiliation;
-        if (paperMeta.paperSource) info.paperSource = paperMeta.paperSource;
+        // 复制后再合并论文级元数据，避免污染缓存对象
+        const merged: JournalInfo = { ...info };
+        if (doi) merged.doi = doi;
+        if (paperMeta.publishYear) merged.publishYear = paperMeta.publishYear;
+        if (paperMeta.firstAuthor) merged.firstAuthor = paperMeta.firstAuthor;
+        if (paperMeta.firstAuthorAffiliation) merged.firstAuthorAffiliation = paperMeta.firstAuthorAffiliation;
+        if (paperMeta.lastAuthor) merged.lastAuthor = paperMeta.lastAuthor;
+        if (paperMeta.lastAuthorAffiliation) merged.lastAuthorAffiliation = paperMeta.lastAuthorAffiliation;
+        if (paperMeta.paperSource) {
+          merged.paperSource = paperMeta.paperSource;
+        }
 
-        this.sidePanel.updateJournal(info);
+        this.sidePanel.updateJournal(uri, merged);
       }
     } catch (err) {
       console.warn('期刊信息查询失败:', err);
@@ -273,10 +332,16 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
 
   private async handleTranslatePageParagraphs(
     webviewPanel: vscode.WebviewPanel,
+    uri: string,
     pageNumber: number,
     paragraphs: Array<{ id: string; text: string }>
   ): Promise<void> {
-    const runId = ++this.pageTranslateRunId;
+    const capturedSession = this.sessionStore.getOrCreate(uri);
+    const runId = this.sessionStore.nextRunId(uri);
+    const isRunValid = () =>
+      this.sessionStore.get(uri) === capturedSession &&
+      this.sessionStore.isCurrentRun(uri, runId);
+
     let progress = startProgress(pageNumber, paragraphs.length);
     // 连续失败熔断：密钥无效/引擎全挂时不再逐段撞墙
     const MAX_CONSECUTIVE_FAILURES = 3;
@@ -285,12 +350,14 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       batch: Array<{ id: string; translatedText: string }>,
       streaming: boolean
     ) => {
+      if (!isRunValid()) return;
       webviewPanel.webview.postMessage({
         type: 'translate-page-paragraphs-result',
         pageNumber,
         translations: batch
       });
       this.sidePanel.syncPageTranslation(
+        uri,
         pageNumber,
         batch,
         streaming,
@@ -302,7 +369,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     let lastPushAt = 0;
 
     for (const para of paragraphs) {
-      if (runId !== this.pageTranslateRunId) return; // 已被新的整页翻译取代
+      if (!isRunValid()) return; // 已被新的整页翻译取代或文档已关闭
 
       if (!para.text.trim()) {
         pending.push({ id: para.id, translatedText: '' });
@@ -314,6 +381,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       try {
         result = await this.translationService.translate(para.text);
       } catch (err) {
+        if (!isRunValid()) return;
         const errMsg = err instanceof Error ? err.message : String(err);
         progress = advanceProgress(progress, { ok: false, error: errMsg });
         // 失败段落也立即推送进度，让进度条继续走
@@ -323,7 +391,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         await new Promise(resolve => setTimeout(resolve, 500));
         continue;
       }
-      if (runId !== this.pageTranslateRunId) return;
+      if (!isRunValid()) return;
 
       progress = advanceProgress(progress, { ok: true });
       pending.push({ id: para.id, translatedText: result.text });
@@ -343,7 +411,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       }
     }
 
-    if (runId !== this.pageTranslateRunId) return;
+    if (!isRunValid()) return;
     if (pending.length > 0) {
       pushUpdate(pending, true);
     }
@@ -357,22 +425,29 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         pageNumber,
         message: failure
       });
-      this.sidePanel.showError(failure);
+      if (this.sessionStore.isActive(uri)) {
+        this.sidePanel.showError(failure);
+      }
     }
   }
 
   public async translateActivePage(pageNumber: number, paragraphs: Array<{ id: string; text: string }>): Promise<void> {
     const panel = this.resolveActivePanel();
-    if (!panel) {
+    const pdfUri = panel ? this.panelUris.get(panel) : undefined;
+    if (!panel || !pdfUri) {
       vscode.window.showWarningMessage('未检测到活动的 PDF 编辑器，请确保 PDF 编辑器处于打开状态。');
       return;
     }
+    const key = pdfUri.toString();
+    const session = this.sessionStore.get(key);
+    if (!session || !matchesSessionPageParagraphs(session.lastPageText, pageNumber, paragraphs)) return;
+
     // Instruct the active webview panel to show translation loading state
     panel.webview.postMessage({
       type: 'translate-page-paragraphs-loading',
       pageNumber
     });
-    await this.handleTranslatePageParagraphs(panel, pageNumber, paragraphs);
+    await this.handleTranslatePageParagraphs(panel, key, pageNumber, paragraphs);
   }
 
   public hoverActivePageElement(id?: string): void {
@@ -430,14 +505,15 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     panel.webview.postMessage({ type: 'capture-figure-screenshot' });
   }
 
-  public getPdfPagesText(scope: 'read' | 'all' | 'custom', customRange?: string): void {
-    const panel = this.resolveActivePanel();
+  public getPdfPagesText(pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string): void {
+    const panel = this.webviews.get(pdfUri);
     if (!panel) {
-      vscode.window.showWarningMessage('未检测到活动的 PDF 编辑器，请确保 PDF 编辑器处于打开状态。');
+      vscode.window.showWarningMessage('未检测到对应的 PDF 编辑器，请确保该 PDF 处于打开状态。');
       return;
     }
     panel.webview.postMessage({
       type: 'get-pdf-pages-text',
+      requestId,
       scope,
       customRange
     });

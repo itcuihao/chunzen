@@ -11,6 +11,7 @@ import { pdfjs } from './pdfjsRuntime';
 
 interface PdfDocument {
   numPages: number;
+  fingerprints?: readonly (string | null)[];
   getMetadata(): Promise<{ info?: { Title?: string } }>;
   getPage(num: number): Promise<PdfPage>;
   getOutline(): Promise<any[] | null>;

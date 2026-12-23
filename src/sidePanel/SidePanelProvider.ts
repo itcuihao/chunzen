@@ -12,8 +12,23 @@ import { MineruCoordinator } from './mineruCoordinator';
 import { buildExplainSystemPrompt, parseExplainOutput } from '../services/engines/llmPrompt';
 import { getEngines } from '../services/engines/registry';
 import type { AiExplainResultMessage } from '../types/messages';
+import {
+  type DocumentSession,
+  DocumentSessionStore,
+  isExportRequestValid,
+  mergePageTextWithPreservedTranslations,
+  SessionBibliography,
+  SessionPageText,
+} from '../services/documentSessionStore';
 
 type AiExplainPayload = Pick<AiExplainResultMessage, 'translation' | 'explanation' | 'notice'>;
+
+const EMPTY_PAGE_TEXT: SessionPageText = {
+  pageNumber: 1,
+  paragraphs: [],
+  columnsCount: 1,
+  translations: []
+};
 
 export class SidePanelProvider {
   public static readonly viewType = 'chunzen.sidePanel';
@@ -24,50 +39,40 @@ export class SidePanelProvider {
   private historyService: HistoryService;
   private configService: ConfigService;
   private highlightService: HighlightService;
+  private sessionStore: DocumentSessionStore;
   private layoutTerminal: vscode.Terminal | undefined;
   private mineru: MineruCoordinator;
 
   public onTranslatePageRequested?: (pageNumber: number, paragraphs: Array<{ id: string; text: string }>) => Promise<void>;
-  public onGetPdfPagesTextRequested?: (scope: 'read' | 'all' | 'custom', customRange?: string) => void;
+  public onGetPdfPagesTextRequested?: (pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string) => void;
   public onRefreshPageTextRequested?: () => Promise<void>;
   public onPanelHoverRequested?: (id?: string) => Promise<void>;
   public onLayoutConfigChanged?: (layoutConfig: LayoutConfig) => Promise<void> | void;
   public onJumpToPageRequested?: (pageNumber: number) => void;
   public onFindAndJumpToCaptionRequested?: (query: string) => void;
 
-  private currentExportConfig: {
-    untranslatedPolicy: 'english' | 'translate';
-    format: 'markdown' | 'chinese' | 'bilingual';
-    documentName?: string;
-  } | null = null;
-
-  private lastPageText: {
-    pageNumber: number;
-    paragraphs: Array<{ id: string; text: string; section?: 'header' | 'left' | 'right' | 'footer' | 'full'; columnIndex?: number; fontSize?: number; height?: number; bold?: boolean; blockType?: string; skipped?: boolean; skipReason?: string; lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image'; ruleX1?: number; ruleX2?: number; imageDataUrl?: string; imageAlt?: string }>;
-    columnsCount: number;
-    translations?: Array<{ id: string; translatedText: string }>;
-  } | null = null;
-  private lastJournalInfo: JournalInfo | null = null;
-  private lastBibliography?: Array<{ key: string; text: string; pageNumber: number }>;
-  private activePdfUri?: string;
+  private displayedExportTask: { uri: string; requestId: number } | null = null;
+  private exportRequestSeq = 0;
 
   constructor(
     context: vscode.ExtensionContext,
     translationService: TranslationService,
     glossaryService: GlossaryService,
     historyService: HistoryService,
-    configService: ConfigService
+    configService: ConfigService,
+    sessionStore: DocumentSessionStore = new DocumentSessionStore()
   ) {
     this.context = context;
     this.translationService = translationService;
     this.glossaryService = glossaryService;
     this.historyService = historyService;
     this.configService = configService;
+    this.sessionStore = sessionStore;
     this.highlightService = new HighlightService(context);
     this.mineru = new MineruCoordinator(
       () => this.configService.getMineruConfig(),
       msg => this.postMessage(msg),
-      () => this.activePdfUri
+      () => this.sessionStore.getActivePdf()
     );
 
     vscode.window.onDidCloseTerminal((terminal) => {
@@ -77,27 +82,140 @@ export class SidePanelProvider {
     }, undefined, this.context.subscriptions);
   }
 
-  setActivePdf(uri: vscode.Uri): void {
-    const uriStr = uri.toString();
-    if (this.activePdfUri !== uriStr) {
-      this.activePdfUri = uriStr;
-      this.postMessage({
-        type: 'set-active-pdf',
-        pdfUri: uriStr
-      });
-      this.syncHighlights();
-      this.mineru.parse(uriStr);
+  setActivePdf(uri?: vscode.Uri | string): void {
+    const uriStr = typeof uri === 'string' ? (uri || undefined) : uri?.toString();
+    const prevUri = this.sessionStore.getActivePdf();
+    if (prevUri !== uriStr) {
+      // 若上一文档仍在展示导出进度，重载侧栏 Webview 以避免进度条残留到新文档
+      const shouldReloadPanel =
+        Boolean(this.panel) &&
+        this.displayedExportTask !== null &&
+        this.displayedExportTask.uri !== uriStr;
+      if (shouldReloadPanel) {
+        this.displayedExportTask = null;
+      }
+
+      this.sessionStore.setActivePdf(uriStr);
+      const session = uriStr ? this.sessionStore.getOrCreate(uriStr) : undefined;
+
+      if (shouldReloadPanel && this.panel) {
+        this.panel.webview.html = this.getHtml(this.panel.webview);
+      } else {
+        this.syncDocumentState(uriStr);
+      }
+
+      if (uriStr && session && session.pendingExport !== null) {
+        const pending = session.pendingExport;
+        session.pendingExport = null;
+        if (session.lastExportRequestId === pending.requestId) {
+          void this.openExportedContent(uriStr, session, pending.requestId, pending.content);
+        }
+      }
     }
   }
 
-  syncHighlights(): void {
-    if (this.activePdfUri) {
+  private async openExportedContent(
+    uri: string,
+    session: ReturnType<DocumentSessionStore['getOrCreate']>,
+    requestId: number,
+    content: string
+  ): Promise<void> {
+    try {
+      const doc = await vscode.workspace.openTextDocument({
+        content,
+        language: 'markdown'
+      });
+      if (
+        this.sessionStore.get(uri) !== session ||
+        session.lastExportRequestId !== requestId
+      ) {
+        return;
+      }
+      if (!this.sessionStore.isActive(uri)) {
+        session.pendingExport = { requestId, content };
+        return;
+      }
+      await vscode.window.showTextDocument(doc, { preserveFocus: false });
+    } catch (err) {
+      console.error('Failed to open exported document:', err);
+      if (
+        this.sessionStore.get(uri) === session &&
+        session.lastExportRequestId === requestId
+      ) {
+        session.pendingExport = { requestId, content };
+        const message = err instanceof Error ? err.message : String(err);
+        vscode.window.showWarningMessage(`打开导出文档失败：${message}`);
+      }
+    }
+  }
+
+  setDocumentFingerprint(uri: string, fingerprint: string): void {
+    const fp = fingerprint.trim();
+    if (!fp) return;
+    const session = this.sessionStore.getOrCreate(uri);
+    if (session.fingerprint === fp) return;
+    session.fingerprint = fp;
+    if (this.sessionStore.isActive(uri)) {
+      this.syncHighlights(uri);
+    }
+  }
+
+  syncDocumentState(uri?: string): void {
+    const targetUri = uri || undefined;
+    const session = targetUri ? this.sessionStore.get(targetUri) : undefined;
+
+    this.postMessage({
+      type: 'set-active-pdf',
+      pdfUri: targetUri ?? ''
+    });
+
+    const pageText = session?.lastPageText ?? EMPTY_PAGE_TEXT;
+    this.postMessage({
+      type: 'sync-page-text',
+      pageNumber: pageText.pageNumber,
+      paragraphs: pageText.paragraphs,
+      columnsCount: pageText.columnsCount,
+      translations: pageText.translations ?? []
+    });
+
+    this.postMessage({
+      type: 'update-journal',
+      info: session?.lastJournalInfo ?? null
+    });
+
+    this.postMessage({
+      type: 'sync-bibliography',
+      bibliography: session?.lastBibliography ?? []
+    });
+
+    this.syncHighlights(targetUri);
+
+    if (targetUri) {
+      this.mineru.parse(targetUri);
+    }
+  }
+
+  syncHighlights(uri?: string): void {
+    const activeUri = this.sessionStore.getActivePdf();
+    const targetUri = uri !== undefined ? (uri || undefined) : activeUri;
+    // 非活跃文档不推送，避免污染当前侧栏高亮视图
+    if (targetUri && activeUri && targetUri !== activeUri) {
+      return;
+    }
+    if (!targetUri) {
       this.postMessage({
         type: 'sync-highlights',
-        pdfUri: this.activePdfUri,
-        highlights: this.highlightService.getForPdf(this.activePdfUri)
+        pdfUri: '',
+        highlights: []
       });
+      return;
     }
+    const fingerprint = this.sessionStore.get(targetUri)?.fingerprint;
+    this.postMessage({
+      type: 'sync-highlights',
+      pdfUri: targetUri,
+      highlights: this.highlightService.getForPdf(targetUri, fingerprint)
+    });
   }
 
   show(): void {
@@ -217,30 +335,46 @@ export class SidePanelProvider {
       case 'export-translations':
         await this.handleExport(msg.format);
         break;
-      case 'export-doc':
-        this.currentExportConfig = {
+      case 'export-doc': {
+        const activeUri = this.sessionStore.getActivePdf();
+        if (!activeUri) {
+          vscode.window.showWarningMessage('未检测到活动的 PDF 文档，请先打开一篇 PDF。');
+          break;
+        }
+        const session = this.sessionStore.getOrCreate(activeUri);
+        const requestId = ++this.exportRequestSeq;
+        session.exportConfig = {
           untranslatedPolicy: msg.untranslatedPolicy,
           format: msg.format,
           documentName: msg.documentName
         };
+        session.exportRequestId = requestId;
+        session.lastExportRequestId = requestId;
+        session.pendingExport = null;
+        this.displayedExportTask = { uri: activeUri, requestId };
         this.postMessage({
           type: 'export-progress',
           current: 0,
           total: 100,
           stage: 'extracting'
         });
-        this.onGetPdfPagesTextRequested?.(msg.scope, msg.customRange);
+        this.onGetPdfPagesTextRequested?.(activeUri, requestId, msg.scope, msg.customRange);
         break;
+      }
       case 'translate-page':
         await this.onTranslatePageRequested?.(msg.pageNumber, msg.paragraphs);
         break;
       case 'refresh-page-text':
         await this.onRefreshPageTextRequested?.();
         break;
-      case 'add-highlight':
+      case 'add-highlight': {
+        const activeUri = this.sessionStore.getActivePdf();
+        const targetUri = msg.pdfUri || activeUri || '';
+        const fingerprint = targetUri ? this.sessionStore.get(targetUri)?.fingerprint : undefined;
         this.highlightService.add({
           id: msg.id,
-          pdfUri: msg.pdfUri,
+          pdfUri: targetUri,
+          pdfFingerprint: fingerprint,
           pageNumber: msg.pageNumber,
           paragraphId: msg.paragraphId,
           text: msg.text,
@@ -249,14 +383,23 @@ export class SidePanelProvider {
         });
         this.syncHighlights();
         break;
-      case 'delete-highlight':
-        this.highlightService.delete(msg.id);
+      }
+      case 'delete-highlight': {
+        const activeUri = this.sessionStore.getActivePdf();
+        const session = activeUri ? this.sessionStore.get(activeUri) : undefined;
+        if (!activeUri || !session) break;
+        this.highlightService.delete(msg.id, activeUri, session.fingerprint);
         this.syncHighlights();
         break;
-      case 'update-highlight-note':
-        this.highlightService.updateNote(msg.id, msg.note);
+      }
+      case 'update-highlight-note': {
+        const activeUri = this.sessionStore.getActivePdf();
+        const session = activeUri ? this.sessionStore.get(activeUri) : undefined;
+        if (!activeUri || !session) break;
+        this.highlightService.updateNote(msg.id, msg.note, activeUri, session.fingerprint);
         this.syncHighlights();
         break;
+      }
       case 'ai-explain':
         try {
           const payload = await this.handleAiExplain(msg.text);
@@ -317,58 +460,72 @@ export class SidePanelProvider {
     this.postMessage({ type: 'cache-size-sync', size });
   }
 
-  updateJournal(info: JournalInfo): void {
-    this.lastJournalInfo = info;
-    this.postMessage({ type: 'update-journal', info });
+  updateJournal(uri: string, info: JournalInfo | null): void {
+    const session = this.sessionStore.get(uri);
+    if (!session) return;
+    session.lastJournalInfo = info;
+    if (this.sessionStore.isActive(uri)) {
+      this.postMessage({ type: 'update-journal', info });
+    }
   }
 
-  syncPageText(
-    pageNumber: number,
-    paragraphs: Array<{ id: string; text: string; section?: 'header' | 'left' | 'right' | 'footer' | 'full'; columnIndex?: number; fontSize?: number; height?: number; bold?: boolean; blockType?: string; skipped?: boolean; skipReason?: string; lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image'; ruleX1?: number; ruleX2?: number; imageDataUrl?: string; imageAlt?: string }>,
-    columnsCount: number,
-    translations?: Array<{ id: string; translatedText: string }>
-  ): void {
-    this.lastPageText = { pageNumber, paragraphs, columnsCount, translations };
-    this.postMessage({
-      type: 'sync-page-text',
-      pageNumber,
-      paragraphs,
-      columnsCount,
-      translations
-    });
+  syncPageText(uri: string, data: SessionPageText): void {
+    const session = this.sessionStore.get(uri);
+    if (!session) return;
+
+    const nextData = mergePageTextWithPreservedTranslations(session.lastPageText, data);
+    session.lastPageText = nextData;
+    if (this.sessionStore.isActive(uri)) {
+      this.postMessage({
+        type: 'sync-page-text',
+        pageNumber: nextData.pageNumber,
+        paragraphs: nextData.paragraphs,
+        columnsCount: nextData.columnsCount,
+        translations: nextData.translations
+      });
+    }
   }
 
   syncPageTranslation(
+    uri: string,
     pageNumber: number,
-    translations: Array<{ id: string; translatedText: string }>,
+    translations: NonNullable<SessionPageText['translations']>,
     streaming?: boolean,
     progress?: { current: number; total: number }
   ): void {
-    // 合并进 lastPageText，面板重建（request-state）时能拿回已完成的译文
-    if (this.lastPageText && this.lastPageText.pageNumber === pageNumber) {
+    const session = this.sessionStore.get(uri);
+    if (!session) return;
+    // 合并进该文档的 lastPageText，面板重建或切回该文档时能拿回已完成的译文
+    if (session.lastPageText && session.lastPageText.pageNumber === pageNumber) {
       const merged = new Map(
-        (this.lastPageText.translations ?? []).map(t => [t.id, t.translatedText])
+        (session.lastPageText.translations ?? []).map(t => [t.id, t.translatedText])
       );
       for (const t of translations) {
         merged.set(t.id, t.translatedText);
       }
-      this.lastPageText.translations = [...merged].map(([id, translatedText]) => ({ id, translatedText }));
+      session.lastPageText.translations = [...merged].map(([id, translatedText]) => ({ id, translatedText }));
     }
-    this.postMessage({
-      type: 'sync-page-translation',
-      pageNumber,
-      translations,
-      streaming,
-      progress
-    });
+    if (this.sessionStore.isActive(uri)) {
+      this.postMessage({
+        type: 'sync-page-translation',
+        pageNumber,
+        translations,
+        streaming,
+        progress
+      });
+    }
   }
 
-  syncBibliography(bibliography: Array<{ key: string; text: string; pageNumber: number }>): void {
-    this.lastBibliography = bibliography;
-    this.postMessage({
-      type: 'sync-bibliography',
-      bibliography
-    });
+  syncBibliography(uri: string, bibliography: SessionBibliography): void {
+    const session = this.sessionStore.get(uri);
+    if (!session) return;
+    session.lastBibliography = bibliography;
+    if (this.sessionStore.isActive(uri)) {
+      this.postMessage({
+        type: 'sync-bibliography',
+        bibliography
+      });
+    }
   }
 
 
@@ -405,35 +562,7 @@ export class SidePanelProvider {
 
   sendInitState(): void {
     this.syncSettingsState();
-    if (this.lastJournalInfo) {
-      this.postMessage({
-        type: 'update-journal',
-        info: this.lastJournalInfo
-      });
-    }
-    if (this.lastPageText) {
-      this.postMessage({
-        type: 'sync-page-text',
-        pageNumber: this.lastPageText.pageNumber,
-        paragraphs: this.lastPageText.paragraphs,
-        columnsCount: this.lastPageText.columnsCount,
-        translations: this.lastPageText.translations
-      });
-    }
-    if (this.lastBibliography) {
-      this.postMessage({
-        type: 'sync-bibliography',
-        bibliography: this.lastBibliography
-      });
-    }
-    if (this.activePdfUri) {
-      this.postMessage({
-        type: 'set-active-pdf',
-        pdfUri: this.activePdfUri
-      });
-      this.syncHighlights();
-      this.mineru.parse(this.activePdfUri);
-    }
+    this.syncDocumentState(this.sessionStore.getActivePdf());
   }
 
   syncGlossary(): void {
@@ -636,112 +765,182 @@ export class SidePanelProvider {
     vscode.window.showInformationMessage('已停止本地版面服务。');
   }
 
-  public async handlePdfPagesTextResult(paragraphs: Array<{ id: string; text: string; page: number }>): Promise<void> {
-    if (!this.currentExportConfig) {
-      return;
-    }
-    const { untranslatedPolicy, format } = this.currentExportConfig;
-    this.currentExportConfig = null;
+  public async handlePdfPagesTextResult(
+    uri: string,
+    paragraphs: Array<{ id: string; text: string; page: number }>,
+    requestId: number
+  ): Promise<void> {
+    const pending = this.sessionStore.get(uri);
+    if (!isExportRequestValid(pending, requestId)) return;
 
-    const total = paragraphs.length;
-    this.postMessage({
-      type: 'export-progress',
-      current: 0,
-      total,
-      stage: 'translating'
-    });
+    const expectedRequestId = requestId;
+    const { untranslatedPolicy, format } = pending.exportConfig;
+    const session: DocumentSession = pending;
+    session.exportConfig = null;
 
-    const compiledParagraphs: Array<{ original: string; translated: string; page: number }> = [];
+    const isStillValid = () =>
+      this.sessionStore.get(uri) === session &&
+      session.exportRequestId === expectedRequestId;
 
-    for (let i = 0; i < paragraphs.length; i++) {
-      const para = paragraphs[i];
-      let translatedText = '';
+    const isDisplayedTask = () =>
+      this.displayedExportTask !== null &&
+      this.displayedExportTask.uri === uri &&
+      this.displayedExportTask.requestId === expectedRequestId;
 
-      if (para.text.trim()) {
-        const cached = this.translationService.getCachedTranslation(para.text);
-        if (cached) {
-          translatedText = cached;
-        } else if (untranslatedPolicy === 'translate') {
-          try {
-            const res = await this.translationService.translate(para.text);
-            translatedText = res.text;
-            if (!res.cached) {
-              await new Promise(resolve => setTimeout(resolve, 200));
-            }
-          } catch (err) {
-            console.error(`Export translation error for: ${para.text}`, err);
-          }
+    const clearDisplayedTask = () => {
+      if (isDisplayedTask()) {
+        this.displayedExportTask = null;
+      }
+    };
+
+    const resetDisplayedProgress = () => {
+      if (isDisplayedTask()) {
+        this.displayedExportTask = null;
+        if (this.panel) {
+          this.panel.webview.html = this.getHtml(this.panel.webview);
         }
       }
+    };
 
-      compiledParagraphs.push({
-        original: para.text,
-        translated: translatedText,
-        page: para.page
-      });
-
+    const postProgress = (
+      current: number,
+      total: number,
+      stage: 'extracting' | 'translating' | 'compiling',
+      pageNumber?: number
+    ) => {
+      if (!isStillValid() || !this.sessionStore.isActive(uri)) return;
+      if (expectedRequestId !== null) {
+        this.displayedExportTask = { uri, requestId: expectedRequestId };
+      }
       this.postMessage({
         type: 'export-progress',
-        current: i + 1,
+        current,
         total,
-        stage: 'translating',
-        pageNumber: para.page
+        stage,
+        pageNumber
       });
-    }
+    };
 
-    this.postMessage({
-      type: 'export-progress',
-      current: total,
-      total,
-      stage: 'compiling'
-    });
-
-    let content = '';
-    let lastPage = -1;
-    for (const para of compiledParagraphs) {
-      if (para.page !== lastPage) {
-        lastPage = para.page;
-        content += `\n\n<!-- Page ${lastPage} -->\n\n`;
+    try {
+      const total = paragraphs.length;
+      if (total === 0) {
+        resetDisplayedProgress();
+        return;
       }
 
-      const orig = para.original.trim();
-      const trans = para.translated.trim();
+      postProgress(0, total, 'translating');
 
-      if (!orig) continue;
+      const compiledParagraphs: Array<{ original: string; translated: string; page: number }> = [];
 
-      if (format === 'bilingual') {
-        if (trans) {
-          content += `${orig}\n\n${trans}\n\n`;
-        } else {
-          content += `${orig}\n\n`;
+      for (let i = 0; i < paragraphs.length; i++) {
+        if (!isStillValid()) {
+          return;
         }
-      } else if (format === 'chinese') {
-        if (trans) {
-          const hashMatch = orig.match(/^(#+)\s+/);
-          if (hashMatch) {
-            const hashes = hashMatch[1];
-            const cleanTrans = trans.replace(/^#+\s+/, '');
-            content += `${hashes} ${cleanTrans}\n\n`;
-          } else {
-            content += `${trans}\n\n`;
+        const para = paragraphs[i];
+        let translatedText = '';
+
+        if (para.text.trim()) {
+          const cached = this.translationService.getCachedTranslation(para.text);
+          if (cached) {
+            translatedText = cached;
+          } else if (untranslatedPolicy === 'translate') {
+            try {
+              const res = await this.translationService.translate(para.text);
+              if (!isStillValid()) {
+                return;
+              }
+              translatedText = res.text;
+              if (!res.cached) {
+                await new Promise(resolve => setTimeout(resolve, 200));
+              }
+            } catch (err) {
+              console.error(`Export translation error for: ${para.text}`, err);
+            }
           }
-        } else {
-          content += `${orig}\n\n`;
         }
-      } else { // 'markdown' (Bilingual with quotes)
-        if (trans) {
-          content += `**原文**:\n> ${orig.replace(/\n/g, '\n> ')}\n\n**译文**:\n${trans}\n\n---\n\n`;
-        } else {
-          content += `**原文**:\n> ${orig.replace(/\n/g, '\n> ')}\n\n`;
+
+        if (!isStillValid()) {
+          return;
+        }
+
+        compiledParagraphs.push({
+          original: para.text,
+          translated: translatedText,
+          page: para.page
+        });
+
+        postProgress(i + 1, total, 'translating', para.page);
+      }
+
+      if (!isStillValid()) {
+        return;
+      }
+      postProgress(total, total, 'compiling');
+
+      let content = '';
+      let lastPage = -1;
+      for (const para of compiledParagraphs) {
+        if (para.page !== lastPage) {
+          lastPage = para.page;
+          content += `\n\n<!-- Page ${lastPage} -->\n\n`;
+        }
+
+        const orig = para.original.trim();
+        const trans = para.translated.trim();
+
+        if (!orig) continue;
+
+        if (format === 'bilingual') {
+          if (trans) {
+            content += `${orig}\n\n${trans}\n\n`;
+          } else {
+            content += `${orig}\n\n`;
+          }
+        } else if (format === 'chinese') {
+          if (trans) {
+            const hashMatch = orig.match(/^(#+)\s+/);
+            if (hashMatch) {
+              const hashes = hashMatch[1];
+              const cleanTrans = trans.replace(/^#+\s+/, '');
+              content += `${hashes} ${cleanTrans}\n\n`;
+            } else {
+              content += `${trans}\n\n`;
+            }
+          } else {
+            content += `${orig}\n\n`;
+          }
+        } else { // 'markdown' (Bilingual with quotes)
+          if (trans) {
+            content += `**原文**:\n> ${orig.replace(/\n/g, '\n> ')}\n\n**译文**:\n${trans}\n\n---\n\n`;
+          } else {
+            content += `**原文**:\n> ${orig.replace(/\n/g, '\n> ')}\n\n`;
+          }
         }
       }
-    }
 
-    const doc = await vscode.workspace.openTextDocument({
-      content: content.trim(),
-      language: 'markdown'
-    });
-    await vscode.window.showTextDocument(doc);
+      if (!isStillValid()) {
+        return;
+      }
+
+      const trimmedContent = content.trim();
+      clearDisplayedTask();
+
+      if (!this.sessionStore.isActive(uri)) {
+        session.pendingExport = { requestId: expectedRequestId, content: trimmedContent };
+        return;
+      }
+
+      await this.openExportedContent(uri, session, expectedRequestId, trimmedContent);
+    } catch (err) {
+      console.error('Export failed:', err);
+      resetDisplayedProgress();
+    } finally {
+      clearDisplayedTask();
+      if (session.exportRequestId === expectedRequestId) {
+        session.exportRequestId = null;
+        session.exportConfig = null;
+      }
+    }
   }
 
   private async handleAiExplain(text: string): Promise<AiExplainPayload> {

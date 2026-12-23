@@ -77,6 +77,7 @@ export interface TranslationHistoryEntry {
 export interface SelectionHighlight {
   id: string;
   pdfUri: string;
+  pdfFingerprint?: string;
   pageNumber: number;
   paragraphId: string;
   text: string;

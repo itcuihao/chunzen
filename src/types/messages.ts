@@ -7,6 +7,11 @@ import { GeneralSettings, JournalSource, LayoutConfig, MineruConfig } from './co
 
 export interface ReadyMessage { type: 'ready'; }
 
+export interface PdfFingerprintMessage {
+  type: 'pdf-fingerprint';
+  fingerprint: string;
+}
+
 export interface DoiFoundMessage {
   type: 'doi-found';
   doi?: string;
@@ -76,6 +81,7 @@ export interface PageImageCapturedMessage {
 
 export interface PdfPagesTextResultMessage {
   type: 'pdf-pages-text-result';
+  requestId: number;
   paragraphs: Array<{ id: string; text: string; page: number }>;
 }
 
@@ -86,6 +92,7 @@ export interface PdfBibliographyExtractedMessage {
 
 export type PdfViewerToExtMessage =
   | ReadyMessage
+  | PdfFingerprintMessage
   | DoiFoundMessage
   | TranslatePageParagraphsMessage
   | PageTextLoadedMessage
@@ -116,7 +123,7 @@ export interface TranslateErrorMessage {
 
 export interface UpdateJournalMessage {
   type: 'update-journal';
-  info: JournalInfo;
+  info: JournalInfo | null;
 }
 
 export interface InitStateMessage {

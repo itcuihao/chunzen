@@ -105,7 +105,11 @@ async function loadPdfDocument() {
     pageTotalEl.textContent = totalPagesText;
     hudPageTotal.textContent = totalPagesText;
 
-    // 尽早通知扩展端就绪（同步主题/渲染倍率配置与右侧面板）
+    // 尽早通知扩展端文档指纹与就绪（同步主题/渲染倍率配置、高亮与右侧面板）
+    const fingerprint = pdfDoc.fingerprints?.[0]?.trim();
+    if (fingerprint) {
+      vscode.postMessage({ type: 'pdf-fingerprint', fingerprint });
+    }
     vscode.postMessage({ type: 'ready' });
 
     // 元数据与目录树不阻塞首屏渲染，改为后台并发读取
@@ -1187,10 +1191,12 @@ window.addEventListener('message', event => {
       break;
     }
     case 'get-pdf-pages-text': {
+      const requestId = typeof message.requestId === 'number' ? message.requestId : undefined;
       (async () => {
         if (!pdfDoc) {
           vscode.postMessage({
             type: 'pdf-pages-text-result',
+            requestId,
             paragraphs: []
           });
           return;
@@ -1233,6 +1239,7 @@ window.addEventListener('message', event => {
           }
           vscode.postMessage({
             type: 'pdf-pages-text-result',
+            requestId,
             paragraphs
           });
         } catch (err: unknown) {
@@ -1240,6 +1247,7 @@ window.addEventListener('message', event => {
           console.error('[PDF Viewer] Background extraction error:', msg);
           vscode.postMessage({
             type: 'pdf-pages-text-result',
+            requestId,
             paragraphs: []
           });
         }

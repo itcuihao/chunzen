@@ -7,6 +7,9 @@ import { JournalService } from './services/journalService';
 import { GlossaryService } from './services/glossaryService';
 import { HistoryService } from './services/historyService';
 import { ConfigService } from './services/configService';
+import { DocumentSessionStore } from './services/documentSessionStore';
+
+let activeJournalService: JournalService | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
   console.log('春蝉插件已激活');
@@ -14,15 +17,18 @@ export function activate(context: vscode.ExtensionContext) {
   // 初始化服务
   const glossaryService = new GlossaryService(context);
   const translationService = new TranslationService(context, glossaryService);
-  const journalService = new JournalService();
+  const journalService = new JournalService(context);
+  activeJournalService = journalService;
   const historyService = new HistoryService(context);
   const configService = new ConfigService();
+  const sessionStore = new DocumentSessionStore();
   const sidePanel = new SidePanelProvider(
     context,
     translationService,
     glossaryService,
     historyService,
-    configService
+    configService,
+    sessionStore
   );
 
   // 注册 PDF 自定义编辑器
@@ -32,14 +38,15 @@ export function activate(context: vscode.ExtensionContext) {
     journalService,
     sidePanel,
     historyService,
-    configService
+    configService,
+    sessionStore
   );
 
   sidePanel.onTranslatePageRequested = async (pageNumber, paragraphs) => {
     await pdfProvider.translateActivePage(pageNumber, paragraphs);
   };
-  sidePanel.onGetPdfPagesTextRequested = (scope, customRange) => {
-    pdfProvider.getPdfPagesText(scope, customRange);
+  sidePanel.onGetPdfPagesTextRequested = (pdfUri, requestId, scope, customRange) => {
+    pdfProvider.getPdfPagesText(pdfUri, requestId, scope, customRange);
   };
   sidePanel.onRefreshPageTextRequested = async () => {
     await pdfProvider.refreshActivePageText();
@@ -199,6 +206,7 @@ export function activate(context: vscode.ExtensionContext) {
   }
 }
 
-export function deactivate() {
+export function deactivate(): Promise<void> | undefined {
   console.log('春蝉插件已停用');
+  return activeJournalService?.flush();
 }

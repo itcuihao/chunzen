@@ -1,0 +1,155 @@
+// Pure module: per-document session state isolation (no vscode dependency)
+
+import type { JournalInfo } from '../types/models';
+import type {
+  ExportDocMessage,
+  SyncBibliographyMessage,
+  SyncPageTextMessage,
+} from '../types/messages';
+
+export type SessionPageText = Omit<SyncPageTextMessage, 'type'>;
+export type SessionBibliography = SyncBibliographyMessage['bibliography'];
+export type SessionExportConfig = Pick<
+  ExportDocMessage,
+  'untranslatedPolicy' | 'format' | 'documentName'
+>;
+
+export interface PendingExportResult {
+  requestId: number;
+  content: string;
+}
+
+export interface DocumentSession {
+  lastPageText: SessionPageText | null;
+  lastJournalInfo: JournalInfo | null;
+  lastBibliography: SessionBibliography;
+  exportConfig: SessionExportConfig | null;
+  exportRequestId: number | null;
+  lastExportRequestId: number | null;
+  pendingExport: PendingExportResult | null;
+  fingerprint?: string;
+  pageTranslateRunId: number;
+}
+
+export function mergePageTextWithPreservedTranslations(
+  prev: SessionPageText | null,
+  next: SessionPageText
+): SessionPageText {
+  const merged = new Map<string, NonNullable<SessionPageText['translations']>[number]>();
+  if (prev?.pageNumber === next.pageNumber && prev.translations?.length) {
+    const oldText = new Map(prev.paragraphs.map(p => [p.id, p.text]));
+    const unchanged = new Set(
+      next.paragraphs.filter(p => oldText.get(p.id) === p.text).map(p => p.id)
+    );
+    for (const translation of prev.translations) {
+      if (unchanged.has(translation.id)) merged.set(translation.id, translation);
+    }
+  }
+  for (const translation of next.translations ?? []) {
+    merged.set(translation.id, translation);
+  }
+  return merged.size ? { ...next, translations: [...merged.values()] } : next;
+}
+
+export function isExportRequestValid(
+  session: DocumentSession | undefined,
+  requestId: number | undefined
+): session is DocumentSession & { exportConfig: SessionExportConfig } {
+  return !!session?.exportConfig &&
+    session.exportRequestId !== null &&
+    session.exportRequestId === requestId;
+}
+
+export function matchesSessionPageParagraphs(
+  lastPageText: SessionPageText | null,
+  pageNumber: number,
+  paragraphs: ReadonlyArray<{ id: string; text: string }>
+): boolean {
+  if (!lastPageText || lastPageText.pageNumber !== pageNumber || paragraphs.length === 0) {
+    return false;
+  }
+  const pageText = new Map(lastPageText.paragraphs.map(p => [p.id, p.text]));
+  return paragraphs.every(({ id, text }) => pageText.has(id) && pageText.get(id) === text);
+}
+
+export function hasPageParagraphsChanged(
+  prev: Pick<SessionPageText, 'pageNumber' | 'paragraphs'>,
+  next: Pick<SessionPageText, 'pageNumber' | 'paragraphs'>
+): boolean {
+  if (prev.pageNumber !== next.pageNumber) {
+    return true;
+  }
+  if (prev.paragraphs.length !== next.paragraphs.length) {
+    return true;
+  }
+  for (let i = 0; i < prev.paragraphs.length; i++) {
+    const prevPara = prev.paragraphs[i];
+    const nextPara = next.paragraphs[i];
+    if (prevPara.id !== nextPara.id || prevPara.text !== nextPara.text) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function createEmptySession(): DocumentSession {
+  return {
+    lastPageText: null,
+    lastJournalInfo: null,
+    lastBibliography: [],
+    exportConfig: null,
+    exportRequestId: null,
+    lastExportRequestId: null,
+    pendingExport: null,
+    fingerprint: undefined,
+    pageTranslateRunId: 0,
+  };
+}
+
+export class DocumentSessionStore {
+  private readonly sessions = new Map<string, DocumentSession>();
+  private activePdfUri?: string;
+
+  getOrCreate(uri: string): DocumentSession {
+    let session = this.sessions.get(uri);
+    if (!session) {
+      session = createEmptySession();
+      this.sessions.set(uri, session);
+    }
+    return session;
+  }
+
+  get(uri: string): DocumentSession | undefined {
+    return this.sessions.get(uri);
+  }
+
+  setActivePdf(uri?: string): void {
+    this.activePdfUri = uri || undefined;
+  }
+
+  getActivePdf(): string | undefined {
+    return this.activePdfUri;
+  }
+
+  isActive(uri: string): boolean {
+    return Boolean(uri) && this.activePdfUri === uri;
+  }
+
+  nextRunId(uri: string): number {
+    const session = this.getOrCreate(uri);
+    session.pageTranslateRunId += 1;
+    return session.pageTranslateRunId;
+  }
+
+  isCurrentRun(uri: string, runId: number): boolean {
+    const session = this.sessions.get(uri);
+    return session !== undefined && session.pageTranslateRunId === runId;
+  }
+
+  remove(uri: string): void {
+    this.sessions.delete(uri);
+    if (this.activePdfUri === uri) {
+      this.activePdfUri = undefined;
+    }
+  }
+}

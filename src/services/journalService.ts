@@ -1,66 +1,234 @@
-import { JournalInfo } from '../types';
+import * as vscode from 'vscode';
+import type { JournalInfo } from '../types';
+import type { JournalSourceType } from '../types/config';
 import { customFetch } from '../utils/fetch';
+import {
+  JOURNAL_CACHE_DEFAULT_LIMIT,
+  JOURNAL_CACHE_TTL_MS,
+  type JournalCacheMap,
+  decodeCache,
+  encodeCache,
+  makeKey,
+  pruneCache,
+  putCache,
+  readCache,
+} from './journalCache';
+
+const JOURNAL_CACHE_FILE = 'journal-cache.json';
+const JOURNAL_CACHE_DEBOUNCE_MS = 500;
 
 /**
  * 期刊信息查询服务
- * 支持数据源：科研通 (AbleSci)、LetPub — 并支持双向自动灾备容灾
+ * 支持数据源：科研通 (AbleSci)、LetPub — 并支持双向自动灾备容灾与可选磁盘 TTL 缓存
  */
 export class JournalService {
-  // 内存缓存（数据源:查询词 → 信息）
-  private cache = new Map<string, JournalInfo>();
+  private cache: JournalCacheMap = new Map();
+  private persistPath?: vscode.Uri;
+  private loadPromise?: Promise<void>;
+  private inFlight = new Map<string, Promise<JournalInfo | undefined>>();
+  private cacheGeneration = 0;
+  private dirty = false;
+  private saveTimer?: ReturnType<typeof setTimeout>;
+  private writeQueue: Promise<void> = Promise.resolve();
+
+  constructor(context?: vscode.ExtensionContext) {
+    if (context) {
+      this.persistPath = vscode.Uri.joinPath(
+        context.globalStorageUri,
+        JOURNAL_CACHE_FILE
+      );
+      this.loadPromise = this.loadFromDisk();
+    }
+  }
+
+  private async ensureLoaded(): Promise<void> {
+    if (this.loadPromise) {
+      await this.loadPromise;
+    }
+  }
+
+  private async loadFromDisk(): Promise<void> {
+    if (!this.persistPath) return;
+    const generationAtStart = this.cacheGeneration;
+    try {
+      const data = await vscode.workspace.fs.readFile(this.persistPath);
+      const parsed: unknown = JSON.parse(Buffer.from(data).toString('utf-8'));
+      if (generationAtStart !== this.cacheGeneration) return;
+      const now = Date.now();
+      const loaded = decodeCache(parsed, now, JOURNAL_CACHE_DEFAULT_LIMIT, JOURNAL_CACHE_TTL_MS);
+      if (loaded.size === 0) return;
+
+      // 合并磁盘缓存到当前内存缓存（内存新写入优先）
+      let merged = loaded;
+      for (const [key, entry] of this.cache.entries()) {
+        merged = putCache(merged, key, entry.info, entry.savedAt, JOURNAL_CACHE_DEFAULT_LIMIT, JOURNAL_CACHE_TTL_MS);
+      }
+      this.cache = pruneCache(merged, now, JOURNAL_CACHE_DEFAULT_LIMIT, JOURNAL_CACHE_TTL_MS);
+    } catch {
+      // 文件不存在、损坏或读取失败，降级为空缓存
+    }
+  }
+
+  private scheduleSave(): void {
+    if (!this.persistPath) return;
+    this.dirty = true;
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+    }
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = undefined;
+      this.enqueueWrite();
+    }, JOURNAL_CACHE_DEBOUNCE_MS);
+  }
+
+  private enqueueWrite(): Promise<void> {
+    if (!this.persistPath || !this.dirty) {
+      return this.writeQueue;
+    }
+    const targetPath = this.persistPath;
+    const run = async () => {
+      if (!this.dirty) return;
+      this.dirty = false;
+      const now = Date.now();
+      this.cache = pruneCache(this.cache, now, JOURNAL_CACHE_DEFAULT_LIMIT, JOURNAL_CACHE_TTL_MS);
+      const payload = JSON.stringify(encodeCache(this.cache));
+      try {
+        await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(targetPath, '..'));
+        await vscode.workspace.fs.writeFile(targetPath, Buffer.from(payload, 'utf-8'));
+      } catch {
+        // 写入失败保留脏标记，不影响查询
+        this.dirty = true;
+      }
+    };
+    this.writeQueue = this.writeQueue.then(run, run);
+    return this.writeQueue;
+  }
+
+  /**
+   * 立即取消防抖定时器并等待待写快照落盘
+   */
+  async flush(): Promise<void> {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = undefined;
+    }
+    await this.enqueueWrite();
+  }
+
+  private readEntry(key: string, now: number): JournalInfo | undefined {
+    const hit = readCache(this.cache, key, now, JOURNAL_CACHE_TTL_MS);
+    if (hit) return hit;
+    if (this.cache.has(key)) {
+      // 存在但已过期/非法，清理并安排持久化
+      this.cache = pruneCache(this.cache, now, JOURNAL_CACHE_DEFAULT_LIMIT, JOURNAL_CACHE_TTL_MS);
+      this.scheduleSave();
+    }
+    return undefined;
+  }
+
+  private fetchWithDedupe(
+    source: JournalSourceType,
+    queryStr: string,
+    generation: number
+  ): Promise<JournalInfo | undefined> {
+    const key = `${generation}:${makeKey(source, queryStr)}`;
+    if (generation !== this.cacheGeneration) {
+      return Promise.resolve(undefined);
+    }
+    const existing = this.inFlight.get(key);
+    if (existing) {
+      return existing;
+    }
+    const request = (
+      source === 'ablesci'
+        ? this.fetchFromAblesci(queryStr)
+        : this.fetchFromLetpub(queryStr)
+    ).finally(() => {
+      if (this.inFlight.get(key) === request) {
+        this.inFlight.delete(key);
+      }
+    });
+    this.inFlight.set(key, request);
+    return request;
+  }
 
   /**
    * 按期刊名或 ISSN 查询期刊信息，优先使用设定的 source，出错或查无时自动 fallback
    */
-  async query(journalNameOrIssn: string, preferredSource: 'ablesci' | 'letpub' = 'ablesci'): Promise<JournalInfo | undefined> {
+  async query(journalNameOrIssn: string, preferredSource: JournalSourceType = 'ablesci'): Promise<JournalInfo | undefined> {
     const queryStr = journalNameOrIssn.trim();
     if (!queryStr) return undefined;
 
-    const cacheKey = `${preferredSource}:${queryStr.toLowerCase()}`;
-    if (this.cache.has(cacheKey)) {
-      return this.cache.get(cacheKey);
+    const generationAtStart = this.cacheGeneration;
+    await this.ensureLoaded();
+    if (this.cacheGeneration !== generationAtStart) {
+      return undefined;
+    }
+    const now = Date.now();
+
+    const cacheKey = makeKey(preferredSource, queryStr);
+    const cached = this.readEntry(cacheKey, now);
+    if (cached) {
+      return cached;
+    }
+
+    const fallbackSource: JournalSourceType = preferredSource === 'ablesci' ? 'letpub' : 'ablesci';
+    const fallbackCacheKey = makeKey(fallbackSource, queryStr);
+    const fallbackCached = this.readEntry(fallbackCacheKey, now);
+    if (fallbackCached) {
+      return fallbackCached;
     }
 
     console.log(`[ChunZen] 查询期刊信息: "${queryStr}", 首选数据源: ${preferredSource}`);
 
     try {
-      let info: JournalInfo | undefined;
-      if (preferredSource === 'ablesci') {
-        info = await this.fetchFromAblesci(queryStr);
-      } else {
-        info = await this.fetchFromLetpub(queryStr);
+      if (this.cacheGeneration !== generationAtStart) {
+        return undefined;
       }
-
+      const info = await this.fetchWithDedupe(preferredSource, queryStr, generationAtStart);
+      if (this.cacheGeneration !== generationAtStart) {
+        return undefined;
+      }
       if (info) {
-        this.cache.set(cacheKey, info);
-        return info;
+        this.cache = putCache(this.cache, cacheKey, info, Date.now(), JOURNAL_CACHE_DEFAULT_LIMIT, JOURNAL_CACHE_TTL_MS);
+        this.scheduleSave();
+        return { ...info };
       }
     } catch (err) {
+      if (this.cacheGeneration !== generationAtStart) {
+        return undefined;
+      }
       console.warn(`[ChunZen] 首选数据源 ${preferredSource} 查询异常:`, err);
     }
 
-    // 容灾机制：首选失败或无结果，尝试备用数据源
-    const fallbackSource = preferredSource === 'ablesci' ? 'letpub' : 'ablesci';
-    const fallbackCacheKey = `${fallbackSource}:${queryStr.toLowerCase()}`;
-    
-    if (this.cache.has(fallbackCacheKey)) {
-      return this.cache.get(fallbackCacheKey);
+    if (this.cacheGeneration !== generationAtStart) {
+      return undefined;
     }
 
+    // 首选请求期间其他查询可能已写入备用源，补写首选键时保留原有效期。
+    const fallbackNow = Date.now();
+    const latest = this.readEntry(fallbackCacheKey, fallbackNow);
+    if (latest) {
+      const entry = this.cache.get(fallbackCacheKey)!;
+      this.cache = pruneCache(new Map(this.cache).set(cacheKey, entry), fallbackNow);
+      this.scheduleSave();
+      return latest;
+    }
+
+    // 容灾机制：首选失败或无结果，尝试备用数据源
     console.log(`[ChunZen] 尝试备用数据源: ${fallbackSource}`);
     try {
-      let info: JournalInfo | undefined;
-      if (fallbackSource === 'ablesci') {
-        info = await this.fetchFromAblesci(queryStr);
-      } else {
-        info = await this.fetchFromLetpub(queryStr);
+      const info = await this.fetchWithDedupe(fallbackSource, queryStr, generationAtStart);
+      if (this.cacheGeneration !== generationAtStart) {
+        return undefined;
       }
-
       if (info) {
-        this.cache.set(fallbackCacheKey, info);
-        // 也同步存入首选的缓存，防止下次重复请求
-        this.cache.set(cacheKey, info);
-        return info;
+        const savedAt = Date.now();
+        let next = putCache(this.cache, fallbackCacheKey, info, savedAt, JOURNAL_CACHE_DEFAULT_LIMIT, JOURNAL_CACHE_TTL_MS);
+        next = putCache(next, cacheKey, info, savedAt, JOURNAL_CACHE_DEFAULT_LIMIT, JOURNAL_CACHE_TTL_MS);
+        this.cache = next;
+        this.scheduleSave();
+        return { ...info };
       }
     } catch (err) {
       console.warn(`[ChunZen] 备用数据源 ${fallbackSource} 查询也异常:`, err);
@@ -352,6 +520,9 @@ export class JournalService {
   }
 
   clearCache(): void {
-    this.cache.clear();
+    this.cacheGeneration += 1;
+    this.cache = new Map();
+    this.inFlight.clear();
+    this.scheduleSave();
   }
 }
