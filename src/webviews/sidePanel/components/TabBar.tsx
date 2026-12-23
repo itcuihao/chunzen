@@ -1,17 +1,19 @@
 import { FunctionComponent } from 'react';
 import { useStore, TabId } from '../store';
+import { useI18n, type MessageKey } from '../i18n';
 import { ExportButton } from './ExportButton';
 
-const tabs: Array<{ id: TabId; label: string }> = [
-  { id: 'translation', label: '翻译' },
-  { id: 'journal', label: '期刊信息' },
-  { id: 'glossary', label: '术语表' },
-  { id: 'settings', label: '设置' }
+const tabs: Array<{ id: TabId; labelKey: MessageKey }> = [
+  { id: 'translation', labelKey: 'tabs.translation' },
+  { id: 'journal', labelKey: 'tabs.journal' },
+  { id: 'glossary', labelKey: 'tabs.glossary' },
+  { id: 'settings', labelKey: 'tabs.settings' }
 ];
 
 export const TabBar: FunctionComponent = () => {
   const activeTab = useStore((state) => state.activeTab);
   const setActiveTab = useStore((state) => state.setActiveTab);
+  const { t } = useI18n();
 
   return (
     <nav className="flex items-center justify-between border-b border-border bg-background px-3 py-1 flex-shrink-0 z-10 shadow-sm">
@@ -28,7 +30,7 @@ export const TabBar: FunctionComponent = () => {
                   : 'text-secondary-foreground hover:text-foreground hover:bg-secondary-hover/50'
               }`}
             >
-              {tab.label}
+              {t(tab.labelKey)}
               {isActive && (
                 <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-primary rounded-full" />
               )}

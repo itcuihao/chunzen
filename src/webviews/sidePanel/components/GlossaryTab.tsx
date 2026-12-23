@@ -1,6 +1,7 @@
 import { FunctionComponent, useState } from 'react';
 import { useStore } from '../store';
 import { postMessage } from '../vscode';
+import { useI18n, type TranslateFn } from '../i18n';
 import { GlossaryEntry } from '../../../types/models';
 import { TARGET_LANGUAGES, normalizeTargetLanguage, resolveGlossaryTargetLanguage, type TargetLanguage } from '../../../services/engines/targetLanguages';
 import { Plus, Search, ArrowRight, Edit2, Trash2, X, Check, BookMarked, HelpCircle, Upload, RotateCcw, ChevronDown } from 'lucide-react';
@@ -23,7 +24,46 @@ function getCategoryBadgeClass(category: string): string {
   }
 }
 
+function categoryLabel(category: string | undefined, t: TranslateFn): string {
+  switch (category || '其他') {
+    case '计算机与人工智能':
+      return t('glossary.category.ai');
+    case '生物医学':
+      return t('glossary.category.biomed');
+    case '化学':
+      return t('glossary.category.chem');
+    case '物理学':
+      return t('glossary.category.physics');
+    case '通用学术':
+      return t('glossary.category.general');
+    case '其他':
+      return t('glossary.category.other');
+    default:
+      return category as string;
+  }
+}
+
+function categoryShortLabel(category: string | undefined, t: TranslateFn): string {
+  switch (category || '其他') {
+    case '计算机与人工智能':
+      return t('glossary.category.aiShort');
+    case '通用学术':
+      return t('glossary.category.generalShort');
+    case '生物医学':
+      return t('glossary.category.biomed');
+    case '化学':
+      return t('glossary.category.chem');
+    case '物理学':
+      return t('glossary.category.physics');
+    case '其他':
+      return t('glossary.category.other');
+    default:
+      return category as string;
+  }
+}
+
 export const GlossaryTab: FunctionComponent = () => {
+  const { t } = useI18n();
   const currentTargetLanguage = normalizeTargetLanguage(useStore((state) => state.targetLanguage));
   const [showEditor, setShowEditor] = useState(false);
   const [source, setSource] = useState('');
@@ -112,7 +152,7 @@ export const GlossaryTab: FunctionComponent = () => {
               backgroundColor: 'var(--bg-section)',
               color: 'var(--text-primary)',
             }}
-            placeholder="搜索学术术语..."
+            placeholder={t('glossary.searchPlaceholder')}
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
           />
@@ -121,7 +161,7 @@ export const GlossaryTab: FunctionComponent = () => {
           onClick={() => {
             postMessage({ type: 'import-glossary' });
           }}
-          title="批量导入术语表"
+          title={t('glossary.importTitle')}
           className="p-2 rounded-md border border-border bg-secondary/25 text-secondary-foreground hover:text-foreground hover:bg-secondary/40 active:scale-95 transition-all duration-150 cursor-pointer flex-shrink-0"
         >
           <Upload className="w-3.5 h-3.5" />
@@ -130,7 +170,7 @@ export const GlossaryTab: FunctionComponent = () => {
           onClick={() => {
             postMessage({ type: 'restore-default-glossary' });
           }}
-          title="恢复默认常用术语库"
+          title={t('glossary.restoreTitle')}
           className="p-2 rounded-md border border-border bg-secondary/25 text-secondary-foreground hover:text-foreground hover:bg-secondary/40 active:scale-95 transition-all duration-150 cursor-pointer flex-shrink-0"
         >
           <RotateCcw className="w-3.5 h-3.5" />
@@ -143,14 +183,14 @@ export const GlossaryTab: FunctionComponent = () => {
           className="flex items-center gap-1 px-3 py-2 text-xs font-semibold rounded-md bg-primary text-primary-foreground hover:bg-primary-hover shadow-sm transition-colors cursor-pointer flex-shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
-          新增
+          {t('glossary.add')}
         </button>
       </div>
 
       {/* Category Filter Chips */}
       <div className="flex gap-1.5 overflow-x-auto pb-1.5 scrollbar-thin select-none max-w-full">
         {['全部', '计算机与人工智能', '生物医学', '化学', '物理学', '通用学术', '其他'].map(cat => {
-          const shortName = cat === '计算机与人工智能' ? 'AI/计算机' : cat === '通用学术' ? '通用' : cat;
+          const shortName = cat === '全部' ? t('glossary.category.all') : categoryShortLabel(cat, t);
           const isActive = selectedCategory === cat;
           return (
             <button
@@ -172,7 +212,7 @@ export const GlossaryTab: FunctionComponent = () => {
       <div className="flex gap-1.5 overflow-x-auto pb-1.5 scrollbar-thin select-none max-w-full">
         {(['全部', ...TARGET_LANGUAGES.map((def) => def.code)] as Array<'全部' | TargetLanguage>).map((lang) => {
           const label = lang === '全部'
-            ? '全部语言'
+            ? t('glossary.allLanguages')
             : TARGET_LANGUAGES.find((def) => def.code === lang)?.label || lang;
           const isActive = selectedLang === lang;
           return (
@@ -197,7 +237,7 @@ export const GlossaryTab: FunctionComponent = () => {
           <div className="flex items-center gap-2 pb-2 border-b border-border/40">
             <BookMarked className="w-4 h-4 text-accent" />
             <span className="text-xs font-bold text-foreground">
-              {editingTerm ? '编辑学术术语' : '新增学术术语'}
+              {editingTerm ? t('glossary.editTitle') : t('glossary.addTitle')}
             </span>
           </div>
           
@@ -205,14 +245,14 @@ export const GlossaryTab: FunctionComponent = () => {
             <input
               type="text"
               className="w-full px-3 py-2 text-xs rounded border border-border bg-background placeholder-secondary-foreground/45 text-foreground outline-none focus:border-accent transition-all font-mono"
-              placeholder="英文学术术语 (如: Self-Attention)"
+              placeholder={t('glossary.sourcePlaceholder')}
               value={source}
               onChange={(e) => setSource(e.target.value)}
             />
             <input
               type="text"
               className="w-full px-3 py-2 text-xs rounded border border-border bg-background placeholder-secondary-foreground/45 text-foreground outline-none focus:border-accent transition-all"
-              placeholder="中文专业翻译 (如: 自注意力机制)"
+              placeholder={t('glossary.targetPlaceholder')}
               value={target}
               onChange={(e) => setTarget(e.target.value)}
             />
@@ -227,22 +267,21 @@ export const GlossaryTab: FunctionComponent = () => {
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
               >
-                <option value="计算机与人工智能" style={{ backgroundColor: 'var(--bg-section)', color: 'var(--text-primary)' }}>计算机与人工智能</option>
-                <option value="生物医学" style={{ backgroundColor: 'var(--bg-section)', color: 'var(--text-primary)' }}>生物医学</option>
-                <option value="化学" style={{ backgroundColor: 'var(--bg-section)', color: 'var(--text-primary)' }}>化学</option>
-                <option value="物理学" style={{ backgroundColor: 'var(--bg-section)', color: 'var(--text-primary)' }}>物理学</option>
-                <option value="通用学术" style={{ backgroundColor: 'var(--bg-section)', color: 'var(--text-primary)' }}>通用学术</option>
-                <option value="其他" style={{ backgroundColor: 'var(--bg-section)', color: 'var(--text-primary)' }}>其他</option>
+                {['计算机与人工智能', '生物医学', '化学', '物理学', '通用学术', '其他'].map((cat) => (
+                  <option key={cat} value={cat} style={{ backgroundColor: 'var(--bg-section)', color: 'var(--text-primary)' }}>
+                    {categoryLabel(cat, t)}
+                  </option>
+                ))}
               </select>
               <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-secondary-foreground/60 pointer-events-none" />
             </div>
             <div>
               <label className="block text-[9px] font-semibold text-secondary-foreground/70 mb-1">
-                目标语言（仅在该语言下注入此术语）
+                {t('glossary.targetLanguageLabel')}
               </label>
               <div className="relative">
                 <select
-                  aria-label="术语目标语言"
+                  aria-label={t('glossary.targetLanguageAria')}
                   className="w-full px-3 py-2 text-xs rounded border border-border outline-none focus:border-accent transition-all cursor-pointer appearance-none pr-10"
                   style={{
                     backgroundColor: 'var(--bg-section)',
@@ -269,14 +308,14 @@ export const GlossaryTab: FunctionComponent = () => {
               className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded border border-border bg-secondary text-secondary-foreground hover:bg-secondary-hover transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
-              取消
+              {t('common.cancel')}
             </button>
             <button 
               onClick={handleAdd}
               className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded bg-primary text-primary-foreground hover:bg-primary-hover transition-colors cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" />
-              {editingTerm ? '更新' : '确认'}
+              {editingTerm ? t('glossary.update') : t('common.confirm')}
             </button>
           </div>
         </div>
@@ -288,7 +327,7 @@ export const GlossaryTab: FunctionComponent = () => {
           <div className="flex flex-col items-center justify-center py-8 text-center text-secondary-foreground/60 border border-dashed border-border rounded-lg bg-card/5">
             <HelpCircle className="w-8 h-8 mb-2 opacity-35 text-secondary-foreground" />
             <p className="text-xs">
-              {glossaryTerms.length === 0 ? '暂无术语，点击添加以优化翻译结果' : '未找到匹配的术语'}
+              {glossaryTerms.length === 0 ? t('glossary.emptyAdd') : t('glossary.emptySearch')}
             </p>
           </div>
         ) : (
@@ -306,7 +345,7 @@ export const GlossaryTab: FunctionComponent = () => {
                   {term.target}
                 </span>
                 <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${getCategoryBadgeClass(term.category || '其他')}`}>
-                  {term.category === '计算机与人工智能' ? 'AI/计算机' : term.category === '通用学术' ? '通用' : term.category || '其他'}
+                  {categoryShortLabel(term.category, t)}
                 </span>
                 <span className="text-[9px] font-medium px-1.5 py-0.5 rounded-full border border-border/40 bg-secondary/25 text-secondary-foreground/80">
                   {TARGET_LANGUAGES.find((def) => def.code === resolveGlossaryTargetLanguage(term.targetLang))?.label || '简体中文'}
@@ -315,14 +354,14 @@ export const GlossaryTab: FunctionComponent = () => {
               <div className="flex gap-1 ml-2 flex-shrink-0">
                 <button 
                   onClick={() => handleEdit(term)}
-                  title="编辑"
+                  title={t('common.edit')}
                   className="p-1.5 rounded hover:bg-secondary hover:text-accent text-secondary-foreground/60 transition-all cursor-pointer"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
                 </button>
                 <button 
                   onClick={() => handleDelete(term.id)}
-                  title="删除"
+                  title={t('common.delete')}
                   className="p-1.5 rounded hover:bg-secondary hover:text-error text-secondary-foreground/60 transition-all cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />

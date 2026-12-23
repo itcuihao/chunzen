@@ -7,16 +7,16 @@ import { GlossaryService } from '../services/glossaryService';
 import { HistoryService } from '../services/historyService';
 import { ConfigService } from '../services/configService';
 import { HighlightService } from '../services/highlightService';
-import { LayoutConfig } from '../types/config';
+import { LayoutConfig, UiLanguage, ResolvedUiLanguage } from '../types/config';
+import { normalizeUiLanguage } from '../services/uiLanguage';
 import { MineruCoordinator } from './mineruCoordinator';
 import { buildExplainSystemPrompt, parseExplainOutput } from '../services/engines/llmPrompt';
 import { getEngines } from '../services/engines/registry';
 import {
-  getTargetLanguageDefinition,
   normalizeTargetLanguage,
   type TargetLanguage
 } from '../services/engines/targetLanguages';
-import type { AiExplainResultMessage, TargetLanguageResultMessage } from '../types/messages';
+import type { AiExplainResultMessage, TargetLanguageResultMessage, UiLanguageResultMessage } from '../types/messages';
 import {
   type DocumentSession,
   DocumentSessionStore,
@@ -26,7 +26,10 @@ import {
   SessionPageText,
 } from '../services/documentSessionStore';
 
-type AiExplainPayload = Pick<AiExplainResultMessage, 'translation' | 'explanation' | 'notice'>;
+type AiExplainPayload = Pick<
+  AiExplainResultMessage,
+  'translation' | 'explanation' | 'notice' | 'noticeCode' | 'noticeDetail'
+>;
 export interface LanguageSnapshot {
   targetLanguage: TargetLanguage;
   languageEpoch: number;
@@ -133,9 +136,61 @@ export class SidePanelProvider {
     }
     if (success && effective !== requestedLanguage) {
       success = false;
-      message = `目标语言切换未生效：当前配置被更高优先级设置覆盖为「${getTargetLanguageDefinition(effective).label}」`;
+      message = undefined;
+      this.applyEffectiveTargetLanguage(effective, {
+        requestId,
+        success,
+        errorCode: 'overridden',
+        actualTargetLanguage: effective
+      });
+      return;
     }
-    this.applyEffectiveTargetLanguage(effective, { requestId, success, message });
+    this.applyEffectiveTargetLanguage(effective, {
+      requestId,
+      success,
+      ...(success ? {} : { errorCode: 'save-failed' as const, message })
+    });
+  }
+
+  /** 界面语言同步（完全独立于目标语言与翻译 epoch） */
+  getUiLanguageState(): { uiLanguage: UiLanguage; resolvedUiLanguage: ResolvedUiLanguage } {
+    return {
+      uiLanguage: this.configService.getUiLanguage(),
+      resolvedUiLanguage: this.configService.getResolvedUiLanguage()
+    };
+  }
+
+  /** 向侧边栏下发当前界面语言（不触碰任何翻译状态） */
+  syncUiLanguageState(): void {
+    this.postMessage({ type: 'ui-language-changed', ...this.getUiLanguageState() });
+  }
+
+  /** 面板选择界面语言：保存到全局设置后回传实际生效值；不清空译文也不重置目标语言 */
+  private async handleSetUiLanguage(requested: unknown, requestId: string): Promise<void> {
+    const requestedLanguage = normalizeUiLanguage(requested);
+    let success = true;
+    let errorCode: 'save-failed' | 'overridden' | undefined;
+    try {
+      const saved = await this.configService.saveUiLanguage(requestedLanguage);
+      if (saved.uiLanguage !== requestedLanguage) {
+        success = false;
+        errorCode = 'overridden';
+      }
+    } catch (err) {
+      success = false;
+      errorCode = 'save-failed';
+      console.error('[SidePanel] Failed to save ui language:', err);
+    }
+    const state = this.getUiLanguageState();
+    const result: UiLanguageResultMessage = {
+      type: 'ui-language-result',
+      requestId,
+      ...state,
+      success,
+      ...(errorCode ? { errorCode } : {})
+    };
+    this.postMessage(result);
+    this.postMessage({ type: 'ui-language-changed', ...state });
   }
 
   /** VS Code 外部 settings.json 变更：与面板切换走同一协调路径 */
@@ -152,7 +207,13 @@ export class SidePanelProvider {
    */
   private applyEffectiveTargetLanguage(
     effectiveRaw: TargetLanguage,
-    options: { requestId: string; success: boolean; message?: string }
+    options: {
+      requestId: string;
+      success: boolean;
+      message?: string;
+      errorCode?: 'save-failed' | 'overridden';
+      actualTargetLanguage?: TargetLanguage;
+    }
   ): void {
     const effective = normalizeTargetLanguage(effectiveRaw);
     let changed = false;
@@ -179,7 +240,9 @@ export class SidePanelProvider {
       targetLanguage: this.targetLanguage,
       languageEpoch: this.languageEpoch,
       success: options.success,
-      ...(options.message ? { message: options.message } : {})
+      ...(options.message ? { message: options.message } : {}),
+      ...(options.errorCode ? { errorCode: options.errorCode } : {}),
+      ...(options.actualTargetLanguage ? { actualTargetLanguage: options.actualTargetLanguage } : {})
     };
     this.postMessage(result);
 
@@ -416,6 +479,9 @@ export class SidePanelProvider {
       case 'set-target-language':
         await this.handleSetTargetLanguage(msg.targetLanguage, msg.requestId);
         break;
+      case 'set-ui-language':
+        await this.handleSetUiLanguage(msg.uiLanguage, msg.requestId);
+        break;
       case 'set-engine-enabled':
         await this.configService.saveEngineEnabled(msg.engineName, msg.enabled);
         this.syncSettingsState();
@@ -541,10 +607,13 @@ export class SidePanelProvider {
           });
         } catch (err) {
           if (!this.isLanguageSnapshotCurrent(snapshot)) break;
+          const coded = err as { userErrorCode?: 'no-llm-and-mt'; userErrorDetail?: string };
           this.postMessage({
             type: 'ai-explain-result',
             text: msg.text,
             error: err instanceof Error ? err.message : String(err),
+            ...(coded?.userErrorCode ? { errorCode: coded.userErrorCode } : {}),
+            ...(coded?.userErrorDetail ? { errorDetail: coded.userErrorDetail } : {}),
             targetLanguage: snapshot.targetLanguage,
             languageEpoch: snapshot.languageEpoch
           });
@@ -730,7 +799,8 @@ export class SidePanelProvider {
       layoutConfig: this.configService.getLayoutConfig(),
       mineruConfig: this.configService.getMineruConfig(),
       targetLanguage: this.targetLanguage,
-      languageEpoch: this.languageEpoch
+      languageEpoch: this.languageEpoch,
+      ...this.getUiLanguageState()
     });
   }
 
@@ -771,7 +841,8 @@ export class SidePanelProvider {
         engineName,
         profileId: tempConfig?.profileId,
         success: true,
-        message: `翻译成功：${result}`,
+        message: '',
+        translatedText: result,
         elapsedMs: Date.now() - startedAt
       });
     } catch (err) {
@@ -1155,16 +1226,33 @@ export class SidePanelProvider {
       if (!this.isLanguageSnapshotCurrent(snapshot)) {
         throw new Error('目标语言已切换');
       }
-      const notice = llmError
-        ? `大模型调用失败（${llmError instanceof Error ? llmError.message : String(llmError)}），请检查 Base URL、API Key 与网络/代理设置。已降级为机器翻译。`
-        : '未配置大模型接口，仅提供机器翻译。在设置中配置 OpenAI 兼容接口后可获得学术释义。';
-      return { translation: transResult.text, notice };
+      if (llmError) {
+        const detail = llmError instanceof Error ? llmError.message : String(llmError);
+        return {
+          translation: transResult.text,
+          notice: `大模型调用失败（${detail}），请检查 Base URL、API Key 与网络/代理设置。已降级为机器翻译。`,
+          noticeCode: 'llm-failed',
+          noticeDetail: detail
+        };
+      }
+      return {
+        translation: transResult.text,
+        notice: '未配置大模型接口，仅提供机器翻译。在设置中配置 OpenAI 兼容接口后可获得学术释义。',
+        noticeCode: 'no-llm'
+      };
     } catch (transErr) {
       if (!this.isLanguageSnapshotCurrent(snapshot)) {
         throw new Error('目标语言已切换');
       }
+      const detail = transErr instanceof Error ? transErr.message : String(transErr);
       if (llmError) throw llmError;
-      throw new Error('未配置大模型接口，且机器翻译不可用: ' + (transErr instanceof Error ? transErr.message : String(transErr)));
+      const err = new Error('未配置大模型接口，且机器翻译不可用: ' + detail) as Error & {
+        userErrorCode?: 'no-llm-and-mt';
+        userErrorDetail?: string;
+      };
+      err.userErrorCode = 'no-llm-and-mt';
+      err.userErrorDetail = detail;
+      throw err;
     }
   }
 
@@ -1179,7 +1267,7 @@ export class SidePanelProvider {
     const nonce = getNonce();
 
     return /* html */ `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${this.configService.getResolvedUiLanguage()}">
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy"
@@ -1203,7 +1291,7 @@ export class SidePanelProvider {
         href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
   <link id="font-link" rel="stylesheet" media="print"
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Serif+SC:wght@400;500&amp;display=swap">
-  <title>春蝉面板</title>
+  <title>${this.configService.getResolvedUiLanguage() === 'en' ? 'ChunZen Panel' : '春蝉面板'}</title>
 </head>
 <body>
   <div id="app"></div>

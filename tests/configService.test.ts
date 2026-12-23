@@ -8,7 +8,8 @@ beforeEach(() => {
     'chunzen.cache': {},
     'chunzen.layout': {},
     'chunzen.journal': {},
-    'chunzen.sidePanel': {}
+    'chunzen.sidePanel': {},
+    'chunzen.ui': {}
   };
 });
 
@@ -120,5 +121,130 @@ test('inspect 表明未配置时跟随 vscode.env.language（含显式值均为 
   } finally {
     (globalThis as any).__chunzenTestLocale = original;
     delete (globalThis as any).__chunzenTestInspect;
+  }
+});
+
+// ── 界面语言（chunzen.ui.language） ──
+
+test('getUiLanguage / getResolvedUiLanguage: 默认 auto，非法值归一化为 auto', () => {
+  const service = new ConfigService();
+  const originalLocale = (globalThis as any).__chunzenTestLocale;
+  try {
+    (globalThis as any).__chunzenTestLocale = 'zh-cn';
+    assert.equal(service.getUiLanguage(), 'auto');
+    assert.equal(service.getResolvedUiLanguage(), 'zh-CN');
+
+    (globalThis as any).__chunzenTestConfig['chunzen.ui'].language = 'en';
+    assert.equal(service.getUiLanguage(), 'en');
+    assert.equal(service.getResolvedUiLanguage(), 'en');
+
+    (globalThis as any).__chunzenTestConfig['chunzen.ui'].language = 'invalid';
+    assert.equal(service.getUiLanguage(), 'auto');
+    assert.equal(service.getResolvedUiLanguage(), 'zh-CN');
+  } finally {
+    (globalThis as any).__chunzenTestLocale = originalLocale;
+  }
+});
+
+test('getResolvedUiLanguage: auto 跟随 vscode.env.language（zh-* 均为 zh-CN，其余 en）', () => {
+  const service = new ConfigService();
+  const originalLocale = (globalThis as any).__chunzenTestLocale;
+  try {
+    const cases: Array<[string | undefined, 'zh-CN' | 'en']> = [
+      ['zh-cn', 'zh-CN'],
+      ['zh-tw', 'zh-CN'],
+      ['zh-hk', 'zh-CN'],
+      ['ja', 'en'],
+      ['ko', 'en'],
+      ['en', 'en'],
+      [undefined, 'en']
+    ];
+    for (const [locale, expected] of cases) {
+      (globalThis as any).__chunzenTestLocale = locale;
+      assert.equal(service.getResolvedUiLanguage(), expected, `locale=${String(locale)}`);
+    }
+
+    // 显式覆盖优先于 VS Code locale
+    (globalThis as any).__chunzenTestConfig['chunzen.ui'].language = 'en';
+    (globalThis as any).__chunzenTestLocale = 'zh-cn';
+    assert.equal(service.getResolvedUiLanguage(), 'en');
+    (globalThis as any).__chunzenTestConfig['chunzen.ui'].language = 'zh-CN';
+    (globalThis as any).__chunzenTestLocale = 'ja';
+    assert.equal(service.getResolvedUiLanguage(), 'zh-CN');
+  } finally {
+    (globalThis as any).__chunzenTestLocale = originalLocale;
+  }
+});
+
+test('saveUiLanguage: 写入全局设置、归一化非法值并返回重读的实际生效状态', async () => {
+  const service = new ConfigService();
+  const originalLocale = (globalThis as any).__chunzenTestLocale;
+  const originalUpdates = (globalThis as any).__chunzenTestConfigUpdates;
+  try {
+    (globalThis as any).__chunzenTestLocale = 'ja';
+    (globalThis as any).__chunzenTestLocale = 'ko';
+    const savedEn = await service.saveUiLanguage('en');
+    assert.deepEqual(savedEn, { uiLanguage: 'en', resolvedUiLanguage: 'en' });
+    assert.equal((globalThis as any).__chunzenTestConfig['chunzen.ui'].language, 'en');
+
+    const savedAuto = await service.saveUiLanguage('auto');
+    assert.deepEqual(savedAuto, { uiLanguage: 'auto', resolvedUiLanguage: 'en' });
+
+    const savedInvalid = await service.saveUiLanguage('fr');
+    assert.deepEqual(savedInvalid, { uiLanguage: 'auto', resolvedUiLanguage: 'en' });
+    assert.equal((globalThis as any).__chunzenTestConfig['chunzen.ui'].language, 'auto');
+
+    const updates = ((globalThis as any).__chunzenTestConfigUpdates as Array<{ section: string; key: string; target: number }>)
+      .filter((u) => u.section === 'chunzen.ui');
+    assert.ok(updates.length >= 3);
+    for (const u of updates) {
+      assert.equal(u.key, 'language');
+      assert.equal(u.target, 1, '界面语言必须写入全局设置（ConfigurationTarget.Global）');
+    }
+  } finally {
+    (globalThis as any).__chunzenTestLocale = originalLocale;
+    (globalThis as any).__chunzenTestConfigUpdates = originalUpdates;
+  }
+});
+
+test('saveUiLanguage: 写入失败向上抛错，不谎报成功', async () => {
+  const service = new ConfigService();
+  const originalError = (globalThis as any).__chunzenTestUpdateError;
+  try {
+    (globalThis as any).__chunzenTestUpdateError = new Error('readonly settings');
+    await assert.rejects(() => service.saveUiLanguage('en'), /readonly settings/);
+  } finally {
+    (globalThis as any).__chunzenTestUpdateError = originalError;
+  }
+});
+
+test('界面语言与翻译目标语言解耦：互相切换不干扰', async () => {
+  const service = new ConfigService();
+  const originalLocale = (globalThis as any).__chunzenTestLocale;
+  const originalUpdates = (globalThis as any).__chunzenTestConfigUpdates;
+  try {
+    (globalThis as any).__chunzenTestLocale = 'zh-cn';
+    // 先把目标语言设为英文，再切界面语言为中文：目标语言不应被改动
+    await service.saveTargetLanguage('en');
+    await service.saveUiLanguage('zh-CN');
+    assert.equal(service.getTranslationConfig().targetLanguage, 'en');
+    assert.equal(service.getUiLanguage(), 'zh-CN');
+    assert.equal(service.getResolvedUiLanguage(), 'zh-CN');
+
+    // 再切目标语言为日文：界面语言不应被改动
+    (globalThis as any).__chunzenTestLocale = 'ja';
+    await service.saveUiLanguage('en');
+    await service.saveTargetLanguage('ja');
+    assert.equal(service.getTranslationConfig().targetLanguage, 'ja');
+    assert.equal(service.getUiLanguage(), 'en');
+    assert.equal(service.getResolvedUiLanguage(), 'en');
+
+    // saveUiLanguage 只写 chunzen.ui.language，不触碰 chunzen.translation
+    const uiUpdates = ((globalThis as any).__chunzenTestConfigUpdates as Array<{ section: string; key: string }>)
+      .filter((u) => u.section === 'chunzen.ui');
+    assert.ok(uiUpdates.every((u) => u.key === 'language'));
+  } finally {
+    (globalThis as any).__chunzenTestLocale = originalLocale;
+    (globalThis as any).__chunzenTestConfigUpdates = originalUpdates;
   }
 });

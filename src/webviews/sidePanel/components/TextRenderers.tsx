@@ -7,6 +7,7 @@ import { SelectionHighlight } from '../../../types/models';
 import { convertSupTagsToUnicode, parseCitationKeys, parseAuthorYearCitations } from '../../../utils/academicHelper';
 import { mapHtmlToPlain, preprocessLinks } from '../textProcessing';
 import type { AnnotatedPara } from '../paragraphLayout';
+import type { TranslateFn } from '../i18n';
 
 function renderFormattedContent(text: string): ReactNode {
   if (!text) return '';
@@ -33,7 +34,8 @@ function renderFormattedContent(text: string): ReactNode {
 
 function renderTextSegmentWithJumps(
   text: string,
-  bibliography: Record<string, { text: string; pageNumber: number }>
+  bibliography: Record<string, { text: string; pageNumber: number }>,
+  t: TranslateFn
 ): ReactNode {
   if (!text) return '';
 
@@ -87,7 +89,7 @@ function renderTextSegmentWithJumps(
                       });
                     }
                   }}
-                  title={hasRef ? `跳转到文献 [${key}]` : undefined}
+                  title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
                 >
                   {key}
                 </span>
@@ -111,7 +113,7 @@ function renderTextSegmentWithJumps(
               query: figQuery
             });
           }}
-          title={`跳转到 ${figQuery}`}
+          title={t('renderer.jumpToFigure', { query: figQuery })}
         >
           {renderFormattedContent(taggedMatchText)}
         </span>
@@ -138,7 +140,7 @@ function renderTextSegmentWithJumps(
               });
             }
           }}
-          title={hasRef ? `跳转到文献 [${key}]` : undefined}
+          title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
         >
           {renderFormattedContent(taggedMatchText)}
         </span>
@@ -192,7 +194,7 @@ function renderTextSegmentWithJumps(
                       });
                     }
                   }}
-                  title={hasRef ? `跳转到文献 [${cite.key}]` : undefined}
+                  title={hasRef ? t('renderer.jumpToRef', { key: cite.key }) : undefined}
                 >
                   {cite.rawText}
                 </span>
@@ -223,7 +225,7 @@ function renderTextSegmentWithJumps(
                   });
                 }
               }}
-              title={hasRef ? `跳转到文献 [${key}]` : undefined}
+              title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
             >
               {renderFormattedContent(itemTaggedText.trim())}
             </span>
@@ -299,7 +301,7 @@ function renderTextSegmentWithJumps(
                       });
                     }
                   }}
-                  title={hasRef ? `跳转到文献 [${key}]` : undefined}
+                  title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
                 >
                   {key}
                 </span>
@@ -326,14 +328,15 @@ export function renderTextWithHighlightsAndCitations(
   paragraphId: string,
   bibliography: Record<string, { text: string; pageNumber: number }>,
   highlights: SelectionHighlight[],
-  onHighlightClick: (hl: SelectionHighlight, rect: DOMRect) => void
+  onHighlightClick: (hl: SelectionHighlight, rect: DOMRect) => void,
+  t: TranslateFn
 ): ReactNode {
   if (!text) return '';
 
   const plainText = text.replace(/<[^>]+>/g, '');
   const paraHighlights = highlights.filter(hl => hl.paragraphId === paragraphId && plainText.includes(hl.text));
   if (paraHighlights.length === 0) {
-    return renderTextSegmentWithJumps(text, bibliography);
+    return renderTextSegmentWithJumps(text, bibliography, t);
   }
 
   const sortedHls = [...paraHighlights].sort((a, b) => b.text.length - a.text.length);
@@ -380,18 +383,18 @@ export function renderTextWithHighlightsAndCitations(
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
             onHighlightClick(matchedHl, rect);
           }}
-          title={matchedHl.note ? `批注: ${matchedHl.note}` : '点击查看/修改高亮'}
+          title={matchedHl.note ? t('renderer.annotation', { note: matchedHl.note }) : t('renderer.highlightHint')}
         >
           {renderFormattedContent(part)}
           {matchedHl.note && (
             <span className="inline-flex items-center ml-0.5 select-none text-[9px] bg-amber-500/20 border border-amber-500/40 text-amber-600 rounded px-0.5 font-sans leading-none transform scale-90 origin-left">
-              注
+              {t('renderer.noteBadge')}
             </span>
           )}
         </span>
       );
     } else {
-      const jumpedNodes = renderTextSegmentWithJumps(part, bibliography);
+      const jumpedNodes = renderTextSegmentWithJumps(part, bibliography, t);
       if (Array.isArray(jumpedNodes)) {
         resultNodes.push(...jumpedNodes);
       } else {
@@ -406,7 +409,8 @@ export function renderTextWithHighlightsAndCitations(
 export function renderTextWithPlaceholders(
   translated: string,
   para: AnnotatedPara,
-  bibliography: Record<string, { text: string; pageNumber: number }>
+  bibliography: Record<string, { text: string; pageNumber: number }>,
+  t: TranslateFn
 ): ReactNode {
   const nums: Array<{ match: string; key: string }> = [];
   const sups: Array<{ match: string; key: string }> = [];
@@ -577,7 +581,7 @@ export function renderTextWithPlaceholders(
                           });
                         }
                       }}
-                      title={hasRef ? `跳转到文献 [${key}]` : undefined}
+                      title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
                     >
                       {key}
                     </span>
@@ -640,7 +644,7 @@ export function renderTextWithPlaceholders(
                           });
                         }
                       }}
-                      title={hasRef ? `跳转到文献 [${key}]` : undefined}
+                      title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
                     >
                       {key}
                     </span>
@@ -668,7 +672,7 @@ export function renderTextWithPlaceholders(
                   query: data.query
                 });
               }}
-              title={`跳转到 ${data.query}`}
+              title={t('renderer.jumpToFigure', { query: data.query })}
             >
               {renderFormattedContent(data.match)}
             </span>
@@ -697,7 +701,7 @@ export function renderTextWithPlaceholders(
                   });
                 }
               }}
-              title={hasRef ? `跳转到文献 [${key}]` : undefined}
+              title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
             >
               {renderFormattedContent(data.match)}
             </span>
@@ -739,7 +743,7 @@ export function renderTextWithPlaceholders(
                       });
                     }
                   }}
-                  title={hasRef ? `跳转到文献 [${key}]` : undefined}
+                  title={hasRef ? t('renderer.jumpToRef', { key }) : undefined}
                 >
                   {renderFormattedContent(itemObj.taggedText.trim())}
                 </span>

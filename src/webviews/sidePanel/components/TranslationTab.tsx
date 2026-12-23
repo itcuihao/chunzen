@@ -7,8 +7,9 @@ import {
 } from 'lucide-react';
 import { postMessage } from '../vscode';
 import { SelectionHighlight } from '../../../types/models';
-import { TARGET_LANGUAGES } from '../../../services/engines/targetLanguages';
+import { TARGET_LANGUAGES, getTargetLanguageDefinition } from '../../../services/engines/targetLanguages';
 import { requestTargetLanguageSwitch } from '../languageSwitch';
+import { useI18n } from '../i18n';
 // @ts-ignore
 import { marked } from 'marked';
 import {
@@ -49,6 +50,7 @@ function isGlossaryCandidate(text: string): boolean {
 }
 
 export const TranslationTab: FunctionComponent = () => {
+  const { t } = useI18n();
   const loading = useStore((state) => state.isTranslating);
   const error = useStore((state) => state.translationError);
   const currentPageText = useStore((state) => state.currentPageText);
@@ -129,7 +131,18 @@ export const TranslationTab: FunctionComponent = () => {
   const [glossaryCategory, setGlossaryCategory] = useState('学术词汇');
 
   // Local state for highlights, notes, and AI explanation
-  const [aiExplanation, setAiExplanation] = useState<{ text: string; translation?: string; result?: string; notice?: string; error?: string; loading: boolean } | null>(null);
+  const [aiExplanation, setAiExplanation] = useState<{
+    text: string;
+    translation?: string;
+    result?: string;
+    notice?: string;
+    noticeCode?: 'no-llm' | 'llm-failed';
+    noticeDetail?: string;
+    error?: string;
+    errorCode?: 'no-llm-and-mt';
+    errorDetail?: string;
+    loading: boolean;
+  } | null>(null);
   const [activeHighlightAction, setActiveHighlightAction] = useState<{ highlight: SelectionHighlight; rect: { x: number; y: number; width: number; height: number } } | null>(null);
   const [noteEditingHlId, setNoteEditingHlId] = useState<string | null>(null);
   const [noteText, setNoteText] = useState('');
@@ -147,7 +160,11 @@ export const TranslationTab: FunctionComponent = () => {
           text: aiExplainResult.text,
           translation: aiExplainResult.translation,
           result: aiExplainResult.explanation,
+          noticeCode: aiExplainResult.noticeCode,
+          noticeDetail: aiExplainResult.noticeDetail,
           notice: aiExplainResult.notice,
+          errorCode: aiExplainResult.errorCode,
+          errorDetail: aiExplainResult.errorDetail,
           error: aiExplainResult.error,
           loading: false
         });
@@ -270,27 +287,27 @@ export const TranslationTab: FunctionComponent = () => {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="text-[10px] font-bold text-primary mb-2 flex items-center gap-1">
-          <span>录入术语库</span>
-          <span className="text-secondary-foreground/50 font-normal">(提示: 双击选词后点击 + 可自动填充)</span>
+          <span>{t('inlineGlossary.title')}</span>
+          <span className="text-secondary-foreground/50 font-normal">{t('inlineGlossary.hint')}</span>
         </div>
         <div className="grid grid-cols-2 gap-2 mb-2">
           <div>
-            <label className="block text-[8px] font-semibold text-secondary-foreground mb-0.5">英文原文</label>
+            <label className="block text-[8px] font-semibold text-secondary-foreground mb-0.5">{t('inlineGlossary.source')}</label>
             <input
               type="text"
               value={glossarySource}
               onChange={(e) => setGlossarySource(e.target.value)}
-              placeholder="e.g. lncRNA"
+              placeholder={t('inlineGlossary.sourcePlaceholder')}
               className="w-full px-2 py-1 text-xs rounded border border-border bg-editor-bg text-foreground focus:outline-none focus:border-primary select-text"
             />
           </div>
           <div>
-            <label className="block text-[8px] font-semibold text-secondary-foreground mb-0.5">汉语译文</label>
+            <label className="block text-[8px] font-semibold text-secondary-foreground mb-0.5">{t('inlineGlossary.target')}</label>
             <input
               type="text"
               value={glossaryTarget}
               onChange={(e) => setGlossaryTarget(e.target.value)}
-              placeholder="e.g. 长链非编码RNA"
+              placeholder={t('inlineGlossary.targetPlaceholder')}
               className="w-full px-2 py-1 text-xs rounded border border-border bg-editor-bg text-foreground focus:outline-none focus:border-primary select-text"
             />
           </div>
@@ -301,7 +318,7 @@ export const TranslationTab: FunctionComponent = () => {
               type="text"
               value={glossaryCategory}
               onChange={(e) => setGlossaryCategory(e.target.value)}
-              placeholder="类别 (默认: 学术词汇)"
+              placeholder={t('inlineGlossary.categoryPlaceholder')}
               className="w-full px-2 py-1 text-[10px] rounded border border-border bg-editor-bg text-foreground focus:outline-none focus:border-primary select-text"
             />
           </div>
@@ -310,13 +327,13 @@ export const TranslationTab: FunctionComponent = () => {
               onClick={() => setAddingGlossaryParaId(null)}
               className="px-2.5 py-1 text-[10px] font-semibold rounded border border-border hover:bg-secondary/40 active:scale-95 transition-all duration-150 cursor-pointer"
             >
-              取消
+              {t('common.cancel')}
             </button>
             <button
               onClick={handleSave}
               className="px-2.5 py-1 text-[10px] font-bold rounded bg-primary text-primary-foreground hover:bg-primary/95 active:scale-95 transition-all duration-150 cursor-pointer"
             >
-              确定
+              {t('common.confirm')}
             </button>
           </div>
         </div>
@@ -349,18 +366,18 @@ export const TranslationTab: FunctionComponent = () => {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="text-[10px] font-bold text-primary mb-2 flex items-center justify-between">
-          <span>撰写想法 / 批注</span>
+          <span>{t('inlineNote.title')}</span>
           <button 
             onClick={() => setNoteEditingHlId(null)}
             className="text-[10px] text-zinc-400 hover:text-zinc-600 bg-transparent border-0 cursor-pointer"
           >
-            关闭
+            {t('inlineNote.close')}
           </button>
         </div>
         <textarea
           value={noteText}
           onChange={(e) => setNoteText(e.target.value)}
-          placeholder="输入您的想法或笔记..."
+          placeholder={t('inlineNote.placeholder')}
           rows={3}
           className="w-full p-2 text-xs rounded border border-border bg-editor-bg text-foreground focus:outline-none focus:border-primary select-text mb-2 resize-none"
         />
@@ -372,13 +389,13 @@ export const TranslationTab: FunctionComponent = () => {
             }}
             className="px-2.5 py-1 text-[10px] font-semibold rounded border border-border hover:bg-secondary/40 active:scale-95 transition-all duration-150 cursor-pointer"
           >
-            取消
+            {t('common.cancel')}
           </button>
           <button
             onClick={handleSaveNote}
             className="px-2.5 py-1 text-[10px] font-bold rounded bg-primary text-primary-foreground hover:bg-primary/95 active:scale-95 transition-all duration-150 cursor-pointer"
           >
-            保存想法
+            {t('inlineNote.save')}
           </button>
         </div>
       </div>
@@ -634,11 +651,11 @@ export const TranslationTab: FunctionComponent = () => {
           data-sentence-id={sent.id}
           className="translation-tab-sentence"
         >
-          {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, highlights, handleHighlightClick)}{' '}
+          {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, highlights, handleHighlightClick, t)}{' '}
         </span>
       ));
     }
-    return renderTextWithHighlightsAndCitations(para.text, para.id, bibliography, highlights, handleHighlightClick);
+    return renderTextWithHighlightsAndCitations(para.text, para.id, bibliography, highlights, handleHighlightClick, t);
   };
 
   const renderChineseParagraph = (
@@ -650,7 +667,7 @@ export const TranslationTab: FunctionComponent = () => {
     // If translation has CZ placeholders, use renderTextWithPlaceholders
     const hasPlaceholders = /\[\[CZ(NUM|FIG|CZNAR|CZPAR|CZSUP)_\d+\]\]/.test(translation);
     if (hasPlaceholders) {
-      return renderTextWithPlaceholders(translation, para, bibliography);
+      return renderTextWithPlaceholders(translation, para, bibliography, t);
     }
 
     const aligned = alignSentences(para.sentences, translation, targetLanguage);
@@ -661,11 +678,11 @@ export const TranslationTab: FunctionComponent = () => {
           data-sentence-id={sent.id || undefined}
           className="translation-tab-sentence"
         >
-          {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, highlights, handleHighlightClick)}
+          {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, highlights, handleHighlightClick, t)}
         </span>
       ));
     }
-    return renderTextWithHighlightsAndCitations(translation, para.id, bibliography, highlights, handleHighlightClick);
+    return renderTextWithHighlightsAndCitations(translation, para.id, bibliography, highlights, handleHighlightClick, t);
   };
 
   const handleTranslatePage = () => {
@@ -724,7 +741,7 @@ export const TranslationTab: FunctionComponent = () => {
     if (cells.length <= 1) {
       return (
         <p key={id} className={className}>
-          {renderTextWithHighlightsAndCitations(text, paraId, bibliography, highlights, handleHighlightClick)}
+          {renderTextWithHighlightsAndCitations(text, paraId, bibliography, highlights, handleHighlightClick, t)}
         </p>
       );
     }
@@ -737,7 +754,7 @@ export const TranslationTab: FunctionComponent = () => {
       >
         {cells.map((cell, idx) => (
           <span key={`${id}-${idx}`} className="block whitespace-pre-wrap break-words">
-            {renderTextWithHighlightsAndCitations(cell, paraId, bibliography, highlights, handleHighlightClick)}
+            {renderTextWithHighlightsAndCitations(cell, paraId, bibliography, highlights, handleHighlightClick, t)}
           </span>
         ))}
       </div>
@@ -775,7 +792,7 @@ export const TranslationTab: FunctionComponent = () => {
     if (para.imageDataUrl) {
       return (
         <figure key={para.id} className="mb-4">
-          <img src={para.imageDataUrl} alt={para.imageAlt || 'table image'} className="w-full rounded border border-border/40 shadow-sm" />
+          <img src={para.imageDataUrl} alt={para.imageAlt || t('translation.tableImageAlt')} className="w-full rounded border border-border/40 shadow-sm" />
         </figure>
       );
     }
@@ -1127,11 +1144,11 @@ export const TranslationTab: FunctionComponent = () => {
         <div className="flex items-center gap-1.5 min-w-0">
           <Languages className="w-3.5 h-3.5 text-secondary-foreground/70 flex-shrink-0" />
           <label htmlFor="translation-target-language" className="text-[10px] font-semibold text-secondary-foreground/80 whitespace-nowrap">
-            目标语言
+            {t('translation.targetLanguage')}
           </label>
           <select
             id="translation-target-language"
-            aria-label="目标语言"
+            aria-label={t('translation.targetLanguageAria')}
             value={pendingTargetLanguage ?? targetLanguage}
             disabled={!!pendingLanguageRequestId}
             onChange={(e) => requestTargetLanguageSwitch(e.target.value)}
@@ -1143,17 +1160,23 @@ export const TranslationTab: FunctionComponent = () => {
           </select>
         </div>
         {pendingLanguageRequestId && (
-          <span className="text-[9px] text-secondary-foreground/60 whitespace-nowrap">切换中...</span>
+          <span className="text-[9px] text-secondary-foreground/60 whitespace-nowrap">{t('translation.switching')}</span>
         )}
       </div>
       {targetLanguageNotice && (
         <div className="flex items-start justify-between gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">
-          <span className="break-all">{targetLanguageNotice}</span>
+          <span className="break-all">
+            {targetLanguageNotice.kind === 'raw'
+              ? targetLanguageNotice.message
+              : targetLanguageNotice.kind === 'save-failed'
+                ? t('settings.targetLanguage.notice.saveFailed', { language: getTargetLanguageDefinition(targetLanguageNotice.language).label })
+                : t('settings.targetLanguage.notice.overridden', { language: getTargetLanguageDefinition(targetLanguageNotice.language).label })}
+          </span>
           <button
             type="button"
             onClick={() => useStore.getState().clearTargetLanguageNotice()}
             className="text-amber-700/70 hover:text-amber-700 bg-transparent border-0 cursor-pointer p-0.5 flex-shrink-0"
-            title="关闭提示"
+            title={t('translation.dismiss')}
           >
             <X className="w-3 h-3" />
           </button>
@@ -1170,7 +1193,7 @@ export const TranslationTab: FunctionComponent = () => {
                 : 'text-secondary-foreground hover:text-foreground'
             }`}
           >
-            纯原文 (英文)
+            {t('translation.mode.original')}
           </button>
           <button
             onClick={() => setLayoutMode('translation')}
@@ -1180,7 +1203,7 @@ export const TranslationTab: FunctionComponent = () => {
                 : 'text-secondary-foreground hover:text-foreground'
             }`}
           >
-            纯译文
+            {t('translation.mode.translation')}
           </button>
           <button
             onClick={() => setLayoutMode('bilingual')}
@@ -1190,7 +1213,7 @@ export const TranslationTab: FunctionComponent = () => {
                 : 'text-secondary-foreground hover:text-foreground'
             }`}
           >
-            双语对照
+            {t('translation.mode.bilingual')}
           </button>
         </div>
         {/* {activePdfUri && (
@@ -1224,14 +1247,14 @@ export const TranslationTab: FunctionComponent = () => {
         )} */}
         <button
           onClick={handleRefreshText}
-          title="重新提取当前页原文"
+          title={t('translation.refreshTitle')}
           className="p-1.5 rounded-lg border border-border/40 bg-secondary/25 text-secondary-foreground hover:text-foreground hover:bg-secondary/40 active:scale-95 transition-all duration-150 cursor-pointer flex-shrink-0"
         >
           <RefreshCw className="w-3.5 h-3.5" />
         </button>
         <button
           onClick={handleToggleFullscreen}
-          title="翻译全屏切换"
+          title={t('translation.fullscreenTitle')}
           className="p-1.5 rounded-lg border border-border/40 bg-secondary/25 text-secondary-foreground hover:text-foreground hover:bg-secondary/40 active:scale-95 transition-all duration-150 cursor-pointer flex-shrink-0"
         >
           {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
@@ -1292,7 +1315,7 @@ export const TranslationTab: FunctionComponent = () => {
           <span className="break-all leading-relaxed">{error}</span>
           <button
             onClick={() => useStore.setState({ translationError: '' })}
-            title="忽略此提示"
+            title={t('translation.dismissError')}
             className="bg-transparent border-0 cursor-pointer text-error/70 hover:text-error flex-shrink-0 p-0.5"
           >
             <X className="w-3 h-3" />
@@ -1311,20 +1334,20 @@ export const TranslationTab: FunctionComponent = () => {
         {/* Page Header */}
         <div className="flex justify-between items-center border-b border-border/40 pb-2 mb-4">
           <span className="text-[8px] font-mono tracking-widest text-secondary-foreground/60 uppercase">
-            {layoutMode === 'original' && 'CHUNZEN ACADEMIC READER // ORIGINAL VIEW'}
-            {layoutMode === 'translation' && 'CHUNZEN ACADEMIC READER // TRANSLATED VIEW'}
-            {layoutMode === 'bilingual' && 'CHUNZEN ACADEMIC READER // BILINGUAL VIEW'}
-            {currentPageText && ` (PAGE ${currentPageText.pageNumber})`}
+            {layoutMode === 'original' && t('translation.header.original')}
+            {layoutMode === 'translation' && t('translation.header.translation')}
+            {layoutMode === 'bilingual' && t('translation.header.bilingual')}
+            {currentPageText && t('translation.header.page', { page: currentPageText.pageNumber })}
           </span>
           <div className="flex items-center gap-2">
             {isStreamingThisPage && layoutMode !== 'original' && pageStreaming ? (
               <span className="inline-flex items-center gap-1 text-[8px] font-bold px-1.5 py-0.5 bg-primary/10 border border-primary/20 text-primary rounded">
                 <RefreshCw className="w-2 h-2 animate-spin" />
-                翻译中 {pageStreaming.current}/{pageStreaming.total}
+                {t('translation.status.translating', { current: pageStreaming.current, total: pageStreaming.total })}
               </span>
             ) : pageHasTranslations && layoutMode !== 'original' ? (
               <span className="inline-flex items-center gap-1 text-[8px] font-bold px-1.5 py-0.5 bg-primary/10 border border-primary/20 text-primary rounded">
-                TRANSLATED
+                {t('translation.status.translated')}
               </span>
             ) : null}
           </div>
@@ -1340,9 +1363,11 @@ export const TranslationTab: FunctionComponent = () => {
                 {/* Center Icon */}
                 <Compass className="w-5 h-5 text-primary absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-80" />
               </div>
-              <h3 className="font-zhSerif text-sm font-bold text-foreground mb-1 animate-pulse">正在翻译第 {currentPageText?.pageNumber || 1} 页</h3>
+              <h3 className="font-zhSerif text-sm font-bold text-foreground mb-1 animate-pulse">
+                {t('translation.loading.title', { page: currentPageText?.pageNumber || 1 })}
+              </h3>
               <p className="text-[11px] text-secondary-foreground/60 max-w-[220px] leading-relaxed mb-6">
-                正在使用高精度学术翻译引擎进行整页解析与对照翻译，请稍候...
+                {t('translation.loading.desc')}
               </p>
               {/* Skeleton placeholder underneath */}
               <div className="flex flex-col gap-3.5 py-2 animate-pulse w-full max-w-xs opacity-40">
@@ -1363,16 +1388,16 @@ export const TranslationTab: FunctionComponent = () => {
               ) : !pageHasTranslations && !isStreamingThisPage ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4 animate-in fade-in duration-300">
                   <Languages className="w-12 h-12 mb-4 text-primary/70 stroke-[1.2]" />
-                  <h3 className="font-zhSerif text-base font-bold text-foreground mb-2">整页学术翻译 (AI 排版)</h3>
+                  <h3 className="font-zhSerif text-base font-bold text-foreground mb-2">{t('translation.mineru.title')}</h3>
                   <p className="text-xs text-secondary-foreground/70 max-w-[240px] leading-relaxed mb-6">
-                    已通过 MinerU 提取第 {currentPageText.pageNumber} 页的高精度公式与表格，点击下方按钮开始翻译当前整页内容。
+                    {t('translation.mineru.desc', { page: currentPageText.pageNumber })}
                   </p>
                   <button
                     onClick={handleTranslatePage}
                     className="px-5 py-2 text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/95 active:scale-[0.98] rounded-lg shadow-md cursor-pointer transition-all duration-150 inline-flex items-center gap-2"
                   >
                     <Languages className="w-3.5 h-3.5" />
-                    翻译当前页
+                    {t('translation.cta.translate')}
                   </button>
                 </div>
               ) : (
@@ -1385,25 +1410,25 @@ export const TranslationTab: FunctionComponent = () => {
                 ) : (
                   <div className="flex-1 flex flex-col items-center justify-center text-center py-10 opacity-70">
                     <FileCheck className="w-12 h-12 mb-3 text-secondary-foreground/40 stroke-[1.2]" />
-                    <h3 className="font-zhSerif text-sm font-bold text-foreground mb-1">未检测到原文文本</h3>
+                    <h3 className="font-zhSerif text-sm font-bold text-foreground mb-1">{t('translation.noText.title')}</h3>
                     <p className="text-[11px] text-secondary-foreground/60 max-w-[200px] leading-relaxed">
-                      当前页面未能成功提取到文本段落。
+                      {t('translation.noText.desc')}
                     </p>
                   </div>
                 )
               ) : !pageHasTranslations && !isStreamingThisPage ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4 animate-in fade-in duration-300">
                   <Languages className="w-12 h-12 mb-4 text-primary/70 stroke-[1.2]" />
-                  <h3 className="font-zhSerif text-base font-bold text-foreground mb-2">整页学术翻译</h3>
+                  <h3 className="font-zhSerif text-base font-bold text-foreground mb-2">{t('translation.cta.title')}</h3>
                   <p className="text-xs text-secondary-foreground/70 max-w-[240px] leading-relaxed mb-6">
-                    已提取第 {currentPageText.pageNumber} 页的排版原文，点击下方按钮开始翻译当前整页内容。
+                    {t('translation.cta.desc', { page: currentPageText.pageNumber })}
                   </p>
                   <button
                     onClick={handleTranslatePage}
                     className="px-5 py-2 text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/95 active:scale-[0.98] rounded-lg shadow-md cursor-pointer transition-all duration-150 inline-flex items-center gap-2"
                   >
                     <Languages className="w-3.5 h-3.5" />
-                    翻译当前页
+                    {t('translation.cta.translate')}
                   </button>
                 </div>
               ) : layoutMode === 'translation' ? (
@@ -1415,9 +1440,9 @@ export const TranslationTab: FunctionComponent = () => {
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center text-center py-10 opacity-70">
               <FileCheck className="w-12 h-12 mb-3 text-secondary-foreground/40 stroke-[1.2]" />
-              <h3 className="font-zhSerif text-sm font-bold text-foreground mb-1">春蝉学术译稿</h3>
+              <h3 className="font-zhSerif text-sm font-bold text-foreground mb-1">{t('translation.welcome.title')}</h3>
               <p className="text-[11px] text-secondary-foreground/60 max-w-[200px] leading-relaxed">
-                请在左侧 PDF 编辑器中加载文档，以自动提取页面排版并进行翻译。
+                {t('translation.welcome.desc')}
               </p>
             </div>
           )}
@@ -1425,8 +1450,8 @@ export const TranslationTab: FunctionComponent = () => {
 
         {/* Page Footer */}
         <div className="flex justify-between items-center border-t border-border/30 pt-2.5 mt-5 text-[8px] font-mono text-secondary-foreground/40">
-          <span>DOCUMENT TRANSLATION SERVICE</span>
-          <span>PAGE {currentPageText?.pageNumber || 1}</span>
+          <span>{t('translation.footer.service')}</span>
+          <span>{t('translation.footer.page', { page: currentPageText?.pageNumber || 1 })}</span>
         </div>
 
         {/* Selection Bubble (WeChat Read Capsule Menu) */}
@@ -1445,11 +1470,11 @@ export const TranslationTab: FunctionComponent = () => {
                 e.stopPropagation();
                 handleAddHighlight('yellow');
               }}
-              title="划线高亮"
+              title={t('selection.highlightTitle')}
               className="px-3 py-1 flex items-center gap-1 text-zinc-300 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
             >
               <Highlighter className="w-3.5 h-3.5" />
-              <span>划线</span>
+              <span>{t('selection.highlight')}</span>
             </button>
 
             {/* Action 2: Add Note */}
@@ -1458,11 +1483,11 @@ export const TranslationTab: FunctionComponent = () => {
                 e.stopPropagation();
                 handleAddNoteFromBubble();
               }}
-              title="撰写想法与批注"
+              title={t('selection.noteTitle')}
               className="px-3 py-1 flex items-center gap-1 text-zinc-300 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
             >
               <MessageSquareText className="w-3.5 h-3.5" />
-              <span>写想法</span>
+              <span>{t('selection.note')}</span>
             </button>
 
             {/* Action 3: AI Explain */}
@@ -1471,11 +1496,11 @@ export const TranslationTab: FunctionComponent = () => {
                 e.stopPropagation();
                 handleAiExplainFromBubble();
               }}
-              title="AI 学术词汇解释"
+              title={t('selection.explainTitle')}
               className="px-3 py-1 flex items-center gap-1 text-zinc-300 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>AI解释</span>
+              <span>{t('selection.explain')}</span>
             </button>
 
             {/* Action 5: Save Glossary */}
@@ -1484,11 +1509,11 @@ export const TranslationTab: FunctionComponent = () => {
                 e.stopPropagation();
                 handleAddFromBubble();
               }}
-              title="添加到学术术语库"
+              title={t('selection.glossaryTitle')}
               className="px-3 py-1 flex items-center gap-1 text-zinc-300 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>记术语</span>
+              <span>{t('selection.glossary')}</span>
             </button>
 
             {/* Action 6: Copy Text */}
@@ -1499,11 +1524,11 @@ export const TranslationTab: FunctionComponent = () => {
                 setBubbleCoords(null);
                 window.getSelection()?.removeAllRanges();
               }}
-              title="复制所选文字"
+              title={t('selection.copyTitle')}
               className="px-3 py-1 flex items-center gap-1 text-zinc-300 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
             >
               <Copy className="w-3.5 h-3.5" />
-              <span>复制</span>
+              <span>{t('selection.copy')}</span>
             </button>
           </div>
         )}
@@ -1544,7 +1569,7 @@ export const TranslationTab: FunctionComponent = () => {
                 className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-200 cursor-pointer flex items-center gap-1 border-0"
               >
                 <MessageSquareText className="w-2.5 h-2.5" />
-                <span>想法</span>
+                <span>{t('highlightPicker.note')}</span>
               </button>
               <button
                 onClick={() => handleDeleteHighlight(activeHighlightAction.highlight.id)}
@@ -1569,7 +1594,7 @@ export const TranslationTab: FunctionComponent = () => {
           <div className="fixed bottom-0 left-0 right-0 z-[1030] bg-zinc-950 text-zinc-100 border-t border-zinc-800 shadow-2xl p-4 animate-in slide-in-from-bottom duration-300 rounded-t-xl select-text">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-2 mb-2">
               <span className="text-xs font-bold text-primary flex items-center gap-1.5 font-sans">
-                <Sparkles className="w-3.5 h-3.5 text-primary animate-pulse" /> 春蝉 AI 学术释义
+                <Sparkles className="w-3.5 h-3.5 text-primary animate-pulse" /> {t('ai.title')}
               </span>
               <button
                 onClick={() => setAiExplanation(null)}
@@ -1581,25 +1606,33 @@ export const TranslationTab: FunctionComponent = () => {
             
             <div className="max-h-56 overflow-y-auto mb-3">
               <p className="text-[10px] text-zinc-400 italic mb-2 font-serif border-l-2 border-zinc-800 pl-2">
-                原文: "{aiExplanation.text}"
+                {t('ai.original', { text: aiExplanation.text })}
               </p>
               {aiExplanation.loading ? (
                 <div className="flex items-center gap-2 py-4 justify-center">
                   <div className="w-4 h-4 rounded-full border border-primary/20 border-t-primary animate-spin"></div>
-                  <span className="text-xs text-zinc-400 font-sans animate-pulse">AI 正在深度分析中...</span>
+                  <span className="text-xs text-zinc-400 font-sans animate-pulse">{t('ai.loading')}</span>
                 </div>
               ) : aiExplanation.error ? (
-                <div className="text-red-400 text-xs py-2 font-mono">{aiExplanation.error}</div>
+                <div className="text-red-400 text-xs py-2 font-mono">
+                  {aiExplanation.errorCode === 'no-llm-and-mt'
+                    ? t('ai.error.noLlmAndMt', { detail: aiExplanation.errorDetail ?? '' })
+                    : aiExplanation.error}
+                </div>
               ) : (
                 <div className="flex flex-col gap-2.5">
-                  {aiExplanation.notice && (
+                  {(aiExplanation.noticeCode || aiExplanation.notice) && (
                     <div className="text-[10.5px] leading-relaxed text-amber-400/90 font-sans border border-amber-500/30 bg-amber-500/10 rounded px-2 py-1.5">
-                      {aiExplanation.notice}
+                      {aiExplanation.noticeCode === 'no-llm'
+                        ? t('ai.notice.noLlm')
+                        : aiExplanation.noticeCode === 'llm-failed'
+                          ? t('ai.notice.llmFailed', { detail: aiExplanation.noticeDetail ?? '' })
+                          : aiExplanation.notice}
                     </div>
                   )}
                   {aiExplanation.translation && (
                     <div>
-                      <div className="text-[10px] text-zinc-500 font-sans mb-0.5">译文</div>
+                      <div className="text-[10px] text-zinc-500 font-sans mb-0.5">{t('ai.translation')}</div>
                       <div className="text-[12px] leading-relaxed font-zhSerif whitespace-pre-wrap">
                         {aiExplanation.translation}
                       </div>
@@ -1607,7 +1640,7 @@ export const TranslationTab: FunctionComponent = () => {
                   )}
                   {aiExplanation.result && (
                     <div>
-                      <div className="text-[10px] text-zinc-500 font-sans mb-0.5">解释</div>
+                      <div className="text-[10px] text-zinc-500 font-sans mb-0.5">{t('ai.explanation')}</div>
                       <div className="text-[11.5px] leading-relaxed font-serif whitespace-pre-wrap">
                         {aiExplanation.result}
                       </div>
@@ -1625,7 +1658,7 @@ export const TranslationTab: FunctionComponent = () => {
                   <div className="mb-2.5 p-2.5 rounded-lg border border-zinc-800 bg-zinc-900/90 flex flex-col gap-2">
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[9px] text-zinc-400 mb-0.5 font-sans">英文原文</label>
+                        <label className="block text-[9px] text-zinc-400 mb-0.5 font-sans">{t('ai.sourceLabel')}</label>
                         <input
                           type="text"
                           value={glossarySource}
@@ -1634,7 +1667,7 @@ export const TranslationTab: FunctionComponent = () => {
                         />
                       </div>
                       <div>
-                        <label className="block text-[9px] text-zinc-400 mb-0.5 font-sans">中文译文</label>
+                        <label className="block text-[9px] text-zinc-400 mb-0.5 font-sans">{t('ai.targetLabel')}</label>
                         <input
                           type="text"
                           value={glossaryTarget}
@@ -1648,7 +1681,7 @@ export const TranslationTab: FunctionComponent = () => {
                         type="text"
                         value={glossaryCategory}
                         onChange={(e) => setGlossaryCategory(e.target.value)}
-                        placeholder="分类（如：方法与模型 / 生物医学）"
+                        placeholder={t('ai.categoryPlaceholder')}
                         className="flex-1 px-2 py-1 text-[10px] rounded bg-zinc-950 border border-zinc-700 text-zinc-200 outline-none focus:border-primary"
                       />
                       <button
@@ -1656,7 +1689,7 @@ export const TranslationTab: FunctionComponent = () => {
                         onClick={() => setAiGlossaryOpen(false)}
                         className="px-2 py-1 text-[10px] bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300 cursor-pointer border-0 font-sans"
                       >
-                        取消
+                        {t('common.cancel')}
                       </button>
                       <button
                         type="button"
@@ -1675,7 +1708,7 @@ export const TranslationTab: FunctionComponent = () => {
                         }}
                         className="px-2.5 py-1 text-[10px] bg-primary text-primary-foreground hover:bg-primary/95 rounded cursor-pointer font-bold border-0 font-sans disabled:opacity-40"
                       >
-                        保存术语
+                        {t('ai.saveGlossary')}
                       </button>
                     </div>
                   </div>
@@ -1689,7 +1722,7 @@ export const TranslationTab: FunctionComponent = () => {
                     }}
                     className="px-2.5 py-1 text-[10px] bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300 cursor-pointer border-0 font-sans"
                   >
-                    复制释义
+                    {t('ai.copy')}
                   </button>
                   {canSaveGlossary && (
                     <button
@@ -1707,7 +1740,7 @@ export const TranslationTab: FunctionComponent = () => {
                       }}
                       className="px-2.5 py-1 text-[10px] bg-primary text-primary-foreground hover:bg-primary/95 rounded cursor-pointer font-bold border-0 font-sans"
                     >
-                      {aiGlossarySaved ? '已记入术语表' : aiGlossaryOpen ? '收起录入' : '记术语'}
+                      {aiGlossarySaved ? t('ai.saved') : aiGlossaryOpen ? t('ai.collapse') : t('ai.term')}
                     </button>
                   )}
                 </div>

@@ -42,6 +42,7 @@ export const App: FunctionComponent = () => {
   const setLayoutConfig = useStore((state) => state.setLayoutConfig);
   const setMineruConfig = useStore((state) => state.setMineruConfig);
   const hydrateLanguageState = useStore((state) => state.hydrateLanguageState);
+  const hydrateUiLanguageState = useStore((state) => state.hydrateUiLanguageState);
 
   const handleInitState = useCallback((msg: InitStateMessage) => {
     if (msg.glossary) setGlossaryTerms(msg.glossary);
@@ -59,6 +60,9 @@ export const App: FunctionComponent = () => {
     if (msg.targetLanguage) {
       hydrateLanguageState(msg.targetLanguage, msg.languageEpoch ?? 0);
     }
+    if (msg.uiLanguage && msg.resolvedUiLanguage) {
+      hydrateUiLanguageState(msg.uiLanguage, msg.resolvedUiLanguage);
+    }
   }, [
     setGlossaryTerms,
     setTranslationHistory,
@@ -72,7 +76,8 @@ export const App: FunctionComponent = () => {
     setCacheSize,
     setLayoutConfig,
     setMineruConfig,
-    hydrateLanguageState
+    hydrateLanguageState,
+    hydrateUiLanguageState
   ]);
 
   const layoutConfig = useStore((state) => state.layoutConfig);
@@ -127,6 +132,12 @@ export const App: FunctionComponent = () => {
       case 'target-language-result':
         useStore.getState().applyTargetLanguageResult(msg);
         break;
+      case 'ui-language-changed':
+        useStore.getState().applyUiLanguageChanged(msg.uiLanguage, msg.resolvedUiLanguage);
+        break;
+      case 'ui-language-result':
+        useStore.getState().applyUiLanguageResult(msg);
+        break;
       case 'update-journal':
         setJournalInfo(msg.info);
         break;
@@ -151,6 +162,8 @@ export const App: FunctionComponent = () => {
         setTestResultForEngine(key, {
           success: msg.success,
           message: msg.message,
+          translatedText: msg.translatedText,
+          modelsCount: msg.modelsCount,
           hint: msg.hint,
           requestUrl: msg.requestUrl,
           elapsedMs: msg.elapsedMs,
@@ -171,7 +184,8 @@ export const App: FunctionComponent = () => {
         });
         setTestResultForEngine(key, {
           success: msg.ok,
-          message: msg.models.length > 0 ? `${msg.message}（${msg.models.length} 个）` : msg.message,
+          message: msg.message,
+          modelsCount: msg.models.length,
           hint: msg.hint,
           requestUrl: msg.requestUrl
         });

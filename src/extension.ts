@@ -99,6 +99,11 @@ export function activate(context: vscode.ExtensionContext) {
         // 外部 settings.json 变更走与面板切换相同的协调路径
         sidePanel.handleExternalTargetLanguageChange();
       }
+      if (e.affectsConfiguration('chunzen.ui.language')) {
+        // 界面语言只同步文案：不触发目标语言协调，也不清空译文或页缓存
+        sidePanel.syncUiLanguageState();
+        pdfProvider.syncUiLanguageToAllViewers();
+      }
       if (e.affectsConfiguration('chunzen')) {
         sidePanel.syncSettingsState();
       }

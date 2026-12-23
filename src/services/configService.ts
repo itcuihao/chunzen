@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import type { GeneralSettings, JournalSourceType, LayoutConfig, MineruConfig } from '../types/config';
+import type { GeneralSettings, JournalSourceType, LayoutConfig, MineruConfig, UiLanguage, ResolvedUiLanguage } from '../types/config';
+import { normalizeUiLanguage, resolveUiLanguage } from './uiLanguage';
 import { getDisabledEngineSet, getEngineNames, getEngines, getTranslationPriority } from './engines/registry';
 import { normalizeDisabledEngines, normalizePriority } from './enginePriority';
 import { parseOpenAiProfiles, resolveOpenAiProfiles } from './engines/openaiProfiles';
@@ -110,6 +111,32 @@ export class ConfigService {
   getMineruConfig(): MineruConfig {
     // MinerU 当前整体停用（入口已从 UI 移除），不再暴露用户配置项
     return { enable: false, apiType: 'agent', token: '' };
+  }
+
+  /** 界面语言配置值（auto | zh-CN | en），与翻译目标语言完全独立 */
+  getUiLanguage(): UiLanguage {
+    const cfg = vscode.workspace.getConfiguration('chunzen.ui');
+    return normalizeUiLanguage(cfg.get('language'));
+  }
+
+  /** 根据配置值与 vscode.env.language 解析出的实际生效界面语言 */
+  getResolvedUiLanguage(): ResolvedUiLanguage {
+    return resolveUiLanguage(this.getUiLanguage(), vscode.env?.language);
+  }
+
+  /**
+   * 保存界面语言到全局设置，并重新读取实际生效值返回。
+   * 不触碰任何翻译目标语言、缓存、会话或语言 epoch。
+   */
+  async saveUiLanguage(value: unknown): Promise<{ uiLanguage: UiLanguage; resolvedUiLanguage: ResolvedUiLanguage }> {
+    const normalized = normalizeUiLanguage(value);
+    await vscode.workspace
+      .getConfiguration('chunzen.ui')
+      .update('language', normalized, vscode.ConfigurationTarget.Global);
+    return {
+      uiLanguage: this.getUiLanguage(),
+      resolvedUiLanguage: this.getResolvedUiLanguage()
+    };
   }
 
   /**

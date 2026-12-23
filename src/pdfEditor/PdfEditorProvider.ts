@@ -16,6 +16,8 @@ import { getNonce } from '../utils/nonce';
 import { logInfo, logWarn } from '../utils/logger';
 import { DoiMetadata, DoiResolver } from '../services/doiResolver';
 import { startProgress, advanceProgress, shouldAbort, summarizeFailure } from '../services/pageTranslateProgress';
+import { getDictionary } from '../webviews/sidePanel/i18n/dictionary';
+import type { UiLanguageState } from '../types/config';
 
 /**
  * PDF 自定义编辑器 Provider
@@ -114,6 +116,13 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
           case 'open-side-panel':
             this.sidePanel.setActivePdf(uri);
             this.sidePanel.show();
+            break;
+
+          case 'ui-ready':
+            webviewPanel.webview.postMessage({
+              type: 'ui-language-changed',
+              ...this.getUiLanguageState()
+            });
             break;
 
           case 'ready':
@@ -478,6 +487,24 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     }
   }
 
+  private getUiLanguageState(): UiLanguageState {
+    return {
+      uiLanguage: this.configService.getUiLanguage(),
+      resolvedUiLanguage: this.configService.getResolvedUiLanguage()
+    };
+  }
+
+  /**
+   * 界面语言变更广播：遍历所有已打开 panel（含同 URI 多 panel），
+   * 只更新文案，不重载 Webview、不清空页缓存、不动翻译状态。
+   */
+  public syncUiLanguageToAllViewers(): void {
+    const state = this.getUiLanguageState();
+    for (const panel of this.panelUris.keys()) {
+      panel.webview.postMessage({ type: 'ui-language-changed', ...state });
+    }
+  }
+
   public async translateActivePage(
     pageNumber: number,
     paragraphs: Array<{ id: string; text: string }>,
@@ -603,9 +630,11 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     const cmapsUri = assetUri('cmaps');
     const fontsUri = assetUri('standard_fonts');
     const nonce = getNonce();
+    const uiLanguage = this.configService.getResolvedUiLanguage();
+    const dict = getDictionary(uiLanguage);
 
     return /* html */ `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${uiLanguage}">
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy"
@@ -627,37 +656,37 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
   -->
   <link id="font-link" rel="stylesheet" media="print"
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap">
-  <title>春蝉 PDF 阅读器</title>
+  <title>${dict['pdf.title']}</title>
 </head>
 <body>
   <div id="toolbar">
     <div class="toolbar-left">
-      <button id="btn-outline" title="显示/隐藏目录">
+      <button id="btn-outline" title="${dict['pdf.toolbar.outline']}">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-menu"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
       </button>
       <div style="width: 1px; height: 16px; background: var(--toolbar-border); margin: 0 6px;"></div>
-      <button id="btn-prev" title="上一页">‹</button>
+      <button id="btn-prev" title="${dict['pdf.toolbar.prev']}">‹</button>
       <span id="page-info">
         <input id="page-input" type="number" min="1" value="1">
         <span id="page-total">/ ?</span>
       </span>
-      <button id="btn-next" title="下一页">›</button>
+      <button id="btn-next" title="${dict['pdf.toolbar.next']}">›</button>
     </div>
     <div class="toolbar-center">
       <span id="pdf-title" class="pdf-title"></span>
     </div>
     <div class="toolbar-right">
-      <button id="btn-zoom-out" title="缩小">−</button>
+      <button id="btn-zoom-out" title="${dict['pdf.toolbar.zoomOut']}">−</button>
       <span id="zoom-level">100%</span>
-      <button id="btn-zoom-in" title="放大">+</button>
-      <button id="btn-fit" title="适合宽度">⊡</button>
-      <button id="btn-capture" title="保存当前页为高清图片">
+      <button id="btn-zoom-in" title="${dict['pdf.toolbar.zoomIn']}">+</button>
+      <button id="btn-fit" title="${dict['pdf.toolbar.fit']}">⊡</button>
+      <button id="btn-capture" title="${dict['pdf.toolbar.capture']}">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-camera"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
       </button>
-      <button id="btn-open-side-panel" title="打开右侧翻译面板">
+      <button id="btn-open-side-panel" title="${dict['pdf.toolbar.openPanel']}">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-panel-right"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg>
       </button>
-      <button id="btn-fullscreen" title="PDF 全屏切换">
+      <button id="btn-fullscreen" title="${dict['pdf.toolbar.fullscreen']}">
         <svg id="fullscreen-svg" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-maximize-2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
       </button>
     </div>
@@ -665,7 +694,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
 
   <div id="main-layout">
     <div id="outline-sidebar" class="hidden">
-      <div class="outline-header">目录导航</div>
+      <div id="outline-header" class="outline-header">${dict['pdf.outline.title']}</div>
       <div id="outline-tree"></div>
     </div>
     <div id="pdf-container">
@@ -675,23 +704,23 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     </div>
     <!-- Floating HUD Controls -->
     <div id="floating-hud" class="floating-hud">
-      <button id="hud-btn-prev" title="上一页">‹</button>
+      <button id="hud-btn-prev" title="${dict['pdf.toolbar.prev']}">‹</button>
       <span id="hud-page-info">
         <input id="hud-page-input" type="number" min="1" value="1">
         <span id="hud-page-total">/ ?</span>
       </span>
-      <button id="hud-btn-next" title="下一页">›</button>
+      <button id="hud-btn-next" title="${dict['pdf.toolbar.next']}">›</button>
       <div class="hud-divider"></div>
-      <button id="hud-btn-zoom-out" title="缩小">−</button>
+      <button id="hud-btn-zoom-out" title="${dict['pdf.toolbar.zoomOut']}">−</button>
       <span id="hud-zoom-level">100%</span>
-      <button id="hud-btn-zoom-in" title="放大">+</button>
-      <button id="hud-btn-fit" title="适合宽度">⊡</button>
+      <button id="hud-btn-zoom-in" title="${dict['pdf.toolbar.zoomIn']}">+</button>
+      <button id="hud-btn-fit" title="${dict['pdf.toolbar.fit']}">⊡</button>
     </div>
   </div>
 
   <div id="loading-overlay">
     <div class="spinner"></div>
-    <div class="loading-text">加载 PDF 中…</div>
+    <div class="loading-text">${dict['pdf.loading.reading']}</div>
   </div>
 
   <script nonce="${nonce}">

@@ -1,12 +1,21 @@
 import { create } from 'zustand';
 import { TranslationHistoryEntry, JournalInfo, GlossaryEntry, SelectionHighlight } from '../../types/models';
-import { JournalSource, LayoutConfig, MineruConfig, TargetLanguage } from '../../types/config';
-import {
-  getTargetLanguageDefinition,
-  normalizeTargetLanguage
-} from '../../services/engines/targetLanguages';
-import type { TargetLanguageResultMessage } from '../../types/messages';
+import { JournalSource, LayoutConfig, MineruConfig, TargetLanguage, UiLanguage, ResolvedUiLanguage } from '../../types/config';
+import { normalizeTargetLanguage } from '../../services/engines/targetLanguages';
+import { normalizeUiLanguage } from '../../services/uiLanguage';
+import type { TargetLanguageResultMessage, UiLanguageResultMessage } from '../../types/messages';
 export type TabId = 'translation' | 'journal' | 'glossary' | 'settings';
+
+/** 目标语言切换提示：保存为结构化数据，由界面按当前界面语言渲染 */
+export type TargetLanguageNotice =
+  | { kind: 'raw'; message: string }
+  | { kind: 'save-failed'; language: TargetLanguage }
+  | { kind: 'overridden'; language: TargetLanguage };
+
+/** 界面语言切换失败提示（语言无关，渲染时按当前界面语言取词） */
+export type UiLanguageNotice =
+  | { kind: 'save-failed'; detail?: string }
+  | { kind: 'overridden' };
 
 export type EngineStatus = {
   name: string;
@@ -35,6 +44,8 @@ export interface EngineConfigFields {
 export type EngineTestResult = {
   success: boolean;
   message: string;
+  translatedText?: string;
+  modelsCount?: number;
   hint?: string;
   requestUrl?: string;
   elapsedMs?: number;
@@ -56,7 +67,7 @@ interface PanelState {
   languageHydrated: boolean;
   pendingTargetLanguage: TargetLanguage | null;
   pendingLanguageRequestId: string | null;
-  targetLanguageNotice: string;
+  targetLanguageNotice: TargetLanguageNotice | null;
   languageResetToken: number;
   suppressAutoTranslate: boolean;
   hydrateLanguageState: (targetLanguage: TargetLanguage, languageEpoch: number) => void;
@@ -64,6 +75,18 @@ interface PanelState {
   applyTargetLanguageResult: (msg: TargetLanguageResultMessage) => void;
   clearTargetLanguageNotice: () => void;
   setSuppressAutoTranslate: (suppress: boolean) => void;
+
+  // UI Language State（与翻译目标语言完全独立，不触碰译文与 epoch）
+  uiLanguage: UiLanguage;
+  resolvedUiLanguage: ResolvedUiLanguage;
+  uiLanguageHydrated: boolean;
+  pendingUiLanguageRequestId: string | null;
+  uiLanguageNotice: UiLanguageNotice | null;
+  hydrateUiLanguageState: (uiLanguage: UiLanguage, resolvedUiLanguage: ResolvedUiLanguage) => void;
+  beginUiLanguageSwitch: (uiLanguage: UiLanguage, requestId: string) => void;
+  applyUiLanguageResult: (msg: UiLanguageResultMessage) => void;
+  applyUiLanguageChanged: (uiLanguage: UiLanguage, resolvedUiLanguage: ResolvedUiLanguage) => void;
+  clearUiLanguageNotice: () => void;
 
   // Translation State
   currentTranslation: {
@@ -154,7 +177,17 @@ interface PanelState {
   setActivePdfUri: (uri: string | null) => void;
   highlights: SelectionHighlight[];
   setHighlights: (highlights: SelectionHighlight[]) => void;
-  aiExplainResult: { text: string; translation?: string; explanation?: string; notice?: string; error?: string } | null;
+  aiExplainResult: {
+    text: string;
+    translation?: string;
+    explanation?: string;
+    notice?: string;
+    noticeCode?: 'no-llm' | 'llm-failed';
+    noticeDetail?: string;
+    error?: string;
+    errorCode?: 'no-llm-and-mt';
+    errorDetail?: string;
+  } | null;
   setAiExplainResult: (result: PanelState['aiExplainResult']) => void;
   mineruConfig: MineruConfig;
   setMineruConfig: (config: MineruConfig) => void;
@@ -197,7 +230,7 @@ export const useStore = create<PanelState>((set) => ({
   languageHydrated: false,
   pendingTargetLanguage: null,
   pendingLanguageRequestId: null,
-  targetLanguageNotice: '',
+  targetLanguageNotice: null,
   languageResetToken: 0,
   suppressAutoTranslate: false,
   hydrateLanguageState: (targetLanguage, languageEpoch) =>
@@ -224,7 +257,7 @@ export const useStore = create<PanelState>((set) => ({
     set((state) => ({
       pendingTargetLanguage: normalizeTargetLanguage(targetLanguage),
       pendingLanguageRequestId: requestId,
-      targetLanguageNotice: '',
+      targetLanguageNotice: null,
       ...clearTranslationState(state)
     })),
   applyTargetLanguageResult: (msg) =>
@@ -237,13 +270,16 @@ export const useStore = create<PanelState>((set) => ({
       const epochChanged = state.languageEpoch !== msg.languageEpoch;
       const requested = state.pendingTargetLanguage;
       const overridden = !!requested && requested !== nextLanguage;
-      let notice = '';
+      let notice: TargetLanguageNotice | null = null;
+      const actual = msg.actualTargetLanguage ? normalizeTargetLanguage(msg.actualTargetLanguage) : nextLanguage;
       if (!msg.success) {
-        notice = msg.message || `目标语言切换失败，当前为「${getTargetLanguageDefinition(nextLanguage).label}」`;
+        notice = msg.errorCode === 'overridden' || overridden
+          ? { kind: 'overridden', language: actual }
+          : { kind: 'save-failed', language: nextLanguage };
       } else if (overridden) {
-        notice = msg.message || `目标语言切换未生效，当前为「${getTargetLanguageDefinition(nextLanguage).label}」`;
+        notice = { kind: 'overridden', language: nextLanguage };
       } else if (msg.message) {
-        notice = msg.message;
+        notice = { kind: 'raw', message: msg.message };
       }
       const shouldClear = epochChanged || !msg.success || overridden;
       return {
@@ -256,8 +292,53 @@ export const useStore = create<PanelState>((set) => ({
         ...(shouldClear ? clearTranslationState(state) : {})
       };
     }),
-  clearTargetLanguageNotice: () => set({ targetLanguageNotice: '' }),
+  clearTargetLanguageNotice: () => set({ targetLanguageNotice: null }),
   setSuppressAutoTranslate: (suppressAutoTranslate) => set({ suppressAutoTranslate }),
+
+  // UI Language State initial（hydration 前为安全占位，不触发任何翻译重置）
+  uiLanguage: 'auto',
+  resolvedUiLanguage: 'zh-CN',
+  uiLanguageHydrated: false,
+  pendingUiLanguageRequestId: null,
+  uiLanguageNotice: null,
+  hydrateUiLanguageState: (uiLanguage, resolvedUiLanguage) =>
+    set({
+      uiLanguage: normalizeUiLanguage(uiLanguage),
+      resolvedUiLanguage: resolvedUiLanguage === 'en' ? 'en' : 'zh-CN',
+      uiLanguageHydrated: true
+    }),
+  beginUiLanguageSwitch: (uiLanguage, requestId) =>
+    set({
+      pendingUiLanguageRequestId: requestId,
+      uiLanguageNotice: null
+    }),
+  applyUiLanguageResult: (msg) =>
+    set((state) => {
+      if (msg.requestId && state.pendingUiLanguageRequestId !== msg.requestId) {
+        return state;
+      }
+      const actualLanguage = msg.resolvedUiLanguage === 'en' ? 'en' : 'zh-CN';
+      let notice: UiLanguageNotice | null = null;
+      if (!msg.success) {
+        notice = msg.errorCode === 'overridden'
+          ? { kind: 'overridden' }
+          : { kind: 'save-failed' };
+      }
+      return {
+        uiLanguage: normalizeUiLanguage(msg.uiLanguage),
+        resolvedUiLanguage: actualLanguage,
+        uiLanguageHydrated: true,
+        pendingUiLanguageRequestId: null,
+        uiLanguageNotice: notice
+      };
+    }),
+  applyUiLanguageChanged: (uiLanguage, resolvedUiLanguage) =>
+    set({
+      uiLanguage: normalizeUiLanguage(uiLanguage),
+      resolvedUiLanguage: resolvedUiLanguage === 'en' ? 'en' : 'zh-CN',
+      uiLanguageHydrated: true
+    }),
+  clearUiLanguageNotice: () => set({ uiLanguageNotice: null }),
 
   // Translation State initial
   currentTranslation: null,

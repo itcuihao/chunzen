@@ -256,12 +256,18 @@ test('模型名错误识别：不误判认证/限流/参数/路径类错误', ()
 });
 
 test('OpenAI 多平台设置表单常驻展示「拉取模型」入口，且未拉取时给出引导', () => {
-  // 拉取模型按钮直接放在模型输入框旁常驻展示（不折叠隐藏），未拉取时给出操作引导
+  // 拉取模型按钮直接放在模型输入框旁常驻展示（不折叠隐藏），未拉取时给出操作引导。
+  // 文案已迁入双语字典，这里同时校验组件引用与字典内容。
   const ui = readFileSync(
     new URL('../src/webviews/sidePanel/components/OpenAiProfilesForm.tsx', import.meta.url),
     'utf8'
   );
-  assert.match(ui, /<span>拉取模型<\/span>/, '拉取模型按钮应常驻可见');
+  const dict = readFileSync(
+    new URL('../src/webviews/sidePanel/i18n/dictionary.ts', import.meta.url),
+    'utf8'
+  );
+  assert.match(ui, /t\('openai\.model\.fetch'\)/, '拉取模型按钮应常驻可见');
+  assert.match(dict, /'openai\.model\.fetch': '拉取模型'/, '中文词典应包含「拉取模型」');
   assert.match(ui, /\(!profileModels \|\| !profileModels\.message\)/, '应处理「还没拉过列表」的引导状态');
-  assert.match(ui, /筛选模型/, '拉取模型后应支持关键词筛选');
+  assert.match(dict, /筛选模型/, '拉取模型后应支持关键词筛选');
 });

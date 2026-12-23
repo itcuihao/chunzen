@@ -1,7 +1,7 @@
 // All message types for webview ↔ extension host communication
 
 import type { GlossaryEntry, JournalInfo, TranslationHistoryEntry, SelectionHighlight } from './models';
-import type { GeneralSettings, JournalSource, LayoutConfig, MineruConfig, TargetLanguage } from './config';
+import type { GeneralSettings, JournalSource, LayoutConfig, MineruConfig, TargetLanguage, UiLanguage, ResolvedUiLanguage, UiLanguageState } from './config';
 
 // ── PDF Viewer → Extension ──
 
@@ -94,6 +94,8 @@ export interface PdfBibliographyExtractedMessage {
 
 export type PdfViewerToExtMessage =
   | ReadyMessage
+  /** PDF webview 初始化完成（不依赖 PDF 加载成功）：宿主回发当前界面语言 */
+  | { type: 'ui-ready' }
   | PdfFingerprintMessage
   | DoiFoundMessage
   | TranslatePageParagraphsMessage
@@ -148,7 +150,19 @@ export interface InitStateMessage {
   engineConfigs: Record<string, Record<string, string>>;
   targetLanguage: TargetLanguage;
   languageEpoch: number;
+  uiLanguage?: UiLanguage;
+  resolvedUiLanguage?: ResolvedUiLanguage;
 }
+
+export interface UiLanguageChangedMessage extends UiLanguageState {
+  type: 'ui-language-changed';
+}
+
+/** 宿主 → PDF 阅读器：界面语言变更（只影响文案，不触碰译文与页缓存） */
+export type ExtToPdfMessage =
+  | UiLanguageChangedMessage
+  | { type: 'clear-translations'; targetLanguage?: TargetLanguage; languageEpoch?: number }
+  | { type: 'layout-config'; config: unknown };
 
 export interface EnginesStatusMessage {
   type: 'engines-status';
@@ -161,6 +175,10 @@ export interface EngineTestResultMessage {
   profileId?: string;
   success: boolean;
   message: string;
+  /** 测试成功时引擎返回的译文；由界面按当前界面语言拼接成功提示 */
+  translatedText?: string;
+  /** 拉取模型数量；由界面按当前界面语言拼接数量后缀 */
+  modelsCount?: number;
   /** 可执行的下一步建议（Key 无效、路径不对、模型不存在等） */
   hint?: string;
   /** 实际请求的地址，便于用户核对 Base URL */
@@ -296,7 +314,13 @@ export interface AiExplainResultMessage {
   explanation?: string;
   /** 降级、未配置等非致命提示 */
   notice?: string;
+  /** 可本地化的提示码（side panel 按界面语言渲染，优先于 notice） */
+  noticeCode?: 'no-llm' | 'llm-failed';
+  noticeDetail?: string;
   error?: string;
+  /** 可本地化的错误码（side panel 按界面语言渲染，优先于 error） */
+  errorCode?: 'no-llm-and-mt';
+  errorDetail?: string;
   targetLanguage?: TargetLanguage;
   languageEpoch?: number;
 }
@@ -308,6 +332,19 @@ export interface TargetLanguageResultMessage {
   languageEpoch: number;
   success: boolean;
   message?: string;
+  /** 可本地化的失败原因；side panel 按当前界面语言渲染，优先于 message */
+  errorCode?: 'save-failed' | 'overridden';
+  /** errorCode === 'overridden' 时的实际生效语言 */
+  actualTargetLanguage?: TargetLanguage;
+}
+
+export interface UiLanguageResultMessage {
+  type: 'ui-language-result';
+  requestId: string;
+  uiLanguage: UiLanguage;
+  resolvedUiLanguage: ResolvedUiLanguage;
+  success: boolean;
+  errorCode?: 'save-failed' | 'overridden';
 }
 
 export type ExtToPanelMessage =
@@ -329,6 +366,8 @@ export type ExtToPanelMessage =
   | SetActivePdfMessage
   | AiExplainResultMessage
   | TargetLanguageResultMessage
+  | UiLanguageChangedMessage
+  | UiLanguageResultMessage
   | { type: 'mineru-status'; status: 'idle' | 'parsing' | 'done' | 'failed'; progress?: number; message?: string; error?: string }
   | { type: 'mineru-complete'; markdown: string }
   | { type: 'cache-size-sync'; size: number }
@@ -341,6 +380,12 @@ export type ExtToPanelMessage =
 export interface SetTargetLanguageMessage {
   type: 'set-target-language';
   targetLanguage: TargetLanguage;
+  requestId: string;
+}
+
+export interface SetUiLanguageMessage {
+  type: 'set-ui-language';
+  uiLanguage: UiLanguage;
   requestId: string;
 }
 
@@ -438,6 +483,7 @@ export interface ExportDocMessage {
 
 export type PanelToExtMessage =
   | SetTargetLanguageMessage
+  | SetUiLanguageMessage
   | SaveEngineConfigMessage
   | TestEngineMessage
   | ListEngineModelsMessage

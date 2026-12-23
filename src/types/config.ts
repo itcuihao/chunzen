@@ -1,12 +1,19 @@
 // Configuration types
 
 import type { TargetLanguage } from '../services/engines/targetLanguages';
+import type { UiLanguage, ResolvedUiLanguage } from '../services/uiLanguage';
 export type { TargetLanguage } from '../services/engines/targetLanguages';
+export type { UiLanguage, ResolvedUiLanguage } from '../services/uiLanguage';
 
 export type JournalSourceType = 'ablesci' | 'letpub';
 
 export interface JournalSource {
   type: JournalSourceType;
+}
+
+export interface UiLanguageState {
+  uiLanguage: UiLanguage;
+  resolvedUiLanguage: ResolvedUiLanguage;
 }
 
 export interface GeneralSettings {

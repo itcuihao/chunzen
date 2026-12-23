@@ -19,6 +19,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { EngineConfigFields, useStore } from '../store';
+import { useI18n } from '../i18n';
 import { BIGMODEL_INVITE_CODE, BIGMODEL_INVITE_URL } from '../assets/bigmodelQr';
 import { SILICONFLOW_INVITE_CODE, SILICONFLOW_INVITE_URL } from '../assets/siliconflowQr';
 import { QrCodeSvg } from './QrCodeSvg';
@@ -54,6 +55,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
   onListModels,
   isTesting
 }) => {
+  const { t } = useI18n();
   const [profiles, setProfiles] = useState<OpenAiProfile[]>(() =>
     resolveOpenAiProfiles(config.profiles, config)
   );
@@ -153,7 +155,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
       {/* Quick-add preset bar */}
       <div className="text-[10px] text-secondary-foreground/80 bg-secondary/20 p-2.5 rounded border border-border/40 leading-relaxed flex flex-col gap-2 font-sans">
         <div className="font-bold text-accent">
-          + 添加 OpenAI 兼容平台（支持多个并存，按列表顺序优先使用）
+          {t('openai.addPlatform')}
         </div>
         <div className="flex flex-wrap gap-1.5">
           {OPENAI_PRESETS.map((preset) => (
@@ -173,7 +175,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
       {/* Empty state */}
       {profiles.length === 0 && (
         <div className="text-[10.5px] text-secondary-foreground/70 bg-secondary/10 border border-dashed border-border rounded-md p-4 text-center leading-relaxed">
-          暂无平台配置。点击上方按钮添加「自定义 / 中转站」或官方平台，可同时保留多个配置并调整优先级。
+          {t('openai.empty')}
         </div>
       )}
 
@@ -190,21 +192,21 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
           const promo =
             !profile.apiKey.trim() && preset?.id === 'siliconflow'
               ? {
-                  title: '还没有 API Key？领硅基流动免费额度',
-                  desc: '新用户注册实名认证送 14~20 元算力额度，支持 Qwen、DeepSeek 等全系列模型。',
+                  title: t('openai.promo.siliconflow.title'),
+                  desc: t('openai.promo.siliconflow.desc'),
                   inviteUrl: SILICONFLOW_INVITE_URL,
                   inviteCode: SILICONFLOW_INVITE_CODE,
                   qrType: 'siliconflow' as const,
-                  qrTip: '手机微信或浏览器扫码注册即领免费额度'
+                  qrTip: t('openai.promo.siliconflow.qrTip')
                 }
               : !profile.apiKey.trim() && preset?.id === 'glm'
                 ? {
-                    title: '还没有 API Key？领智谱 2000万 Tokens',
-                    desc: '通过专属链接注册智谱 BigModel 即可获赠 2000万 Tokens 新手礼包。',
+                    title: t('openai.promo.glm.title'),
+                    desc: t('openai.promo.glm.desc'),
                     inviteUrl: BIGMODEL_INVITE_URL,
                     inviteCode: BIGMODEL_INVITE_CODE,
                     qrType: 'bigmodel' as const,
-                    qrTip: '手机微信或浏览器扫码注册即享 2000万 Tokens'
+                    qrTip: t('openai.promo.glm.qrTip')
                   }
                 : null;
           const profileTestResult = testResults[resultKey];
@@ -237,14 +239,14 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                     className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
                       configured ? 'bg-success' : 'bg-secondary-foreground/30'
                     }`}
-                    title={configured ? '已就绪' : '未填全或已禁用'}
+                    title={configured ? t('openai.ready') : t('openai.notReady')}
                   />
                   <span className="text-xs font-semibold text-foreground truncate">
-                    {profile.name || '未命名配置'}
+                    {profile.name || t('openai.unnamed')}
                   </span>
                   {isPrimary && (
                     <span className="text-[9px] px-1.5 py-0.5 rounded bg-accent/15 text-accent font-medium flex-shrink-0">
-                      优先
+                      {t('openai.primary')}
                     </span>
                   )}
                   {profile.model && (
@@ -262,7 +264,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                     type="button"
                     onClick={() => moveProfile(idx, -1)}
                     disabled={idx === 0}
-                    title="上移（提高优先级）"
+                    title={t('openai.moveUp')}
                     className="p-1 rounded text-secondary-foreground/70 hover:text-foreground hover:bg-secondary/40 disabled:opacity-25 disabled:pointer-events-none"
                   >
                     <ArrowUp className="w-3 h-3" />
@@ -271,7 +273,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                     type="button"
                     onClick={() => moveProfile(idx, 1)}
                     disabled={idx === profiles.length - 1}
-                    title="下移（降低优先级）"
+                    title={t('openai.moveDown')}
                     className="p-1 rounded text-secondary-foreground/70 hover:text-foreground hover:bg-secondary/40 disabled:opacity-25 disabled:pointer-events-none"
                   >
                     <ArrowDown className="w-3 h-3" />
@@ -279,19 +281,19 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                   <button
                     type="button"
                     onClick={() => updateProfile(profile.id, { enabled: !profile.enabled })}
-                    title={profile.enabled ? '点击禁用此配置' : '点击启用此配置'}
+                    title={profile.enabled ? t('openai.disableTitle') : t('openai.enableTitle')}
                     className={`px-1.5 py-0.5 text-[9px] rounded border transition-colors ${
                       profile.enabled
                         ? 'border-success/30 bg-success/10 text-success'
                         : 'border-border bg-secondary/30 text-secondary-foreground/60'
                     }`}
                   >
-                    {profile.enabled ? '启用' : '停用'}
+                    {profile.enabled ? t('openai.enabled') : t('openai.disabled')}
                   </button>
                   <button
                     type="button"
                     onClick={() => confirmDelete(`del:${profile.id}`, () => removeProfile(profile.id))}
-                    title={confirmingDelete ? '再次点击确认删除' : '删除此配置'}
+                    title={confirmingDelete ? t('openai.deleteConfirm') : t('openai.deleteTitle')}
                     className={`rounded transition-colors flex items-center gap-0.5 ${
                       confirmingDelete
                         ? 'px-1.5 py-0.5 text-[9px] font-semibold bg-error text-white'
@@ -299,7 +301,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                     }`}
                   >
                     <Trash2 className="w-3 h-3" />
-                    {confirmingDelete && <span>确认?</span>}
+                    {confirmingDelete && <span>{t('openai.confirm')}</span>}
                   </button>
                   <button
                     type="button"
@@ -319,12 +321,12 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                   {/* Profile Name */}
                   <div className="flex flex-col gap-1">
                     <label className="text-[10px] font-semibold text-secondary-foreground/80 tracking-wider uppercase">
-                      配置名称
+                      {t('openai.name')}
                     </label>
                     <input
                       type="text"
                       className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent"
-                      placeholder="例如：我的中转站 / DeepSeek 备用"
+                      placeholder={t('openai.namePlaceholder')}
                       value={profile.name}
                       onChange={(e) => updateProfile(profile.id, { name: e.target.value })}
                     />
@@ -333,12 +335,12 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                   {/* Base URL */}
                   <div className="flex flex-col gap-1">
                     <label className="text-[10px] font-semibold text-secondary-foreground/80 tracking-wider uppercase">
-                      Base URL
+                      {t('openai.baseUrl')}
                     </label>
                     <input
                       type="text"
                       className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
-                      placeholder="必填，如 https://api.deepseek.com 或中转站 /v1 地址"
+                      placeholder={t('openai.baseUrlPlaceholder')}
                       value={profile.baseUrl}
                       onChange={(e) => updateProfile(profile.id, { baseUrl: e.target.value })}
                       spellCheck={false}
@@ -351,7 +353,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-[9.5px] font-semibold text-accent hover:opacity-80"
                         >
-                          <span>在 {preset.label} 控制台获取 API Key</span>
+                          <span>{t('openai.getKey', { label: preset.label })}</span>
                           <ExternalLink className="w-2.5 h-2.5" />
                         </a>
                         <span className="text-[9px] text-secondary-foreground/70">{preset.note}</span>
@@ -362,7 +364,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                   {/* API Key */}
                   <div className="flex flex-col gap-1">
                     <label className="text-[10px] font-semibold text-secondary-foreground/80 tracking-wider uppercase">
-                      API Key
+                      {t('openai.apiKey')}
                     </label>
                     <div className="relative flex items-center">
                       <input
@@ -417,7 +419,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 px-2 py-0.5 font-semibold rounded bg-accent text-accent-foreground hover:opacity-90"
                               >
-                                <span>前往注册领额度</span>
+                                <span>{t('openai.promo.register')}</span>
                                 <ExternalLink className="w-2.5 h-2.5" />
                               </a>
                               <button
@@ -428,7 +430,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border bg-background text-foreground hover:bg-secondary"
                               >
                                 <QrCode className="w-2.5 h-2.5 text-accent" />
-                                <span>{showQr[profile.id] ? '收起二维码' : '扫码注册'}</span>
+                                <span>{showQr[profile.id] ? t('openai.promo.qrHide') : t('openai.promo.qrShow')}</span>
                               </button>
                               {promo.inviteCode && (
                                 <button
@@ -439,9 +441,9 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                                     setTimeout(() => setCopiedId(null), 2000);
                                   }}
                                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border/60 bg-secondary/40 font-mono text-foreground hover:border-accent"
-                                  title="点击复制邀请码"
+                                  title={t('openai.promo.copyInvite')}
                                 >
-                                  <span>邀请码: {promo.inviteCode}</span>
+                                  <span>{t('openai.promo.inviteCode', { code: promo.inviteCode })}</span>
                                   {copiedId === profile.id ? (
                                     <Check className="w-2.5 h-2.5 text-success" />
                                   ) : (
@@ -469,16 +471,16 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                   {/* Model + Pull Models Button right next to it */}
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[10px] font-semibold text-secondary-foreground/80 tracking-wider uppercase flex items-center gap-1.5">
-                      <span>模型名称 (Model)</span>
+                      <span>{t('openai.model.label')}</span>
                       {profile.model && (
-                        <span className="text-[9px] font-normal text-success">当前：{profile.model}</span>
+                        <span className="text-[9px] font-normal text-success">{t('openai.model.current', { model: profile.model })}</span>
                       )}
                     </label>
                     <div className="flex gap-1.5 items-center">
                       <input
                         type="text"
                         className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
-                        placeholder="填好 Key 后可点右侧拉取，或手填模型 ID"
+                        placeholder={t('openai.model.placeholder')}
                         value={profile.model}
                         onChange={(e) => updateProfile(profile.id, { model: e.target.value })}
                         spellCheck={false}
@@ -496,16 +498,16 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                           });
                         }}
                         className="flex items-center gap-1 px-2.5 py-1.5 text-[10.5px] font-semibold rounded border border-border bg-secondary text-secondary-foreground hover:bg-secondary-hover hover:text-foreground disabled:opacity-50 transition-colors flex-shrink-0"
-                        title="根据上方 Base URL 与 API Key 拉取可用模型"
+                        title={t('openai.model.fetchTitle')}
                       >
                         <RefreshCw className={`w-3 h-3 text-accent ${isCardTesting ? 'animate-spin' : ''}`} />
-                        <span>拉取模型</span>
+                        <span>{t('openai.model.fetch')}</span>
                       </button>
                     </div>
 
                     {(!profileModels || !profileModels.message) && (
                       <span className="text-[9px] text-secondary-foreground/65">
-                        填好 Base URL 与 API Key 后点「拉取模型」，可直接点选真实模型 ID，避免手抄大小写或前缀出错。
+                        {t('openai.model.fetchHint')}
                       </span>
                     )}
 
@@ -526,7 +528,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                               <input
                                 type="text"
                                 className="w-full pl-6 pr-2 py-1 text-[10px] rounded border border-border/70 bg-secondary/20 text-foreground outline-none focus:border-accent font-mono"
-                                placeholder={`筛选模型（共 ${profileModels.models.length} 个）...`}
+                                placeholder={t('openai.model.filter', { count: profileModels.models.length })}
                                 value={modelQueries[profile.id] ?? ''}
                                 onChange={(e) =>
                                   setModelQueries((prev) => ({
@@ -553,7 +555,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                               ))}
                               {filteredModels.length === 0 && (
                                 <span className="text-[9.5px] text-secondary-foreground/60 py-1">
-                                  无匹配模型
+                                  {t('openai.model.noMatch')}
                                 </span>
                               )}
                             </div>
@@ -575,14 +577,14 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                       <ChevronDown
                         className={`w-3 h-3 transition-transform ${showAdvanced[profile.id] ? 'rotate-180' : ''}`}
                       />
-                      <span>高级选项（超时时间 / 系统提示词）</span>
+                      <span>{t('openai.advanced.toggle')}</span>
                     </button>
 
                     {showAdvanced[profile.id] && (
                       <div className="mt-2 flex flex-col gap-2.5 pl-2 border-l border-border/60">
                         <div className="flex flex-col gap-1">
                           <label className="text-[9.5px] font-semibold text-secondary-foreground/80">
-                            请求超时 (毫秒)
+                            {t('openai.advanced.timeout')}
                           </label>
                           <input
                             type="text"
@@ -600,12 +602,12 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                         </div>
                         <div className="flex flex-col gap-1">
                           <label className="text-[9.5px] font-semibold text-secondary-foreground/80">
-                            系统提示词（留空使用默认学术翻译提示词）
+                            {t('openai.advanced.systemPrompt')}
                           </label>
                           <textarea
                             rows={2}
                             className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent font-mono resize-y"
-                            placeholder="你是一个学术论文翻译专家..."
+                            placeholder={t('openai.advanced.systemPromptPlaceholder')}
                             value={profile.systemPrompt ?? ''}
                             onChange={(e) =>
                               updateProfile(profile.id, { systemPrompt: e.target.value })
@@ -634,7 +636,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                       className="flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded border border-border bg-secondary text-secondary-foreground hover:bg-secondary-hover transition-colors disabled:opacity-60"
                     >
                       <Play className={`w-3 h-3 text-accent ${isCardTesting ? 'animate-pulse' : ''}`} />
-                      <span>{isCardTesting ? '正在测试...' : '测试此配置'}</span>
+                      <span>{isCardTesting ? t('settings.test.testing') : t('openai.test')}</span>
                     </button>
                   </div>
 
@@ -687,7 +689,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
       <div className="flex flex-col gap-1.5 pt-2 border-t border-border/60">
         <label className="text-[10px] font-semibold text-secondary-foreground/80 tracking-wider uppercase flex items-center gap-1.5">
           <Sparkles className="w-3 h-3 text-accent" />
-          <span>AI 学术释义专用模型</span>
+          <span>{t('openai.explain.label')}</span>
         </label>
         <select
           value={explainProfileId}
@@ -697,24 +699,24 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
           }}
           className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent"
         >
-          <option value="">跟随翻译优先级（默认使用第 1 顺位已启用配置）</option>
+          <option value="">{t('openai.explain.follow')}</option>
           {profiles.map((p, idx) => (
             <option key={p.id} value={p.id}>
-              #{idx + 1} {p.name || '未命名配置'}
+              #{idx + 1} {p.name || t('openai.unnamed')}
               {p.model ? ` (${p.model})` : ''}
-              {p.enabled ? '' : ' [已停用]'}
+              {p.enabled ? '' : ` ${t('openai.explain.disabled')}`}
             </option>
           ))}
         </select>
         <span className="text-[9.5px] text-secondary-foreground/65">
-          划词点击「AI解释」时优先使用此配置；留空则自动使用上方排在最前面的可用模型。
+          {t('openai.explain.hint')}
         </span>
       </div>
 
       {/* Save button */}
       <div className="flex items-center justify-end gap-2 mt-1">
         {dirty && !saved && (
-          <span className="text-[10px] text-accent">有未保存的改动</span>
+          <span className="text-[10px] text-accent">{t('common.unsavedChanges')}</span>
         )}
         <button
           type="button"
@@ -724,7 +726,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
           }`}
         >
           <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>{saved ? '配置已保存' : '保存配置'}</span>
+          <span>{saved ? t('openai.saved') : t('openai.save')}</span>
         </button>
       </div>
     </div>

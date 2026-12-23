@@ -1,9 +1,11 @@
 import { FunctionComponent, useState, useEffect } from 'react';
 import { useStore } from '../store';
 import { postMessage } from '../vscode';
+import { useI18n } from '../i18n';
 import { FileDown, Loader2, AlertTriangle, CheckCircle2, X } from 'lucide-react';
 
 export const ExportButton: FunctionComponent = () => {
+  const { t } = useI18n();
   const [showModal, setShowModal] = useState(false);
   const [scope, setScope] = useState<'read' | 'all' | 'custom'>('read');
   const [customRange, setCustomRange] = useState('');
@@ -50,7 +52,7 @@ export const ExportButton: FunctionComponent = () => {
         className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-[#d8cebc] bg-[#faf6ee] text-[#5c4f3c] hover:bg-[#faf6ee]/70 active:bg-[#e4dac6] transition-all duration-200"
       >
         <FileDown className="w-3.5 h-3.5" />
-        高级导出
+        {t('export.button')}
       </button>
 
       {showModal && (
@@ -60,7 +62,7 @@ export const ExportButton: FunctionComponent = () => {
             <div className="flex items-center justify-between border-b border-[#d8cebc] pb-2">
               <div className="flex items-center gap-1.5 font-bold text-[#5c4f3c] text-xs">
                 <FileDown className="w-4 h-4 text-[#8c7e6b]" />
-                <span>高级导出与文档编译</span>
+                <span>{t('export.title')}</span>
               </div>
               {!isExporting && (
                 <button 
@@ -77,10 +79,10 @@ export const ExportButton: FunctionComponent = () => {
               <div className="flex flex-col gap-3.5 text-xs">
                 {/* File Name */}
                 <div className="flex flex-col gap-1">
-                  <label className="font-semibold text-[#5c4f3c]">文档名称</label>
+                  <label className="font-semibold text-[#5c4f3c]">{t('export.documentName')}</label>
                   <input
                     type="text"
-                    placeholder="春蝉导出文档 (可选)"
+                    placeholder={t('export.documentNamePlaceholder')}
                     value={documentName}
                     onChange={(e) => setDocumentName(e.target.value)}
                     className="w-full px-2 py-1 rounded border border-[#d8cebc] bg-[#faf6ee] text-xs text-[#3d3325] placeholder-[#8c7e6b]/50 focus:outline-none focus:border-[#b5a48c] transition-colors"
@@ -89,7 +91,7 @@ export const ExportButton: FunctionComponent = () => {
 
                 {/* Export Scope */}
                 <div className="flex flex-col gap-1">
-                  <label className="font-semibold text-[#5c4f3c]">导出范围</label>
+                  <label className="font-semibold text-[#5c4f3c]">{t('export.scope')}</label>
                   <div className="flex flex-col gap-1.5 mt-0.5">
                     <label className="flex items-center gap-2 cursor-pointer text-[#3d3325]/90">
                       <input
@@ -99,7 +101,7 @@ export const ExportButton: FunctionComponent = () => {
                         onChange={() => setScope('read')}
                         className="w-3.5 h-3.5 accent-[#b5a48c]"
                       />
-                      <span>已读页面 (快速)</span>
+                      <span>{t('export.scope.read')}</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer text-[#3d3325]/90">
                       <input
@@ -109,7 +111,7 @@ export const ExportButton: FunctionComponent = () => {
                         onChange={() => setScope('all')}
                         className="w-3.5 h-3.5 accent-[#b5a48c]"
                       />
-                      <span>整篇论文</span>
+                      <span>{t('export.scope.all')}</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer text-[#3d3325]/90">
                       <input
@@ -119,13 +121,13 @@ export const ExportButton: FunctionComponent = () => {
                         onChange={() => setScope('custom')}
                         className="w-3.5 h-3.5 accent-[#b5a48c]"
                       />
-                      <span>自定义页码</span>
+                      <span>{t('export.scope.custom')}</span>
                     </label>
                   </div>
                   {scope === 'custom' && (
                     <input
                       type="text"
-                      placeholder="例如: 1-3, 5"
+                      placeholder={t('export.customRangePlaceholder')}
                       value={customRange}
                       onChange={(e) => setCustomRange(e.target.value)}
                       className="mt-1 w-full px-2 py-1 rounded border border-[#d8cebc] bg-[#faf6ee] text-xs text-[#3d3325] placeholder-[#8c7e6b]/50 focus:outline-none focus:border-[#b5a48c] transition-colors"
@@ -135,7 +137,7 @@ export const ExportButton: FunctionComponent = () => {
 
                 {/* Untranslated policy */}
                 <div className="flex flex-col gap-1 border-t border-[#d8cebc]/50 pt-2.5">
-                  <label className="font-semibold text-[#5c4f3c]">未翻译段落处理</label>
+                  <label className="font-semibold text-[#5c4f3c]">{t('export.untranslatedPolicy')}</label>
                   <div className="flex flex-col gap-1.5 mt-0.5">
                     <label className="flex items-center gap-2 cursor-pointer text-[#3d3325]/90">
                       <input
@@ -145,7 +147,7 @@ export const ExportButton: FunctionComponent = () => {
                         onChange={() => setUntranslatedPolicy('english')}
                         className="w-3.5 h-3.5 accent-[#b5a48c]"
                       />
-                      <span>仅导出英文原文 (免费且快)</span>
+                      <span>{t('export.policy.english')}</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer text-[#3d3325]/90">
                       <input
@@ -155,28 +157,28 @@ export const ExportButton: FunctionComponent = () => {
                         onChange={() => setUntranslatedPolicy('translate')}
                         className="w-3.5 h-3.5 accent-[#b5a48c]"
                       />
-                      <span>调用 AI 补全翻译</span>
+                      <span>{t('export.policy.translate')}</span>
                     </label>
                   </div>
                   {untranslatedPolicy === 'translate' && (
                     <div className="mt-1 flex items-start gap-1 p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[10px] leading-relaxed text-amber-800">
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-600 flex-shrink-0 mt-0.5" />
-                      <span>调用 AI 补全翻译将对剩余页段发起翻译接口请求，会消耗您的接口 Token，耗时与段数相关。</span>
+                      <span>{t('export.policy.translateWarning')}</span>
                     </div>
                   )}
                 </div>
 
                 {/* Export Format */}
                 <div className="flex flex-col gap-1 border-t border-[#d8cebc]/50 pt-2.5">
-                  <label className="font-semibold text-[#5c4f3c]">导出格式</label>
+                  <label className="font-semibold text-[#5c4f3c]">{t('export.format')}</label>
                   <select
                     value={format}
                     onChange={(e) => setFormat(e.target.value as any)}
                     className="w-full px-2 py-1 rounded border border-[#d8cebc] bg-[#faf6ee] text-xs text-[#3d3325] focus:outline-none focus:border-[#b5a48c] transition-colors"
                   >
-                    <option value="bilingual">Markdown 双语对照 (段落级)</option>
-                    <option value="chinese">Markdown 纯译文</option>
-                    <option value="markdown">Markdown 双语引用格式 (原文+译文)</option>
+                    <option value="bilingual">{t('export.format.bilingual')}</option>
+                    <option value="chinese">{t('export.format.chinese')}</option>
+                    <option value="markdown">{t('export.format.markdown')}</option>
                   </select>
                 </div>
               </div>
@@ -186,21 +188,21 @@ export const ExportButton: FunctionComponent = () => {
                 {exportProgress.stage === 'compiling' && exportProgress.current === exportProgress.total ? (
                   <>
                     <CheckCircle2 className="w-10 h-10 text-emerald-600 animate-bounce" />
-                    <span className="font-semibold text-emerald-700">导出成功，正在打开文件...</span>
+                    <span className="font-semibold text-emerald-700">{t('export.success')}</span>
                   </>
                 ) : (
                   <>
                     <Loader2 className="w-8 h-8 text-[#b5a48c] animate-spin" />
                     <div className="flex flex-col items-center gap-1.5 w-full text-center">
                       <span className="font-semibold text-[#5c4f3c]">
-                        {exportProgress.stage === 'extracting' && '正在从 PDF 提取内容段落...'}
-                        {exportProgress.stage === 'translating' && `正在翻译未完成段落...`}
-                        {exportProgress.stage === 'compiling' && '已完成，正在编译并创建文件...'}
+                        {exportProgress.stage === 'extracting' && t('export.stage.extracting')}
+                        {exportProgress.stage === 'translating' && t('export.stage.translating')}
+                        {exportProgress.stage === 'compiling' && t('export.stage.compiling')}
                       </span>
                       {exportProgress.stage === 'translating' && (
                         <div className="w-full flex flex-col gap-1.5 mt-1 px-2">
                           <div className="flex justify-between items-center text-[10px] text-[#8c7e6b] font-mono">
-                            <span>已完成 {exportProgress.current} / {exportProgress.total} 段</span>
+                            <span>{t('export.progress', { current: exportProgress.current, total: exportProgress.total })}</span>
                             <span>{Math.round((exportProgress.current / exportProgress.total) * 100)}%</span>
                           </div>
                           <div className="w-full bg-[#faf6ee] rounded-full h-2 border border-[#d8cebc] overflow-hidden">
@@ -210,7 +212,7 @@ export const ExportButton: FunctionComponent = () => {
                             ></div>
                           </div>
                           {exportProgress.pageNumber && (
-                            <span className="text-[10px] text-[#8c7e6b] mt-0.5">当前位置: 第 {exportProgress.pageNumber} 页</span>
+                            <span className="text-[10px] text-[#8c7e6b] mt-0.5">{t('export.currentPage', { page: exportProgress.pageNumber })}</span>
                           )}
                         </div>
                       )}
@@ -227,13 +229,13 @@ export const ExportButton: FunctionComponent = () => {
                   onClick={handleCancel}
                   className="px-3 py-1.5 text-xs font-semibold rounded border border-[#d8cebc] bg-transparent text-[#5c4f3c] hover:bg-[#faf6ee] transition-colors"
                 >
-                  取消
+                  {t('common.cancel')}
                 </button>
                 <button
                   onClick={handleStartExport}
                   className="px-3 py-1.5 text-xs font-semibold rounded bg-[#b5a48c] text-white hover:bg-[#a3927a] active:bg-[#8c7e6b] transition-colors"
                 >
-                  开始导出
+                  {t('export.start')}
                 </button>
               </div>
             )}

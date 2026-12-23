@@ -45,7 +45,13 @@ function getConfiguration(section) {
         workspaceFolderValue: undefined
       };
     },
-    update: async (key, value) => { bucket[key] = value; }
+    update: async (key, value, target) => {
+      if (globalThis.__chunzenTestUpdateError) {
+        throw globalThis.__chunzenTestUpdateError;
+      }
+      (globalThis.__chunzenTestConfigUpdates ||= []).push({ section, key, value, target });
+      bucket[key] = value;
+    }
   };
 }
 

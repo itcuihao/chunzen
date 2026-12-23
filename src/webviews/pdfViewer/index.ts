@@ -2,6 +2,7 @@
 
 import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, renderPageToCanvas, getPageText, extractHorizontalRules } from './pdfRenderer';
 import { buildTextLayer, Paragraph, LayoutHints } from './textLayer';
+import { createTranslator, type MessageKey, type MessageParams } from '../sidePanel/i18n/dictionary';
 
 
 declare function acquireVsCodeApi(): { postMessage(msg: unknown): void };
@@ -32,6 +33,61 @@ let totalPages = 0;
 let scale = 1.2;
 let renderEpoch = 0;
 let layoutConfig: LayoutConfig = { ...defaultLayoutConfig };
+
+// ── UI language (independent from translation target language) ──
+let resolvedUiLanguage: 'zh-CN' | 'en' = document.documentElement.lang === 'en' ? 'en' : 'zh-CN';
+let translate: (key: MessageKey, params?: MessageParams) => string = createTranslator(resolvedUiLanguage);
+type LoadingStage = { kind: 'reading' } | { kind: 'rendering' } | { kind: 'error'; detail: string };
+let loadingStage: LoadingStage = { kind: 'reading' };
+
+function applyUiLanguage(language: unknown): void {
+  const next = language === 'en' ? 'en' : 'zh-CN';
+  resolvedUiLanguage = next;
+  translate = createTranslator(next);
+  document.documentElement.lang = next;
+  document.title = translate('pdf.title');
+  applyToolbarLabels();
+  applyLoadingText();
+}
+
+function applyToolbarLabels(): void {
+  const setTitle = (id: string, key: MessageKey) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const label = translate(key);
+    el.title = label;
+    el.setAttribute('aria-label', label);
+  };
+  setTitle('btn-outline', 'pdf.toolbar.outline');
+  setTitle('btn-prev', 'pdf.toolbar.prev');
+  setTitle('btn-next', 'pdf.toolbar.next');
+  setTitle('btn-zoom-out', 'pdf.toolbar.zoomOut');
+  setTitle('btn-zoom-in', 'pdf.toolbar.zoomIn');
+  setTitle('btn-fit', 'pdf.toolbar.fit');
+  setTitle('btn-capture', 'pdf.toolbar.capture');
+  setTitle('btn-open-side-panel', 'pdf.toolbar.openPanel');
+  setTitle('btn-fullscreen', 'pdf.toolbar.fullscreen');
+  setTitle('hud-btn-prev', 'pdf.toolbar.prev');
+  setTitle('hud-btn-next', 'pdf.toolbar.next');
+  setTitle('hud-btn-zoom-out', 'pdf.toolbar.zoomOut');
+  setTitle('hud-btn-zoom-in', 'pdf.toolbar.zoomIn');
+  setTitle('hud-btn-fit', 'pdf.toolbar.fit');
+  const outlineHeader = document.getElementById('outline-header');
+  if (outlineHeader) outlineHeader.textContent = translate('pdf.outline.title');
+}
+
+function applyLoadingText(): void {
+  const loadingTextEl = loadingOverlay.querySelector('.loading-text');
+  if (!loadingTextEl) return;
+  if (loadingStage.kind === 'reading') loadingTextEl.textContent = translate('pdf.loading.reading');
+  else if (loadingStage.kind === 'rendering') loadingTextEl.textContent = translate('pdf.loading.rendering');
+  else loadingTextEl.textContent = translate('pdf.loading.error', { message: loadingStage.detail });
+}
+
+function setLoadingStage(stage: LoadingStage): void {
+  loadingStage = stage;
+  applyLoadingText();
+}
 
 function applyTheme(t: 'auto' | 'dark' | 'light') {
   if (t === 'dark') {
@@ -89,8 +145,6 @@ wrapper.appendChild(textLayer);
 async function loadPdfDocument() {
   try {
     const t0 = performance.now();
-    const loadingTextEl = loadingOverlay.querySelector('.loading-text');
-    const setLoadingText = (t: string) => { if (loadingTextEl) loadingTextEl.textContent = t; };
     repeatCandidateSignaturesByPage.clear();
     repeatSignaturePages.clear();
     const globals = window as unknown as Record<string, string>;
@@ -99,7 +153,7 @@ async function loadPdfDocument() {
       cMapUrl: globals.PDFJS_CMAPS,
       standardFontDataUrl: globals.PDFJS_FONTS,
     });
-    setLoadingText('读取 PDF 文件中…');
+    setLoadingStage({ kind: 'reading' });
     pdfDoc = await loadPdf((window as unknown as Record<string, string>).PDF_SRC);
     console.log(`[PDF Viewer] loadPdf took ${Math.round(performance.now() - t0)}ms`);
     totalPages = pdfDoc.numPages;
@@ -138,7 +192,7 @@ async function loadPdfDocument() {
         document.getElementById('btn-outline')?.classList.add('hidden');
       });
 
-    setLoadingText('渲染首页中…');
+    setLoadingStage({ kind: 'rendering' });
     const tRender0 = performance.now();
     await renderCurrentPage();
     console.log(`[PDF Viewer] first page ready in ${Math.round(performance.now() - tRender0)}ms (total ${Math.round(performance.now() - t0)}ms)`);
@@ -150,7 +204,7 @@ async function loadPdfDocument() {
     }, 2000);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    loadingOverlay.querySelector('.loading-text')!.textContent = `加载失败: ${msg}`;
+    setLoadingStage({ kind: 'error', detail: msg });
   }
 }
 
@@ -990,7 +1044,7 @@ async function saveEntirePageAsImage(): Promise<void> {
   tempCanvas.height = viewport.height;
   
   const ctx = tempCanvas.getContext('2d');
-  if (!ctx) throw new Error('无法创建 Canvas 2D 上下文');
+  if (!ctx) throw new Error(translate('pdf.error.canvasContext'));
   
   const renderTask = page.render({ canvasContext: ctx, viewport });
   await renderTask.promise;
@@ -1137,6 +1191,10 @@ window.addEventListener('message', event => {
   if (!message) return;
 
   switch (message.type) {
+    case 'ui-language-changed': {
+      applyUiLanguage(message.resolvedUiLanguage);
+      break;
+    }
     case 'translate-page-paragraphs-loading': {
       break;
     }
@@ -1646,4 +1704,8 @@ async function extractBibliography() {
   }
 }
 
+// Early UI language handshake: registered before PDF loading so labels can switch
+// even while the document is still loading or failed to load.
+applyUiLanguage(resolvedUiLanguage);
+vscode.postMessage({ type: 'ui-ready' });
 loadPdfDocument();

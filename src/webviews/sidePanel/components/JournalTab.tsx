@@ -1,18 +1,20 @@
 import { FunctionComponent } from 'react';
 import { useStore } from '../store';
+import { useI18n } from '../i18n';
 import { Award, AlertTriangle, TrendingUp, BookOpen, ExternalLink, Hash, ShieldCheck, Compass, Percent, Clock, Building, Send, Calendar, User, UserCheck, Unlock, Lock, Quote } from 'lucide-react';
 
 export const JournalTab: FunctionComponent = () => {
   const info = useStore((state) => state.journalInfo);
-  const targetLanguage = useStore((state) => state.targetLanguage);
-  // 非中文目标语言：优先展示国际通用指标（被引数/IF/JCR/出版社/Open Access）
-  const isChineseUi = targetLanguage === 'zh-CN' || targetLanguage === 'zh-TW';
+  // 期刊布局只跟随独立的界面语言，与翻译目标语言无关
+  const { t, resolvedUiLanguage } = useI18n();
+  // 英文界面：优先展示国际通用指标（被引数/IF/JCR/出版社/Open Access）
+  const isChineseUi = resolvedUiLanguage === 'zh-CN';
 
   if (!info) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center text-secondary-foreground/60 animate-in fade-in duration-200">
         <Compass className="w-10 h-10 mb-3 opacity-40 text-accent/50 animate-spin" style={{ animationDuration: '6s' }} />
-        <p className="text-xs italic">打开 PDF 后自动显示期刊信息</p>
+        <p className="text-xs italic">{t('journal.empty')}</p>
       </div>
     );
   }
@@ -47,7 +49,7 @@ export const JournalTab: FunctionComponent = () => {
             info.warning === '正常' && (
               <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-success/10 border border-success/30 text-success">
                 <ShieldCheck className="w-3 h-3" />
-                正常收录
+                {t('journal.verified')}
               </div>
             )
           )}
@@ -59,7 +61,7 @@ export const JournalTab: FunctionComponent = () => {
             <div className="flex flex-col p-3 rounded-lg border border-border bg-secondary/30 relative overflow-hidden group hover:border-accent/30 transition-colors">
               <div className="flex items-center gap-1.5 text-secondary-foreground">
                 <TrendingUp className="w-3.5 h-3.5 text-accent" />
-                <span className="text-[10px] font-medium tracking-wider uppercase">{isChineseUi ? '影响因子' : 'Impact Factor'}</span>
+                <span className="text-[10px] font-medium tracking-wider uppercase">{t('journal.impactFactor')}</span>
               </div>
               <span className="text-xl font-bold text-foreground mt-1 tracking-tight select-text">
                 {info.impactFactor}
@@ -74,7 +76,7 @@ export const JournalTab: FunctionComponent = () => {
             <div className="flex flex-col p-3 rounded-lg border border-border bg-secondary/30 relative overflow-hidden group hover:border-accent/30 transition-colors">
               <div className="flex items-center gap-1.5 text-secondary-foreground">
                 <Quote className="w-3.5 h-3.5 text-accent" />
-                <span className="text-[10px] font-medium tracking-wider uppercase">{isChineseUi ? '被引次数' : 'Citations'}</span>
+                <span className="text-[10px] font-medium tracking-wider uppercase">{t('journal.citations')}</span>
               </div>
               <span className="text-xl font-bold text-foreground mt-1 tracking-tight select-text">
                 {info.citedByCount.toLocaleString()}
@@ -89,7 +91,7 @@ export const JournalTab: FunctionComponent = () => {
             <div className="flex flex-col p-3 rounded-lg border border-border bg-secondary/30 relative overflow-hidden group hover:border-accent/30 transition-colors">
               <div className="flex items-center gap-1.5 text-secondary-foreground">
                 <Award className="w-3.5 h-3.5 text-[var(--badge-jcr-text)]" />
-                <span className="text-[10px] font-medium tracking-wider uppercase">{isChineseUi ? 'JCR 分区' : 'JCR'}</span>
+                <span className="text-[10px] font-medium tracking-wider uppercase">{isChineseUi ? t('journal.jcr') : 'JCR'}</span>
               </div>
               <span className="text-xl font-bold text-[var(--badge-jcr-text)] mt-1 tracking-tight select-text">
                 {info.jcrRanking}
@@ -104,7 +106,7 @@ export const JournalTab: FunctionComponent = () => {
             <div className="flex flex-col p-3 rounded-lg border border-border bg-secondary/30 relative overflow-hidden group hover:border-accent/30 transition-colors">
               <div className="flex items-center gap-1.5 text-secondary-foreground">
                 <Building className="w-3.5 h-3.5 text-accent" />
-                <span className="text-[10px] font-medium tracking-wider uppercase">Publisher</span>
+                <span className="text-[10px] font-medium tracking-wider uppercase">{t('journal.publisher')}</span>
               </div>
               <span className="text-sm font-bold text-foreground mt-1 tracking-tight select-text break-words">
                 {info.publisher}
@@ -120,7 +122,7 @@ export const JournalTab: FunctionComponent = () => {
                 ) : (
                   <Lock className="w-3.5 h-3.5 text-secondary-foreground/70" />
                 )}
-                <span className="text-[10px] font-medium tracking-wider uppercase">Open Access</span>
+                <span className="text-[10px] font-medium tracking-wider uppercase">{t('journal.openAccess')}</span>
               </div>
               {info.isOpenAccess && info.openAccessUrl && /^https?:\/\//i.test(info.openAccessUrl) ? (
                 <a
@@ -129,12 +131,12 @@ export const JournalTab: FunctionComponent = () => {
                   rel="noreferrer"
                   className="text-sm font-bold text-success mt-1 tracking-tight inline-flex items-center gap-1 hover:underline select-text"
                 >
-                  {isChineseUi ? '开放获取' : 'Open Access'}
+                  {t('journal.openAccessYes')}
                   <ExternalLink className="w-3 h-3" />
                 </a>
               ) : (
                 <span className={`text-sm font-bold mt-1 tracking-tight select-text ${info.isOpenAccess ? 'text-success' : 'text-secondary-foreground'}`}>
-                  {info.isOpenAccess ? (isChineseUi ? '开放获取' : 'Open Access') : (isChineseUi ? '非开放获取' : 'Subscription')}
+                  {info.isOpenAccess ? t('journal.openAccessYes') : t('journal.openAccessNo')}
                 </span>
               )}
             </div>
@@ -146,26 +148,26 @@ export const JournalTab: FunctionComponent = () => {
           <div className={`flex flex-wrap gap-2 mt-4 pt-3 border-t border-border/30 ${isChineseUi ? '' : 'opacity-70'}`}>
             {info.casRanking && (
               <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${getCasColorClass(info.casRanking)}`}>
-                中科院大类: {info.casRanking}
+                {t('journal.casMajor', { rank: info.casRanking })}
               </span>
             )}
             {info.casSubRanking && (
               <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${getCasColorClass(info.casSubRanking)}`}>
-                中科院小类: {info.casSubRanking}
+                {t('journal.casMinor', { rank: info.casSubRanking })}
               </span>
             )}
           </div>
         )}
         {info.journalSource && (
           <div className="mt-4 pt-2.5 border-t border-border/30 text-[9px] text-secondary-foreground/45 flex items-center justify-between font-sans">
-            <span>期刊与分区数据源</span>
+            <span>{t('journal.journalSource')}</span>
             <a 
               href={info.url || (info.journalSource === 'ablesci' ? 'https://www.ablesci.com/journal' : 'https://www.letpub.com.cn')} 
               target="_blank" 
               rel="noreferrer" 
               className="font-bold text-accent hover:underline inline-flex items-center gap-0.5"
             >
-              {info.journalSource === 'ablesci' ? '科研通 (AbleSci)' : 'LetPub'}
+              {info.journalSource === 'ablesci' ? t('journal.source.ablesci') : 'LetPub'}
               <ExternalLink className="w-2.5 h-2.5" />
             </a>
           </div>
@@ -177,15 +179,15 @@ export const JournalTab: FunctionComponent = () => {
         <section className="glass-panel rounded-lg overflow-hidden border border-border bg-card/10 animate-in fade-in duration-300">
           <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-card">
             <BookOpen className="w-3.5 h-3.5 text-secondary-foreground" />
-            <span className="text-[10px] font-semibold tracking-wider text-secondary-foreground uppercase">论文基本信息</span>
+            <span className="text-[10px] font-semibold tracking-wider text-secondary-foreground uppercase">{t('journal.paperInfo')}</span>
           </div>
           <div className="p-3.5 flex flex-col gap-3 text-xs text-foreground">
             {info.publishYear && (
               <div className="flex items-start gap-2.5">
                 <Calendar className="w-4 h-4 text-accent/80 mt-0.5 flex-shrink-0" />
                 <div>
-                  <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">发表年份</div>
-                  <div className="font-semibold mt-0.5">{info.publishYear} 年</div>
+                  <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">{t('journal.publishYear')}</div>
+                  <div className="font-semibold mt-0.5">{t('journal.year', { year: info.publishYear })}</div>
                 </div>
               </div>
             )}
@@ -194,7 +196,7 @@ export const JournalTab: FunctionComponent = () => {
               <div className="flex items-start gap-2.5">
                 <User className="w-4 h-4 text-accent/80 mt-0.5 flex-shrink-0" />
                 <div className="flex-1">
-                  <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">第一作者</div>
+                  <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">{t('journal.firstAuthor')}</div>
                   <div className="font-semibold mt-0.5 select-text">{info.firstAuthor}</div>
                   {info.firstAuthorAffiliation && (
                     <div className="text-[10px] text-secondary-foreground/75 mt-0.5 bg-secondary/30 border border-border/30 rounded px-1.5 py-0.5 inline-block leading-snug select-text">
@@ -209,7 +211,7 @@ export const JournalTab: FunctionComponent = () => {
               <div className="flex items-start gap-2.5">
                 <UserCheck className="w-4 h-4 text-accent/80 mt-0.5 flex-shrink-0" />
                 <div className="flex-1">
-                  <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">通讯作者 (末位)</div>
+                  <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">{t('journal.lastAuthor')}</div>
                   <div className="font-semibold mt-0.5 select-text">{info.lastAuthor}</div>
                   {info.lastAuthorAffiliation && (
                     <div className="text-[10px] text-secondary-foreground/75 mt-0.5 bg-secondary/30 border border-border/30 rounded px-1.5 py-0.5 inline-block leading-snug select-text">
@@ -221,7 +223,7 @@ export const JournalTab: FunctionComponent = () => {
             )}
             {info.paperSource && (
               <div className="mt-1 pt-2 border-t border-border/20 text-[9px] text-secondary-foreground/45 flex items-center justify-between uppercase font-sans">
-                <span>数据来源</span>
+                <span>{t('journal.dataSource')}</span>
                 <a 
                   href={info.paperSource === 'openalex' ? 'https://openalex.org/' : 'https://www.crossref.org/'} 
                   target="_blank" 
@@ -242,7 +244,7 @@ export const JournalTab: FunctionComponent = () => {
         <section className="glass-panel rounded-lg overflow-hidden border border-border bg-card/10 animate-in fade-in duration-300">
           <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-card">
             <TrendingUp className="w-3.5 h-3.5 text-secondary-foreground" />
-            <span className="text-[10px] font-semibold tracking-wider text-secondary-foreground uppercase">期刊详情指标</span>
+            <span className="text-[10px] font-semibold tracking-wider text-secondary-foreground uppercase">{t('journal.journalMetrics')}</span>
           </div>
           <div className="p-3.5 flex flex-col gap-3 text-xs">
             {/* Grid for small metrics */}
@@ -251,7 +253,7 @@ export const JournalTab: FunctionComponent = () => {
                 <div className="flex items-center gap-2 p-2 rounded-md bg-secondary/20 border border-border/40">
                   <Percent className="w-3.5 h-3.5 text-accent/80 flex-shrink-0" />
                   <div>
-                    <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">自引率</div>
+                    <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">{t('journal.selfCitationRate')}</div>
                     <div className="font-semibold text-foreground mt-0.5">{info.selfCitationRate}</div>
                   </div>
                 </div>
@@ -260,7 +262,7 @@ export const JournalTab: FunctionComponent = () => {
                 <div className="flex items-center gap-2 p-2 rounded-md bg-secondary/20 border border-border/40">
                   <Award className="w-3.5 h-3.5 text-accent/80 flex-shrink-0" />
                   <div>
-                    <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">录用比例</div>
+                    <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">{t('journal.acceptanceRate')}</div>
                     <div className="font-semibold text-foreground mt-0.5">{info.acceptanceRate}</div>
                   </div>
                 </div>
@@ -269,7 +271,7 @@ export const JournalTab: FunctionComponent = () => {
                 <div className="flex items-center gap-2 p-2 rounded-md bg-secondary/20 border border-border/40 col-span-2">
                   <Clock className="w-3.5 h-3.5 text-accent/80 flex-shrink-0" />
                   <div>
-                    <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">审稿周期</div>
+                    <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">{t('journal.reviewSpeed')}</div>
                     <div className="font-semibold text-foreground mt-0.5">{info.reviewSpeed}</div>
                   </div>
                 </div>
@@ -278,7 +280,7 @@ export const JournalTab: FunctionComponent = () => {
                 <div className="flex items-center gap-2 p-2 rounded-md bg-secondary/20 border border-border/40">
                   <Clock className="w-3.5 h-3.5 text-accent/80 flex-shrink-0" />
                   <div>
-                    <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">出版周期</div>
+                    <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">{t('journal.publicationPeriod')}</div>
                     <div className="font-semibold text-foreground mt-0.5">{info.publicationPeriod}</div>
                   </div>
                 </div>
@@ -287,7 +289,7 @@ export const JournalTab: FunctionComponent = () => {
                 <div className="flex items-center gap-2 p-2 rounded-md bg-secondary/20 border border-border/40 col-span-2">
                   <Building className="w-3.5 h-3.5 text-accent/80 flex-shrink-0" />
                   <div>
-                    <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">出版商</div>
+                    <div className="text-[9px] text-secondary-foreground/60 uppercase tracking-wider font-semibold">{t('journal.publisher')}</div>
                     <div className="font-semibold text-foreground mt-0.5">{info.publisher}</div>
                   </div>
                 </div>
@@ -304,20 +306,20 @@ export const JournalTab: FunctionComponent = () => {
                   className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md bg-accent/10 hover:bg-accent/20 border border-accent/20 hover:border-accent/40 text-accent font-medium transition-all text-xs text-center"
                 >
                   <Send className="w-3 h-3" />
-                  访问投稿系统
+                  {t('journal.submissionUrl')}
                 </a>
               </div>
             )}
             {info.journalSource && (
               <div className="mt-1 pt-2 border-t border-border/20 text-[9px] text-secondary-foreground/45 flex items-center justify-between font-sans">
-                <span>数据来源</span>
+                <span>{t('journal.dataSource')}</span>
                 <a 
                   href={info.url || (info.journalSource === 'ablesci' ? 'https://www.ablesci.com/journal' : 'https://www.letpub.com.cn')} 
                   target="_blank" 
                   rel="noreferrer" 
                   className="font-bold text-accent hover:underline inline-flex items-center gap-0.5"
                 >
-                  {info.journalSource === 'ablesci' ? '科研通 (AbleSci)' : 'LetPub'}
+                  {info.journalSource === 'ablesci' ? t('journal.source.ablesci') : 'LetPub'}
                   <ExternalLink className="w-2.5 h-2.5" />
                 </a>
               </div>
@@ -331,7 +333,7 @@ export const JournalTab: FunctionComponent = () => {
         <section className="glass-panel rounded-lg overflow-hidden border border-border bg-card/10">
           <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-card">
             <BookOpen className="w-3.5 h-3.5 text-secondary-foreground" />
-            <span className="text-[10px] font-semibold tracking-wider text-secondary-foreground uppercase">元数据</span>
+            <span className="text-[10px] font-semibold tracking-wider text-secondary-foreground uppercase">{t('journal.metadata')}</span>
           </div>
           <div className="p-3.5 flex flex-col gap-2 font-mono text-xs text-secondary-foreground">
             {info.issn && (

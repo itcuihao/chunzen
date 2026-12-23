@@ -144,6 +144,22 @@
           "default": true,
           "description": "%chunzen.config.sidePanel_autoOpen.description%"
         },
+        "chunzen.ui.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "zh-CN",
+            "en"
+          ],
+          "enumDescriptions": [
+            "%chunzen.config.ui_language.enumDescriptions.0%",
+            "%chunzen.config.ui_language.enumDescriptions.1%",
+            "%chunzen.config.ui_language.enumDescriptions.2%"
+          ],
+          "default": "auto",
+          "scope": "application",
+          "description": "%chunzen.config.ui_language.description%"
+        },
         "chunzen.translation.baidu.appId": {
           "type": "string",
           "default": "",
