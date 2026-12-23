@@ -104,3 +104,48 @@ test('PDF viewer 发送的 4 类 Popover 消息与宿主契约一致', () => {
     assert.match(pdfViewer, new RegExp(`type:\\s*'${type}'`), `PDF viewer 未发送 ${type}`);
   }
 });
+
+test('jump-to-page 携带 citationKey/citationText 并贯通侧栏 → 宿主 → PDF 阅读器', () => {
+  // 面板消息类型允许可选定位字段（向后兼容）
+  assert.match(messages, /type:\s*'jump-to-page';\s*pageNumber:\s*number;\s*citationKey\?:\s*string;\s*citationText\?:\s*string/);
+  // 侧栏卡片点击时携带 key 与文本前缀
+  const citationPanel = read('../src/webviews/sidePanel/components/CitationPanel.tsx');
+  const jumpCalls = citationPanel.match(/type:\s*'jump-to-page'/g) || [];
+  assert.ok(jumpCalls.length >= 3, '卡片与弹层跳转都应发送 jump-to-page');
+  assert.match(citationPanel, /citationKey:\s*open\.key[\s\S]*?citationText:\s*local\.text\.slice\(0,\s*80\)/);
+  assert.match(citationPanel, /citationKey:\s*entry\.key[\s\S]*?citationText:\s*local\.text\.slice\(0,\s*80\)/);
+  // SidePanelProvider 透传两个可选字段
+  assert.match(sidePanel, /onJumpToPageRequested\?:\s*\(request:\s*\{\s*pageNumber:\s*number;\s*citationKey\?:\s*string;\s*citationText\?:\s*string\s*\}\)/);
+  assert.match(sidePanel, /case 'jump-to-page':[\s\S]*?citationKey:\s*msg\.citationKey[\s\S]*?citationText:\s*msg\.citationText/);
+  // PdfEditorProvider 原样转发
+  assert.match(pdfProvider, /public jumpToActivePage\([\s\S]*?citationKey\?:\s*string;\s*citationText\?:\s*string[\s\S]*?\.\.\.payload/);
+  // PDF viewer 翻页后定位目标并滚动/高亮
+  assert.match(pdfViewer, /case 'jump-to-page':[\s\S]*?key:\s*typeof message\.citationKey === 'string'/);
+  assert.match(pdfViewer, /locateCitationOnCurrentPage/);
+  assert.match(pdfViewer, /scrollIntoView\(\{\s*behavior:\s*'smooth',\s*block:\s*'center'\s*\}\)/);
+  assert.match(pdfViewer, /citation-jump-highlight/);
+});
+
+test('PDF 阅读器仅保留单一吸顶工具栏，无重复浮动 HUD，滚动容器布局修复', () => {
+  const css = read('../src/webviews/pdfViewer/styles/pdfViewer.css');
+  assert.ok(!/floating-hud/.test(pdfProvider), 'PdfEditorProvider 不应再渲染重复浮动 HUD');
+  assert.ok(!/floating-hud/.test(pdfViewer), 'PDF viewer 脚本不应再绑定 HUD');
+  assert.ok(!/\.floating-hud\b/.test(css), '样式表不应残留 HUD 浮层样式');
+  assert.match(css, /#pdf-container\s*\{[\s\S]*?min-width:\s*0;[\s\S]*?min-height:\s*0;/);
+  assert.match(css, /#canvas-wrapper\s*\{[\s\S]*?flex:\s*0 0 auto;/);
+  assert.match(css, /#text-layer span\.citation-jump-highlight\s*\{[\s\S]*?scroll-margin-top:\s*64px;/);
+});
+
+test('参考文献编号合并与 DOI 备选入口的源码契约', () => {
+  const textLayer = read('../src/webviews/pdfViewer/textLayer.ts');
+  const citationPanel = read('../src/webviews/sidePanel/components/CitationPanel.tsx');
+  const dictionary = read('../src/webviews/sidePanel/i18n/dictionary.ts');
+  assert.match(textLayer, /mergeStandaloneReferenceNumberParagraphs/);
+  assert.match(textLayer, /extractStandaloneReferenceNumber/);
+  assert.match(pdfViewer, /pendingRefPrefix/);
+  assert.match(citationPanel, /safeDoiUrl\(work\.doi\)/);
+  assert.match(citationPanel, /citation\.openDoi/);
+  assert.match(pdfViewer, /popover\.openDoi/);
+  assert.match(dictionary, /'citation\.openDoi': 'DOI'/);
+  assert.match(dictionary, /'popover\.openDoi': 'DOI'/);
+});

@@ -5,7 +5,8 @@ import { buildTextLayer, Paragraph, LayoutHints } from './textLayer';
 import { createTranslator, type MessageKey, type MessageParams } from '../sidePanel/i18n/dictionary';
 import { DoiExtractor } from '../../services/doiExtractor';
 import { parseAuthorYearCitations, parseCitationKeys } from '../../utils/academicHelper';
-import { generateBibTeX, sanitizeHttpsPdfUrl } from '../../services/citationHelpers';
+import { generateBibTeX, sanitizeHttpsPdfUrl, safeDoiUrl } from '../../services/citationHelpers';
+import { extractStandaloneReferenceNumber } from './textRules';
 import type { CitationDocumentState, CitationWork, LocalBibliographyEntry } from '../../types/models';
 
 
@@ -74,11 +75,6 @@ function applyToolbarLabels(): void {
   setTitle('btn-capture', 'pdf.toolbar.capture');
   setTitle('btn-open-side-panel', 'pdf.toolbar.openPanel');
   setTitle('btn-fullscreen', 'pdf.toolbar.fullscreen');
-  setTitle('hud-btn-prev', 'pdf.toolbar.prev');
-  setTitle('hud-btn-next', 'pdf.toolbar.next');
-  setTitle('hud-btn-zoom-out', 'pdf.toolbar.zoomOut');
-  setTitle('hud-btn-zoom-in', 'pdf.toolbar.zoomIn');
-  setTitle('hud-btn-fit', 'pdf.toolbar.fit');
   const outlineHeader = document.getElementById('outline-header');
   if (outlineHeader) outlineHeader.textContent = translate('pdf.outline.title');
 }
@@ -131,17 +127,6 @@ const pdfTitleEl = document.getElementById('pdf-title')!;
 const canvas = document.getElementById('pdf-canvas') as HTMLCanvasElement;
 const textLayer = document.getElementById('text-layer')!;
 
-// Floating HUD refs
-const hudEl = document.getElementById('floating-hud')!;
-const hudBtnPrev = document.getElementById('hud-btn-prev')!;
-const hudBtnNext = document.getElementById('hud-btn-next')!;
-const hudPageInput = document.getElementById('hud-page-input') as HTMLInputElement;
-const hudPageTotal = document.getElementById('hud-page-total')!;
-const hudBtnZoomOut = document.getElementById('hud-btn-zoom-out')!;
-const hudZoomLevel = document.getElementById('hud-zoom-level')!;
-const hudBtnZoomIn = document.getElementById('hud-btn-zoom-in')!;
-const hudBtnFit = document.getElementById('hud-btn-fit')!;
-
 // Canvas wrapper
 const wrapper = document.createElement('div');
 wrapper.id = 'canvas-wrapper';
@@ -166,7 +151,6 @@ async function loadPdfDocument() {
     totalPages = pdfDoc.numPages;
     const totalPagesText = `/ ${totalPages}`;
     pageTotalEl.textContent = totalPagesText;
-    hudPageTotal.textContent = totalPagesText;
 
     // 尽早通知扩展端文档指纹与就绪（同步主题/渲染倍率配置、高亮与右侧面板）
     const fingerprint = pdfDoc.fingerprints?.[0]?.trim();
@@ -971,7 +955,7 @@ function renderPdfCitationPopover(): void {
         'primary',
         () => {
           hidePdfCitationPopover();
-          void goToPage(local.pageNumber);
+          void goToPage(local.pageNumber, undefined, { key: state.key, text: local.text.slice(0, 80) });
         }
       ));
     }
@@ -998,6 +982,16 @@ function renderPdfCitationPopover(): void {
         '',
         () => {
           vscode.postMessage({ type: 'open-external-url', url: safePdf });
+        }
+      ));
+    }
+    const safeDoi = safeDoiUrl(work.doi);
+    if (safeDoi) {
+      footer.appendChild(makePdfPopoverButton(
+        translate('popover.openDoi'),
+        '',
+        () => {
+          vscode.postMessage({ type: 'open-external-url', url: safeDoi });
         }
       ));
     }
@@ -1037,7 +1031,7 @@ function renderPdfCitationPopover(): void {
       'primary',
       () => {
         hidePdfCitationPopover();
-        void goToPage(local.pageNumber);
+        void goToPage(local.pageNumber, undefined, { key: state.key, text: local.text.slice(0, 80) });
       }
     ));
     const llmBtn = makePdfPopoverButton(
@@ -1259,57 +1253,6 @@ document.getElementById('btn-fullscreen')?.addEventListener('click', () => {
 });
 pageInputEl.addEventListener('change', e => goToPage(parseInt((e.target as HTMLInputElement).value, 10)));
 
-// Floating HUD Event Listeners
-hudBtnPrev.addEventListener('click', () => goToPage(currentPage - 1));
-hudBtnNext.addEventListener('click', () => goToPage(currentPage + 1));
-hudBtnZoomIn.addEventListener('click', () => setZoom(scale + 0.15));
-hudBtnZoomOut.addEventListener('click', () => setZoom(scale - 0.15));
-hudBtnFit.addEventListener('click', fitWidth);
-hudPageInput.addEventListener('change', e => goToPage(parseInt((e.target as HTMLInputElement).value, 10)));
-
-// Floating HUD Idle Auto-Hide
-let hudTimer: number | null = null;
-let isMouseInHud = false;
-
-function showHud() {
-  hudEl.classList.remove('hud-hidden');
-  resetHudTimer();
-}
-
-function hideHud() {
-  hudEl.classList.add('hud-hidden');
-}
-
-function resetHudTimer() {
-  if (hudTimer) {
-    clearTimeout(hudTimer);
-    hudTimer = null;
-  }
-  hudTimer = window.setTimeout(() => {
-    if (!isMouseInHud) {
-      hideHud();
-    } else {
-      resetHudTimer();
-    }
-  }, 2500);
-}
-
-document.addEventListener('mousemove', showHud);
-hudEl.addEventListener('mouseenter', () => {
-  isMouseInHud = true;
-  if (hudTimer) {
-    clearTimeout(hudTimer);
-    hudTimer = null;
-  }
-});
-hudEl.addEventListener('mouseleave', () => {
-  isMouseInHud = false;
-  resetHudTimer();
-});
-
-// Initially hide HUD after startup
-setTimeout(hideHud, 1000);
-
 // Keydown Navigation Event Listener
 document.addEventListener('keydown', e => {
   const activeEl = document.activeElement;
@@ -1418,28 +1361,128 @@ container.addEventListener('wheel', (e) => {
   }
 }, { passive: false });
 
-async function goToPage(n: number, scrollPosition?: 'top' | 'bottom' | 'keep') {
+interface CitationJumpTarget {
+  key?: string;
+  text?: string;
+}
+
+let citationHighlightTimer: number | null = null;
+let citationHighlightEls: HTMLElement[] = [];
+
+function normalizeCitationMatchText(text: string): string {
+  return text.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function clearCitationJumpHighlight(): void {
+  if (citationHighlightTimer !== null) {
+    window.clearTimeout(citationHighlightTimer);
+    citationHighlightTimer = null;
+  }
+  for (const el of citationHighlightEls) el.classList.remove('citation-jump-highlight');
+  citationHighlightEls = [];
+}
+
+function applyCitationJumpHighlight(paragraphId?: string, fallbackSpans?: HTMLElement[]): void {
+  clearCitationJumpHighlight();
+  let targets: HTMLElement[] = [];
+  if (paragraphId) {
+    targets = Array.from(textLayer.querySelectorAll<HTMLElement>('span[data-paragraph-id]'))
+      .filter(el => el.dataset.paragraphId === paragraphId);
+  }
+  if (targets.length === 0 && fallbackSpans?.length) targets = fallbackSpans;
+  if (targets.length === 0) return;
+
+  for (const el of targets) el.classList.add('citation-jump-highlight');
+  citationHighlightEls = targets;
+  targets[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  citationHighlightTimer = window.setTimeout(() => clearCitationJumpHighlight(), 1800);
+}
+
+function locateCitationOnCurrentPage(target: CitationJumpTarget): void {
+  const key = target.key?.trim();
+  const textPrefix = normalizeCitationMatchText(target.text || '').slice(0, 80);
+  const visible = currentParagraphs.filter(p => !p.skipped && p.text.trim());
+  const referenceParas = visible.filter(p => p.blockType === 'reference');
+  const candidates = referenceParas.length > 0 ? referenceParas : visible;
+
+  let matched = false;
+  if (key) {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const keyPattern = new RegExp(`^(?:\\[${escaped}\\]|\\(${escaped}\\)|${escaped}\\.(?:\\s|$)|${escaped}\\s+)`, 'i');
+    const byKey = candidates.find(p => {
+      const norm = normalizeCitationMatchText(p.text);
+      return keyPattern.test(norm) || norm.includes(`[${key.toLowerCase()}]`);
+    });
+    if (byKey) {
+      applyCitationJumpHighlight(byKey.id);
+      matched = true;
+    }
+  }
+  if (!matched && textPrefix.length >= 8) {
+    const byText = candidates.find(p => {
+      const norm = normalizeCitationMatchText(p.text);
+      return norm.startsWith(textPrefix) || norm.includes(textPrefix);
+    });
+    if (byText) {
+      applyCitationJumpHighlight(byText.id);
+      matched = true;
+    }
+  }
+  if (!matched && textPrefix.length >= 8) {
+    const shorter = textPrefix.slice(0, 40);
+    const byShorter = candidates.find(p => normalizeCitationMatchText(p.text).includes(shorter));
+    if (byShorter) {
+      applyCitationJumpHighlight(byShorter.id);
+      matched = true;
+    }
+  }
+  if (!matched) {
+    // Fallback: match the raw rendered spans (e.g. if paragraph grouping differs).
+    const spans = Array.from(textLayer.querySelectorAll<HTMLElement>('span'));
+    const lowerKey = key?.toLowerCase();
+    const span = spans.find(el => {
+      const norm = normalizeCitationMatchText(el.textContent || '');
+      if (!norm) return false;
+      if (lowerKey && (norm === lowerKey || norm === `${lowerKey}.` || norm === `[${lowerKey}]`)) return true;
+      return textPrefix.length >= 8 && norm.startsWith(textPrefix);
+    });
+    if (span) {
+      const pid = span.dataset.paragraphId;
+      applyCitationJumpHighlight(pid, [span]);
+    }
+  }
+}
+
+async function goToPage(n: number, scrollPosition?: 'top' | 'bottom' | 'keep', citationTarget?: CitationJumpTarget) {
   if (!pdfDoc) return;
   const oldPage = currentPage;
   n = Math.max(1, Math.min(totalPages, n));
-  if (oldPage === n) return;
-  currentPage = n;
-  pageInputEl.value = String(n);
-  hudPageInput.value = String(n);
-  await renderCurrentPage();
-  if (n === 1) await extractMetaFromFirstPage();
+  const hasCitationTarget = !!(citationTarget && (citationTarget.key || citationTarget.text));
+  if (oldPage === n && !hasCitationTarget) return;
 
-  // Handle scroll positioning on page transition
-  if (scrollPosition === 'top') {
-    container.scrollTop = 0;
-  } else if (scrollPosition === 'bottom') {
-    container.scrollTop = container.scrollHeight;
-  } else if (!scrollPosition) {
-    if (n > oldPage) {
+  if (oldPage !== n) {
+    currentPage = n;
+    pageInputEl.value = String(n);
+    await renderCurrentPage();
+    if (n === 1) await extractMetaFromFirstPage();
+
+    // Handle scroll positioning on page transition
+    if (scrollPosition === 'top') {
       container.scrollTop = 0;
-    } else if (n < oldPage) {
+    } else if (scrollPosition === 'bottom') {
       container.scrollTop = container.scrollHeight;
+    } else if (!scrollPosition) {
+      if (n > oldPage) {
+        container.scrollTop = 0;
+      } else if (n < oldPage) {
+        container.scrollTop = container.scrollHeight;
+      }
     }
+  }
+
+  if (hasCitationTarget) {
+    await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+    locateCitationOnCurrentPage(citationTarget);
   }
 }
 
@@ -1447,7 +1490,6 @@ async function setZoom(newScale: number) {
   scale = Math.max(0.5, Math.min(3.0, newScale));
   const zoomPct = Math.round(scale * 100) + '%';
   zoomLevelEl.textContent = zoomPct;
-  hudZoomLevel.textContent = zoomPct;
   await renderCurrentPage();
 }
 
@@ -1790,7 +1832,10 @@ window.addEventListener('message', event => {
     }
     case 'jump-to-page': {
       if (message.pageNumber) {
-        goToPage(message.pageNumber);
+        void goToPage(message.pageNumber, undefined, {
+          key: typeof message.citationKey === 'string' ? message.citationKey : undefined,
+          text: typeof message.citationText === 'string' ? message.citationText : undefined
+        });
       }
       break;
     }
@@ -2053,6 +2098,7 @@ async function extractBibliography(extended = false) {
   const bibEntries: Array<{ key: string; text: string; pageNumber: number }> = [];
   let activeEntry: { key: string; text: string; pageNumber: number } | null = null;
   let foundReferencesHeading = false;
+  let pendingRefPrefix = '';
 
   const actualStartPage = refStartPage !== -1 ? refStartPage : Math.max(1, totalPages - 4);
   console.log(`[PDF Viewer] Extracting bibliography starting from page ${actualStartPage}`);
@@ -2091,6 +2137,14 @@ async function extractBibliography(extended = false) {
         continue;
       }
 
+      // A standalone hanging-indent number (e.g. "23.", "[23]", "23") must be
+      // carried over and prepended to the next real reference entry.
+      const standaloneMarker = extractStandaloneReferenceNumber(cleanText);
+      if (standaloneMarker) {
+        pendingRefPrefix = pendingRefPrefix ? `${pendingRefPrefix} ${standaloneMarker}` : standaloneMarker;
+        continue;
+      }
+
       // Match citation start (numbered format): e.g. [17], 17., 17 (naked number followed by space/word)
       const numMatch = cleanText.match(/^\s*\[(\d{1,4})\]\s*(.*)/) || 
                        cleanText.match(/^\s*(\d{1,4})\.\s*(.*)/) ||
@@ -2098,7 +2152,9 @@ async function extractBibliography(extended = false) {
 
       if (numMatch) {
         const key = numMatch[1];
-        activeEntry = { key, text: cleanText, pageNumber: pageNum };
+        const entryText = pendingRefPrefix ? `${pendingRefPrefix} ${cleanText}` : cleanText;
+        pendingRefPrefix = '';
+        activeEntry = { key, text: entryText, pageNumber: pageNum };
         bibEntries.push(activeEntry);
         foundReferencesHeading = true; // Auto-activate continuation on first citation start
       } else {
@@ -2135,19 +2191,26 @@ async function extractBibliography(extended = false) {
             const startIdx = currentMatch.index;
             const endIdx = nextMatch ? nextMatch.index : cleanText.length;
             
-            const entryText = cleanText.substring(startIdx, endIdx).trim();
-            const yearMatch = entryText.match(/\b(18\d{2}|19\d{2}|20\d{2})([a-z])?\b/i);
+            const rawEntryText = cleanText.substring(startIdx, endIdx).trim();
+            const yearMatch = rawEntryText.match(/\b(18\d{2}|19\d{2}|20\d{2})([a-z])?\b/i);
             
             if (yearMatch) {
               const author = currentMatch.author.toLowerCase();
               const year = (yearMatch[1] + (yearMatch[2] || '')).toLowerCase();
               const key = `${author}-${year}`;
+              const prefix = i === 0 && pendingRefPrefix ? `${pendingRefPrefix} ` : '';
+              const entryText = `${prefix}${rawEntryText}`.trim();
+              if (i === 0) pendingRefPrefix = '';
               activeEntry = { key, text: entryText, pageNumber: pageNum };
               bibEntries.push(activeEntry);
             }
           }
         } else if (activeEntry && (foundReferencesHeading || refStartPage !== -1)) {
           // If no new reference start matches in this paragraph, append to the active entry
+          if (pendingRefPrefix) {
+            activeEntry.text = `${pendingRefPrefix} ${activeEntry.text}`.trim();
+            pendingRefPrefix = '';
+          }
           activeEntry.text += ' ' + cleanText;
         }
       }

@@ -593,12 +593,19 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     });
   }
 
-  public jumpToActivePage(pageNumber: number): void {
+  public jumpToActivePage(
+    request: number | { pageNumber: number; citationKey?: string; citationText?: string },
+    citationKey?: string,
+    citationText?: string
+  ): void {
+    const payload = typeof request === 'number'
+      ? { pageNumber: request, citationKey, citationText }
+      : request;
     const panel = this.resolveActivePanel();
     if (panel) {
       panel.webview.postMessage({
         type: 'jump-to-page',
-        pageNumber
+        ...payload
       });
     }
   }
@@ -824,20 +831,6 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       <canvas id="pdf-canvas"></canvas>
       <div id="text-layer"></div>
       <div id="sentence-highlight"></div>
-    </div>
-    <!-- Floating HUD Controls -->
-    <div id="floating-hud" class="floating-hud">
-      <button id="hud-btn-prev" title="${dict['pdf.toolbar.prev']}">‹</button>
-      <span id="hud-page-info">
-        <input id="hud-page-input" type="number" min="1" value="1">
-        <span id="hud-page-total">/ ?</span>
-      </span>
-      <button id="hud-btn-next" title="${dict['pdf.toolbar.next']}">›</button>
-      <div class="hud-divider"></div>
-      <button id="hud-btn-zoom-out" title="${dict['pdf.toolbar.zoomOut']}">−</button>
-      <span id="hud-zoom-level">100%</span>
-      <button id="hud-btn-zoom-in" title="${dict['pdf.toolbar.zoomIn']}">+</button>
-      <button id="hud-btn-fit" title="${dict['pdf.toolbar.fit']}">⊡</button>
     </div>
   </div>
 

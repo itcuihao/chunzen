@@ -1,6 +1,6 @@
 // Text layer: extracts text items, detects columns, filters math, dehyphenates, renders span overlay
 
-import { normalizeText, splitIntoSentences, isMathArtifact, isReferenceStart, computeParagraphMetrics } from './textRules';
+import { normalizeText, splitIntoSentences, isMathArtifact, isReferenceStart, extractStandaloneReferenceNumber, computeParagraphMetrics } from './textRules';
 import type { TextItem, PdfViewport, RichTextContent, ParagraphBoundary, HorizontalRule } from './pdfRenderer';
 
 import { pdfjs } from './pdfjsRuntime';
@@ -844,6 +844,11 @@ export function buildTextLayer(
     mergedLogicalParas = mergeOverSplitBodyParagraphs(logicalParas);
   }
 
+  // 8a. Post-pass: re-attach standalone hanging reference numbers (e.g. "23.",
+  // "[23]", "23") that ended up as their own paragraph after tagged/structured
+  // extraction or slightly offset baselines.
+  mergedLogicalParas = mergeStandaloneReferenceNumberParagraphs(mergedLogicalParas);
+
   // 8b. Post-pass: classify title/authors/headers/abstracts from top region (y < firstBodyY - 5)
   const topParas = mergedLogicalParas.filter(p => {
     const avgY = p.items.reduce((sum, it) => sum + it.y, 0) / (p.items.length || 1);
@@ -1464,12 +1469,33 @@ function segmentBlockIntoParas(
       let refItems: ColLayoutItem[] = [];
       let refSection: 'header' | 'left' | 'right' | 'footer' | 'full' = 'left';
       let refColumnIndex: number | undefined = undefined;
+      let refLastSeg: LineSegment | null = null;
 
       const colLeft = columnMargins.get(segs[0]?.columnIndex >= 0 ? segs[0].columnIndex : 0)?.left ?? 0;
 
-      for (const seg of segs) {
+      for (let si = 0; si < segs.length; si++) {
+        const seg = segs[si];
         const segColLeft = columnMargins.get(seg.columnIndex >= 0 ? seg.columnIndex : 0)?.left ?? colLeft;
         const isHanging = segColLeft > 0 ? (Math.abs(seg.x - segColLeft) < 4) : undefined;
+        const standaloneMarker = extractStandaloneReferenceNumber(seg.str);
+
+        // A hanging-indent number can be extracted as a separate item whose
+        // baseline sits slightly below its reference line, so it arrives after
+        // the text segment. Attach it back to the entry it belongs to instead
+        // of flushing the entry without its number.
+        if (standaloneMarker && refBuf.trim() && refLastSeg) {
+          const nextSeg = segs[si + 1];
+          const distPrev = Math.abs(seg.y - refLastSeg.y);
+          const distNext = nextSeg ? Math.abs(nextSeg.y - seg.y) : Number.POSITIVE_INFINITY;
+          const lineH = Math.max(seg.height, refLastSeg.height, 1);
+          if (distPrev < distNext && distPrev <= lineH * 2.2) {
+            refBuf = `${standaloneMarker} ${refBuf}`;
+            refItems = [...seg.items, ...refItems];
+            refLastSeg = seg;
+            continue;
+          }
+        }
+
         if (isReferenceStart(seg.str, true, isHanging) && refBuf.trim()) {
           flushPara(refBuf, refItems, refSection, refColumnIndex);
           refBuf = '';
@@ -1479,6 +1505,7 @@ function segmentBlockIntoParas(
         refItems.push(...seg.items);
         refSection = seg.section;
         refColumnIndex = seg.columnIndex >= 0 ? seg.columnIndex : refColumnIndex;
+        refLastSeg = seg;
       }
       if (refBuf.trim()) flushPara(refBuf, refItems, refSection, refColumnIndex);
       break;
@@ -2098,6 +2125,96 @@ function isLikelyHeadingLikeLine(text: string): boolean {
   if (words.length === 0) return false;
   const upperWords = words.filter(w => /^[A-Z0-9-]{2,}$/.test(w)).length;
   return upperWords / words.length > 0.7;
+}
+
+function paragraphsVerticallyClose(a: LogicalParagraph, b: LogicalParagraph): boolean {
+  if (!a.items.length || !b.items.length) return false;
+  const aY = Math.min(...a.items.map(it => it.y));
+  const bY = Math.min(...b.items.map(it => it.y));
+  const lineH = Math.max(
+    a.items.reduce((s, it) => s + it.height, 0) / a.items.length,
+    b.items.reduce((s, it) => s + it.height, 0) / b.items.length,
+    1
+  );
+  return Math.abs(aY - bY) <= Math.max(lineH * 3, 30);
+}
+
+function looksLikeReferenceProse(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 12) return false;
+  if (/^[A-Z][a-zA-Z\u00C0-\u017F'-]+,\s+[A-Z]/.test(trimmed)) return true;
+  if (/^[A-Z][a-zA-Z\u00C0-\u017F'-]+\s+[A-Z]\./.test(trimmed)) return true;
+  if (/^\[?\d{1,4}[.\])]\s+\S/.test(trimmed)) return true;
+  return false;
+}
+
+/**
+ * Merge standalone reference-number paragraphs into the corresponding
+ * reference entry. Prefers prepending to the following entry; falls back to
+ * prepending to the previous reference paragraph when the number baseline
+ * sorted after its text line.
+ */
+function mergeStandaloneReferenceNumberParagraphs(paras: LogicalParagraph[]): LogicalParagraph[] {
+  if (paras.length === 0) return paras;
+  const hasReferenceContext = paras.some(p => p.blockType === 'reference');
+  const out: LogicalParagraph[] = [];
+
+  for (let i = 0; i < paras.length; i++) {
+    const para = paras[i];
+    const marker = extractStandaloneReferenceNumber(para.text);
+    if (!marker || para.blockType === 'heading' || para.blockType === 'title' || para.blockType === 'authors') {
+      out.push(para);
+      continue;
+    }
+
+    const explicitMarker = /[.\])]$/.test(marker);
+    const prev = out[out.length - 1];
+    let nextIdx = i + 1;
+    while (nextIdx < paras.length && !paras[nextIdx].text.trim()) nextIdx++;
+    const next = nextIdx < paras.length ? paras[nextIdx] : undefined;
+    const nextIsNumber = next ? !!extractStandaloneReferenceNumber(next.text) : false;
+    const nextIsReferenceLike =
+      !!next &&
+      next.blockType !== 'heading' &&
+      next.blockType !== 'title' &&
+      next.blockType !== 'figure-caption' &&
+      next.blockType !== 'table' &&
+      (next.blockType === 'reference' ||
+        hasReferenceContext ||
+        looksLikeReferenceProse(next.text) ||
+        isReferenceStart(next.text, true, undefined));
+
+    if (
+      next &&
+      !nextIsNumber &&
+      nextIsReferenceLike &&
+      paragraphsVerticallyClose(para, next) &&
+      (explicitMarker || hasReferenceContext || looksLikeReferenceProse(next.text))
+    ) {
+      const nextNorm = next.text.trim();
+      if (!nextNorm.startsWith(marker)) {
+        next.text = `${marker} ${nextNorm}`.trim();
+      }
+      next.items = [...para.items, ...next.items];
+      // Let the following iteration emit the merged paragraph.
+      continue;
+    }
+
+    const prevIsReferenceLike =
+      !!prev &&
+      prev.blockType !== 'heading' &&
+      prev.blockType !== 'title' &&
+      (prev.blockType === 'reference' || hasReferenceContext || looksLikeReferenceProse(prev.text));
+    if (prev && prevIsReferenceLike && explicitMarker && paragraphsVerticallyClose(para, prev)) {
+      prev.text = `${marker} ${prev.text.trim()}`.trim();
+      prev.items = [...para.items, ...prev.items];
+      continue;
+    }
+
+    out.push(para);
+  }
+
+  return out;
 }
 
 function mergeOverSplitBodyParagraphs(paras: LogicalParagraph[]): LogicalParagraph[] {

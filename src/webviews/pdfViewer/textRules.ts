@@ -110,6 +110,26 @@ export function isMathArtifact(str: string): boolean {
   return false;
 }
 
+/**
+ * Return the reference-number marker when a line/paragraph contains ONLY a
+ * standalone hanging-indent number such as "23.", "[23]", "(23)" or "23".
+ * Returns undefined for ordinary prose or numbers with trailing text.
+ */
+export function extractStandaloneReferenceNumber(str: string): string | undefined {
+  const text = (str || '').replace(/<[^>]+>/g, '').trim();
+  if (!text) return undefined;
+  const explicit = text.match(/^(\[(\d{1,4})\]|\((\d{1,4})\)|(\d{1,4})\.)$/);
+  if (explicit) {
+    const num = parseInt(explicit[2] || explicit[3] || explicit[4], 10);
+    // Never treat a standalone year (e.g. "2023.") as a reference index.
+    if (num >= 1800 && num <= 2100) return undefined;
+    return explicit[1];
+  }
+  const naked = text.match(/^(\d{1,3})$/);
+  if (naked) return naked[1];
+  return undefined;
+}
+
 export function isReferenceStart(str: string, inReferencesSection: boolean = false, isHanging?: boolean): boolean {
   const text = str.replace(/<[^>]+>/g, '').trim();
   if (/^\[\d{1,4}\]/.test(text)) return true;

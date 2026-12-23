@@ -141,10 +141,13 @@ export function parseOpenAlexWork(raw: any): CitationWork | undefined {
       .filter((name: unknown): name is string => typeof name === 'string' && name.trim().length > 0)
     : [];
 
+  // Only explicit PDF URLs are eligible. raw.open_access?.oa_url is often a
+  // landing page (or publisher HTML error page), never treat it as a PDF link.
+  // Priority: normalized arXiv PDF -> best_oa_location -> primary_location -> locations.
   const pdfCandidates: unknown[] = [
+    arxivId ? `https://arxiv.org/pdf/${arxivId}` : undefined,
     raw.best_oa_location?.pdf_url,
-    raw.primary_location?.pdf_url,
-    raw.open_access?.oa_url
+    raw.primary_location?.pdf_url
   ];
   if (Array.isArray(raw.locations)) {
     for (const loc of raw.locations) pdfCandidates.push(loc?.pdf_url);
@@ -153,9 +156,6 @@ export function parseOpenAlexWork(raw: any): CitationWork | undefined {
   for (const candidate of pdfCandidates) {
     const safe = sanitizeHttpsPdfUrl(candidate);
     if (safe) { pdfUrl = safe; break; }
-  }
-  if (!pdfUrl && arxivId) {
-    pdfUrl = sanitizeHttpsPdfUrl(`https://arxiv.org/pdf/${arxivId}`);
   }
 
   const biblio = raw.biblio && typeof raw.biblio === 'object' ? raw.biblio : {};

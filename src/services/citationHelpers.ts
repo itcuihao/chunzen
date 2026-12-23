@@ -190,6 +190,14 @@ export function isSafeHttpsPdfUrl(input: unknown): boolean {
   return sanitizeHttpsPdfUrl(input) !== undefined;
 }
 
+/** Build a validated https://doi.org/<doi> fallback link from a normalized DOI. */
+export function safeDoiUrl(doi: unknown): string | undefined {
+  if (typeof doi !== 'string') return undefined;
+  const normalized = DoiExtractor.normalizeDoi(doi);
+  if (!normalized) return undefined;
+  return sanitizeHttpsPdfUrl(`https://doi.org/${normalized}`);
+}
+
 function compareNumberValues(a: number | undefined, b: number | undefined, direction: CitationSortDirection): number {
   const hasA = typeof a === 'number' && Number.isFinite(a);
   const hasB = typeof b === 'number' && Number.isFinite(b);

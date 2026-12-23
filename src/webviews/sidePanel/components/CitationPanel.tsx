@@ -32,6 +32,7 @@ import {
   generateBibTeX,
   indexLocalBibliography,
   sanitizeHttpsPdfUrl,
+  safeDoiUrl,
   sortCitationEntries,
   sortCitationWorks,
   workKey
@@ -186,6 +187,7 @@ function WorkActions({
   onCopy: (id: string, work: CitationWork) => void;
 }) {
   const safePdf = sanitizeHttpsPdfUrl(work.pdfUrl);
+  const doiUrl = safeDoiUrl(work.doi);
   return (
     <>
       <button
@@ -210,6 +212,19 @@ function WorkActions({
         >
           <ExternalLink className="w-3 h-3" />
           {t('citation.openPdf')}
+        </button>
+      )}
+      {doiUrl && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            postMessage({ type: 'open-external-url', url: doiUrl });
+          }}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border bg-secondary/40 hover:bg-secondary text-[10px] font-semibold text-foreground transition-colors"
+        >
+          <ExternalLink className="w-3 h-3" />
+          {t('citation.openDoi')}
         </button>
       )}
     </>
@@ -431,7 +446,12 @@ export const CitationPopover: FunctionComponent = () => {
               <button
                 type="button"
                 onClick={() => {
-                  postMessage({ type: 'jump-to-page', pageNumber: local.pageNumber });
+                  postMessage({
+                    type: 'jump-to-page',
+                    pageNumber: local.pageNumber,
+                    citationKey: open.key,
+                    citationText: local.text.slice(0, 80)
+                  });
                   closeNow();
                 }}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded border border-accent/40 bg-accent/10 hover:bg-accent/20 text-[10px] font-semibold text-accent transition-colors"
@@ -474,7 +494,12 @@ export const CitationPopover: FunctionComponent = () => {
             <button
               type="button"
               onClick={() => {
-                postMessage({ type: 'jump-to-page', pageNumber: local.pageNumber });
+                postMessage({
+                  type: 'jump-to-page',
+                  pageNumber: local.pageNumber,
+                  citationKey: open.key,
+                  citationText: local.text.slice(0, 80)
+                });
                 closeNow();
               }}
               className="inline-flex items-center gap-1 px-2 py-1 rounded border border-accent/40 bg-accent/10 hover:bg-accent/20 text-[10px] font-semibold text-accent transition-colors"
@@ -688,7 +713,12 @@ export const CitationPanel: FunctionComponent = () => {
         {local && (
           <button
             type="button"
-            onClick={() => postMessage({ type: 'jump-to-page', pageNumber: local.pageNumber })}
+            onClick={() => postMessage({
+              type: 'jump-to-page',
+              pageNumber: local.pageNumber,
+              citationKey: entry.key,
+              citationText: local.text.slice(0, 80)
+            })}
             className="inline-flex items-center gap-1 px-2 py-1 rounded border border-accent/40 bg-accent/10 hover:bg-accent/20 text-[10px] font-semibold text-accent transition-colors"
           >
             <BookOpen className="w-3 h-3" />

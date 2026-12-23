@@ -589,7 +589,7 @@ export type PanelToExtMessage =
   | { type: 'clear-history' }
   | { type: 'request-state' }
   | { type: 'refresh-page-text' }
-  | { type: 'jump-to-page'; pageNumber: number }
+  | { type: 'jump-to-page'; pageNumber: number; citationKey?: string; citationText?: string }
   | { type: 'find-and-jump-to-caption'; query: string }
   | { type: 'trigger-mineru-parse'; pdfUri: string }
   | { type: 'toggle-panel-fullscreen' };

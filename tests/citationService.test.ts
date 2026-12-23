@@ -62,6 +62,50 @@ test('parseOpenAlexWork 解析元数据、摘要、撤稿与安全 OA PDF', () =
   assert.equal(unsafe.pdfUrl, undefined);
 });
 
+test('parseOpenAlexWork: arXiv PDF 优先，忽略 open_access.oa_url landing page，保留 DOI 链接', () => {
+  const withArxiv = parseOpenAlexWork({
+    ...openAlexMain,
+    ids: { arxiv: 'https://arxiv.org/abs/2301.12345v2' },
+    open_access: { is_oa: true, oa_url: 'https://publisher.example/landing/123' },
+    best_oa_location: { pdf_url: 'https://publisher.example/paper.pdf' },
+    primary_location: {
+      landing_page_url: 'https://publisher.example/article/123',
+      pdf_url: 'https://publisher.example/primary.pdf',
+      source: { display_name: 'Journal of Main', host_organization_name: 'Publisher' }
+    }
+  })!;
+  assert.equal(withArxiv.arxivId, '2301.12345v2');
+  assert.equal(withArxiv.pdfUrl, 'https://arxiv.org/pdf/2301.12345v2');
+  assert.equal(withArxiv.landingUrl, 'https://publisher.example/article/123');
+
+  const onlyOaUrl = parseOpenAlexWork({
+    ...openAlexMain,
+    ids: undefined,
+    best_oa_location: { oa_url: 'https://publisher.example/landing/123' },
+    primary_location: {
+      landing_page_url: undefined,
+      source: { display_name: 'Journal of Main' }
+    },
+    locations: [{ landing_page_url: 'https://publisher.example/landing/123' }]
+  })!;
+  // oa_url is a landing page, never promoted to pdfUrl; DOI fallback stays available
+  assert.equal(onlyOaUrl.pdfUrl, undefined);
+  assert.equal(onlyOaUrl.landingUrl, 'https://doi.org/10.1000/main');
+
+  const bestFallback = parseOpenAlexWork({
+    ...openAlexMain,
+    ids: undefined,
+    open_access: { is_oa: true, oa_url: 'https://publisher.example/landing/123' },
+    best_oa_location: { pdf_url: 'http://insecure.example/paper.pdf' },
+    primary_location: {
+      landing_page_url: undefined,
+      pdf_url: 'https://publisher.example/primary.pdf',
+      source: { display_name: 'Journal of Main' }
+    }
+  })!;
+  assert.equal(bestFallback.pdfUrl, 'https://publisher.example/primary.pdf');
+});
+
 test('OpenAlex 三向引文查询：DOI 精确查询、有界批量/分页、敏感请求标记与 API Key', async () => {
   const calls: Array<{ url: string; init: any }> = [];
   const fetchMock = async (url: string, init?: any) => {

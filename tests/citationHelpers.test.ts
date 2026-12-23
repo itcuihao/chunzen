@@ -12,6 +12,7 @@ import {
   mergeLocalBibliographyWithWorks,
   rebuildAbstractFromInvertedIndex,
   sanitizeHttpsPdfUrl,
+  safeDoiUrl,
   sortCitationEntries,
   sortCitationWorks,
   MAX_ABSTRACT_POSITIONS,
@@ -85,6 +86,16 @@ test('sanitizeHttpsPdfUrl 只接受公开 HTTPS 地址', () => {
   assert.equal(sanitizeHttpsPdfUrl('https://192.168.1.10/paper.pdf'), undefined);
   assert.equal(sanitizeHttpsPdfUrl('https://example.org/a b.pdf'), undefined);
   assert.equal(sanitizeHttpsPdfUrl('not a url'), undefined);
+});
+
+test('safeDoiUrl 生成经校验的 https://doi.org 备选链接', () => {
+  assert.equal(safeDoiUrl('10.1000/abc'), 'https://doi.org/10.1000/abc');
+  assert.equal(safeDoiUrl('https://doi.org/10.1000/abc'), 'https://doi.org/10.1000/abc');
+  assert.equal(safeDoiUrl('doi:10.1000/abc'), 'https://doi.org/10.1000/abc');
+  assert.equal(safeDoiUrl(''), undefined);
+  assert.equal(safeDoiUrl('not-a-doi'), undefined);
+  assert.equal(safeDoiUrl('10.1000/'), undefined);
+  assert.equal(safeDoiUrl(undefined), undefined);
 });
 
 test('排序与去重稳定且缺失值置后', () => {

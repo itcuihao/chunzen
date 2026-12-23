@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeText, splitIntoSentences, isMathArtifact, isReferenceStart } from '../src/webviews/pdfViewer/textRules.ts';
+import { normalizeText, splitIntoSentences, isMathArtifact, isReferenceStart, extractStandaloneReferenceNumber } from '../src/webviews/pdfViewer/textRules.ts';
 
 test('splitIntoSentences: 基本断句', () => {
   assert.deepEqual(
@@ -45,6 +45,16 @@ test('isMathArtifact', () => {
   assert.equal(isMathArtifact('<='), true);
   assert.equal(isMathArtifact('word'), false);
   assert.equal(isMathArtifact('x'), false);
+});
+
+test('extractStandaloneReferenceNumber: 识别独立悬挂缩进编号', () => {
+  assert.equal(extractStandaloneReferenceNumber('23.'), '23.');
+  assert.equal(extractStandaloneReferenceNumber(' [23] '), '[23]');
+  assert.equal(extractStandaloneReferenceNumber('(23)'), '(23)');
+  assert.equal(extractStandaloneReferenceNumber('23'), '23');
+  assert.equal(extractStandaloneReferenceNumber('23. Smith J. Title'), undefined);
+  assert.equal(extractStandaloneReferenceNumber('2023'), undefined);
+  assert.equal(extractStandaloneReferenceNumber('plain text'), undefined);
 });
 
 test('isReferenceStart: 常见参考文献起始格式', () => {

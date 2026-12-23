@@ -101,7 +101,7 @@ export class SidePanelProvider {
   public onRefreshPageTextRequested?: () => Promise<void>;
   public onPanelHoverRequested?: (id?: string, scroll?: boolean) => Promise<void>;
   public onLayoutConfigChanged?: (layoutConfig: LayoutConfig) => Promise<void> | void;
-  public onJumpToPageRequested?: (pageNumber: number) => void;
+  public onJumpToPageRequested?: (request: { pageNumber: number; citationKey?: string; citationText?: string }) => void;
   public onFindAndJumpToCaptionRequested?: (query: string) => void;
   /** 目标语言有效值变更时通知 PDF 侧：失效旧页任务并清空所有 viewer 页缓存 */
   public onTargetLanguageChanged?: (snapshot: LanguageSnapshot) => void;
@@ -722,7 +722,11 @@ export class SidePanelProvider {
         await this.onPanelHoverRequested?.(msg.id, msg.scroll);
         break;
       case 'jump-to-page':
-        this.onJumpToPageRequested?.(msg.pageNumber);
+        this.onJumpToPageRequested?.({
+          pageNumber: msg.pageNumber,
+          citationKey: msg.citationKey,
+          citationText: msg.citationText
+        });
         break;
       case 'find-and-jump-to-caption':
         this.onFindAndJumpToCaptionRequested?.(msg.query);
