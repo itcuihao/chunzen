@@ -49,6 +49,8 @@ function applyTheme(t: 'auto' | 'dark' | 'light') {
 
 // Translation states
 let currentParagraphs: Paragraph[] = [];
+let currentLanguageEpoch = 0;
+let currentTargetLanguage = 'zh-CN';
 const pageTranslationsCache = new Map<number, Record<string, string>>();
 const pageRichContentCache = new Map<number, RichTextContent>();
 const readPages = new Set<number>();
@@ -219,6 +221,8 @@ async function renderCurrentPage() {
   vscode.postMessage({
     type: 'page-text-loaded',
     pageNumber: currentPage,
+    targetLanguage: currentTargetLanguage,
+    languageEpoch: currentLanguageEpoch,
     paragraphs: newParagraphs.map(p => ({
       id: p.id,
       text: p.text,
@@ -1136,7 +1140,16 @@ window.addEventListener('message', event => {
     case 'translate-page-paragraphs-loading': {
       break;
     }
+    case 'clear-translations': {
+      pageTranslationsCache.clear();
+      if (typeof message.languageEpoch === 'number') currentLanguageEpoch = message.languageEpoch;
+      if (typeof message.targetLanguage === 'string') currentTargetLanguage = message.targetLanguage;
+      break;
+    }
     case 'translate-page-paragraphs-result': {
+      // 拦截语言切换后的过期回包
+      if (typeof message.languageEpoch === 'number' && message.languageEpoch !== currentLanguageEpoch) break;
+      if (typeof message.targetLanguage === 'string' && message.targetLanguage !== currentTargetLanguage) break;
       // 流式翻译按批推送，这里必须合并而不是整体替换
       const cacheObj = pageTranslationsCache.get(message.pageNumber) ?? {};
       for (const item of message.translations) {

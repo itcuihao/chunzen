@@ -3,8 +3,9 @@ import type { TranslationEngine, GlossaryEntry } from '../../types';
 import { customFetch } from '../../utils/fetch';
 import { getByPath, renderBodyTemplate } from '../../utils/engineHelpers';
 import { resolveOpenAiBaseUrl, resolveOpenAiModel, resolveOpenAiTimeout } from './defaults';
-import { DEFAULT_TRANSLATION_SYSTEM_PROMPT, buildGlossaryPrompt } from './llmPrompt';
+import { buildGlossaryPrompt, resolveTranslationSystemPrompt } from './llmPrompt';
 import { getOrderedConfiguredProfiles, resolveOpenAiProfiles } from './openaiProfiles';
+import { getTargetLanguageDefinition, normalizeTargetLanguage, type TargetLanguage } from './targetLanguages';
 import {
   OpenAiRequestError,
   chatCompletionsCandidates,
@@ -53,21 +54,28 @@ export class OpenAIEngine implements TranslationEngine {
   async translate(
     text: string,
     _sourceLang?: string,
-    _targetLang?: string,
+    targetLang?: string,
     glossary?: GlossaryEntry[],
     configOverride?: Record<string, any>
   ): Promise<string> {
     const override = configOverride ?? {};
-    const glossarySuffix = buildGlossaryPrompt(glossary);
+    const targetLanguage = normalizeTargetLanguage(targetLang);
+    // 第一版术语表仅对 zh-CN 生效
+    const effectiveGlossary = targetLanguage === 'zh-CN' ? glossary : undefined;
+    const glossarySuffix = buildGlossaryPrompt(effectiveGlossary);
     if (this.hasExplicitConnectionOverride(override)) {
       const settings = this.readSettings(override);
-      const systemPrompt = this.resolveSystemPrompt(override);
+      const systemPrompt = this.resolveSystemPrompt(override, targetLanguage);
       return this.chat(settings, systemPrompt + glossarySuffix, text);
     }
 
-    const profiles = this.readConfiguredProfiles(override);
+    const profiles = this.readConfiguredProfiles(override, targetLanguage);
     if (profiles.length === 0) {
-      return this.chat(this.readSettings(override), this.resolveSystemPrompt(override) + glossarySuffix, text);
+      return this.chat(
+        this.readSettings(override),
+        this.resolveSystemPrompt(override, targetLanguage) + glossarySuffix,
+        text
+      );
     }
 
     return this.runAcrossProfiles(profiles, (p) => p.systemPrompt + glossarySuffix, text);
@@ -168,7 +176,10 @@ export class OpenAIEngine implements TranslationEngine {
     });
   }
 
-  private readConfiguredProfiles(override: Record<string, any>): Array<OpenAiSettings & { configured: boolean; systemPrompt: string }> {
+  private readConfiguredProfiles(
+    override: Record<string, any>,
+    targetLanguage: TargetLanguage = 'zh-CN'
+  ): Array<OpenAiSettings & { configured: boolean; systemPrompt: string }> {
     const cfg = vscode.workspace.getConfiguration(SCOPE);
     const profiles = resolveOpenAiProfiles(override.profiles ?? cfg.get('profiles'), {
       apiKey: cfg.get('apiKey'),
@@ -181,14 +192,16 @@ export class OpenAIEngine implements TranslationEngine {
       ? override.profileId.trim()
       : undefined;
     const ordered = getOrderedConfiguredProfiles(profiles, preferredId);
-    const fallbackPrompt = this.resolveSystemPrompt(override);
+    const fallbackPrompt = this.resolveSystemPrompt(override, targetLanguage);
     return ordered.map((p) => ({
       apiKey: p.apiKey.trim(),
       baseUrl: resolveOpenAiBaseUrl(p.baseUrl),
       model: resolveOpenAiModel(p.model),
       timeoutMs: resolveOpenAiTimeout(p.timeoutMs ?? cfg.get('timeoutMs')),
       configured: true,
-      systemPrompt: p.systemPrompt?.trim() || fallbackPrompt
+      systemPrompt: p.systemPrompt?.trim()
+        ? resolveTranslationSystemPrompt(p.systemPrompt, targetLanguage)
+        : fallbackPrompt
     }));
   }
 
@@ -208,11 +221,10 @@ export class OpenAIEngine implements TranslationEngine {
     throw firstError;
   }
 
-  private resolveSystemPrompt(override: Record<string, any>): string {
+  private resolveSystemPrompt(override: Record<string, any>, targetLanguage: TargetLanguage = 'zh-CN'): string {
     const cfg = vscode.workspace.getConfiguration(SCOPE);
     const raw = override.systemPrompt ?? cfg.get<string>('systemPrompt', '');
-    const trimmed = typeof raw === 'string' ? raw.trim() : '';
-    return trimmed || DEFAULT_TRANSLATION_SYSTEM_PROMPT;
+    return resolveTranslationSystemPrompt(raw, targetLanguage);
   }
 
   /**
@@ -418,7 +430,7 @@ export class CustomHttpEngine implements TranslationEngine {
 
     const bodyTemplate = configOverride?.bodyTemplate ?? cfg.get<string>(
       'bodyTemplate',
-      '{"text": "{{text}}", "target_lang": "ZH"}'
+      '{"text": "{{text}}", "target_lang": "{{target_lang}}"}'
     );
     const responsePath = (configOverride?.responsePath ?? cfg.get<string>('responsePath', 'result')).trim();
 
@@ -426,7 +438,9 @@ export class CustomHttpEngine implements TranslationEngine {
       throw new Error('自定义接口未配置 URL');
     }
 
-    const body = renderBodyTemplate(bodyTemplate, text);
+    const targetLanguage = normalizeTargetLanguage(targetLang);
+    const target = getTargetLanguageDefinition(targetLanguage);
+    const body = renderBodyTemplate(bodyTemplate, text, target.customHttp);
 
     const resp = await customFetch(url, {
       method: 'POST',

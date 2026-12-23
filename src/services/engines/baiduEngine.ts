@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
-import { TranslationEngine, GlossaryEntry } from '../../types';
+import type { TranslationEngine, GlossaryEntry } from '../../types';
+import { getTargetLanguageDefinition, normalizeTargetLanguage } from './targetLanguages';
 
 /**
  * 百度翻译引擎
@@ -17,7 +18,7 @@ export class BaiduEngine implements TranslationEngine {
     return !!(appId && secretKey);
   }
 
-  async translate(text: string, _sourceLang = 'en', _targetLang = 'zh', glossary?: GlossaryEntry[], configOverride?: Record<string, any>): Promise<string> {
+  async translate(text: string, _sourceLang = 'en', targetLang?: string, glossary?: GlossaryEntry[], configOverride?: Record<string, any>): Promise<string> {
     const cfg = vscode.workspace.getConfiguration('chunzen.translation.baidu');
     const appId = (configOverride?.appId ?? cfg.get<string>('appId', '')).trim();
     const secretKey = (configOverride?.secretKey ?? cfg.get<string>('secretKey', '')).trim();
@@ -32,10 +33,12 @@ export class BaiduEngine implements TranslationEngine {
       .update(appId + text + salt + secretKey)
       .digest('hex');
 
+    const targetLanguage = normalizeTargetLanguage(targetLang);
+    const target = getTargetLanguageDefinition(targetLanguage);
     const params = new URLSearchParams({
       q: text,
-      from: 'en',
-      to: 'zh',
+      from: targetLanguage === 'en' ? 'auto' : 'en',
+      to: target.baidu,
       appid: appId,
       salt,
       sign

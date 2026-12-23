@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
-import { GeneralSettings, JournalSourceType, LayoutConfig, MineruConfig } from '../types/config';
+import type { GeneralSettings, JournalSourceType, LayoutConfig, MineruConfig } from '../types/config';
 import { getDisabledEngineSet, getEngineNames, getEngines, getTranslationPriority } from './engines/registry';
 import { normalizeDisabledEngines, normalizePriority } from './enginePriority';
 import { parseOpenAiProfiles, resolveOpenAiProfiles } from './engines/openaiProfiles';
+import { normalizeTargetLanguage, type TargetLanguage } from './engines/targetLanguages';
 import { CACHE_MAX_SIZE, DEFAULT_LAYOUT_ENDPOINT, LAYOUT_TIMEOUT_MS, OPENAI_TIMEOUT_MS, clampNumber, oneOf } from './settingsNormalize';
 
 const HOVER_STYLES = ['overlay', 'bar'] as const;
@@ -14,6 +15,7 @@ export class ConfigService {
     const cfg = vscode.workspace.getConfiguration('chunzen.translation');
     return {
       priority: getTranslationPriority(),
+      targetLanguage: normalizeTargetLanguage(cfg.get('targetLanguage')),
       baidu: {
         appId: cfg.get<string>('baidu.appId', '').trim(),
         secretKey: cfg.get<string>('baidu.secretKey', '').trim()
@@ -41,7 +43,7 @@ export class ConfigService {
       custom: {
         url: cfg.get<string>('custom.url', '').trim(),
         headers: cfg.get<Record<string, string>>('custom.headers', {}),
-        bodyTemplate: cfg.get<string>('custom.bodyTemplate', '{"text": "{{text}}", "target_lang": "ZH"}'),
+        bodyTemplate: cfg.get<string>('custom.bodyTemplate', '{"text": "{{text}}", "target_lang": "{{target_lang}}"}'),
         responsePath: cfg.get<string>('custom.responsePath', 'result').trim()
       }
     };
@@ -135,6 +137,18 @@ export class ConfigService {
     await vscode.workspace
       .getConfiguration('chunzen.translation')
       .update('priority', normalized, vscode.ConfigurationTarget.Global);
+  }
+
+  /**
+   * 保存目标语言（校验后写入全局设置），并重新读取实际生效值返回，
+   * 防止工作区/语言级别配置覆盖后前端显示与真实行为不一致。
+   */
+  async saveTargetLanguage(value: unknown): Promise<TargetLanguage> {
+    const normalized = normalizeTargetLanguage(value);
+    await vscode.workspace
+      .getConfiguration('chunzen.translation')
+      .update('targetLanguage', normalized, vscode.ConfigurationTarget.Global);
+    return this.getTranslationConfig().targetLanguage;
   }
 
   /**

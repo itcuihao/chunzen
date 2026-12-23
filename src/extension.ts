@@ -69,6 +69,9 @@ export function activate(context: vscode.ExtensionContext) {
   sidePanel.onFindAndJumpToCaptionRequested = (query) => {
     pdfProvider.findAndJumpToCaption(query);
   };
+  sidePanel.onTargetLanguageChanged = (snapshot) => {
+    pdfProvider.handleTargetLanguageChanged(snapshot);
+  };
 
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(
@@ -91,6 +94,10 @@ export function activate(context: vscode.ExtensionContext) {
       }
       if (e.affectsConfiguration('chunzen.cache')) {
         translationService.trimCache();
+      }
+      if (e.affectsConfiguration('chunzen.translation.targetLanguage')) {
+        // 外部 settings.json 变更走与面板切换相同的协调路径
+        sidePanel.handleExternalTargetLanguageChange();
       }
       if (e.affectsConfiguration('chunzen')) {
         sidePanel.syncSettingsState();

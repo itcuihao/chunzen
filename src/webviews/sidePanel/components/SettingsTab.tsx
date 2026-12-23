@@ -14,6 +14,7 @@ import {
   EyeOff,
   GripVertical,
   Info,
+  Languages,
   Network,
   Palette,
   Play,
@@ -26,10 +27,13 @@ import type { JournalSourceType } from '../../../types/config';
 import { BUILD_INFO } from '../../../build-info';
 import { OpenAiProfilesForm } from './OpenAiProfilesForm';
 import { useInlineConfirm } from './useInlineConfirm';
+import { TARGET_LANGUAGES } from '../../../services/engines/targetLanguages';
+import { requestTargetLanguageSwitch } from '../languageSwitch';
 
 export const SettingsTab: FunctionComponent = () => {
   return (
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
+      <TargetLanguageSettings />
       <EngineSettings />
       <AppearanceSettings />
       <JournalSourceSettings />
@@ -61,7 +65,7 @@ const engineFields: Record<string, EngineField[]> = {
   custom: [
     { key: 'url', label: '接口 URL', type: 'text', placeholder: 'https://example.com/translate' },
     { key: 'headers', label: '请求头 (JSON)', type: 'textarea', placeholder: '{"Authorization": "Bearer xxx"}' },
-    { key: 'bodyTemplate', label: '请求体模板', type: 'textarea', placeholder: '{"text": "{{text}}", "target_lang": "ZH"}' },
+    { key: 'bodyTemplate', label: '请求体模板', type: 'textarea', placeholder: '{"text": "{{text}}", "target_lang": "{{target_lang}}"}' },
     { key: 'responsePath', label: '响应路径', type: 'text', placeholder: 'data.translation' }
   ]
 };
@@ -86,6 +90,55 @@ const ToggleSwitch: FunctionComponent<{
     <div className="w-9 h-5 bg-border rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary" />
   </label>
 );
+
+// ── 0. TargetLanguageSettings ──
+
+const TargetLanguageSettings: FunctionComponent = () => {
+  const targetLanguage = useStore((state) => state.targetLanguage);
+  const pendingTargetLanguage = useStore((state) => state.pendingTargetLanguage);
+  const pendingLanguageRequestId = useStore((state) => state.pendingLanguageRequestId);
+  const notice = useStore((state) => state.targetLanguageNotice);
+
+  return (
+    <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-card">
+        <div className="flex items-center gap-2">
+          <Languages className="w-4 h-4 text-accent" />
+          <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
+            目标语言
+          </span>
+        </div>
+        <span className="text-[9.5px] text-secondary-foreground/55">与翻译页同步</span>
+      </div>
+      <div className="p-3.5 flex flex-col gap-2.5">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="settings-target-language" className="text-[10px] font-semibold text-secondary-foreground/80 tracking-wider uppercase">
+            翻译与 AI 释义目标语言
+          </label>
+          <select
+            id="settings-target-language"
+            value={pendingTargetLanguage ?? targetLanguage}
+            disabled={!!pendingLanguageRequestId}
+            onChange={(e) => requestTargetLanguageSwitch(e.target.value)}
+            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {TARGET_LANGUAGES.map((def) => (
+              <option key={def.code} value={def.code}>{def.label}</option>
+            ))}
+          </select>
+          <span className="text-[9.5px] text-secondary-foreground/60 leading-relaxed">
+            切换后会清空当前页旧译文与释义，不会自动发起整页付费翻译；需要时请手动点击“翻译当前页”。
+          </span>
+        </div>
+        {notice && (
+          <div className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">
+            {notice}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+};
 
 // ── 1. EngineSettings ──
 
@@ -426,7 +479,7 @@ const EngineConfigForm: FunctionComponent<EngineConfigFormProps> = ({
             </code>
             <span className="font-sans font-bold text-foreground">请求体:</span>
             <code className="text-foreground select-all bg-secondary/50 px-1 rounded truncate">
-              {'{"text": "{{text}}", "to": "zh"}'}
+              {'{"text": "{{text}}", "target_lang": "{{target_lang}}"}'}
             </code>
             <span className="font-sans font-bold text-foreground">响应路径:</span>
             <code className="text-foreground select-all bg-secondary/50 px-1 rounded truncate">
@@ -435,7 +488,8 @@ const EngineConfigForm: FunctionComponent<EngineConfigFormProps> = ({
           </div>
           <p className="mt-1 text-[9px] opacity-80">
             说明：<code className="font-semibold text-accent bg-secondary/30 px-1 rounded">{'{{text}}'}</code>{' '}
-            是系统占位符，发送请求时会被自动替换成待翻译句子的内容。
+            是待翻译内容占位符，<code className="font-semibold text-accent bg-secondary/30 px-1 rounded">{'{{target_lang}}'}</code>{' '}
+            会按当前目标语言自动替换为对应语言码。
           </p>
         </div>
       )}

@@ -9,6 +9,14 @@ import { JournalTab } from './components/JournalTab';
 import { GlossaryTab } from './components/GlossaryTab';
 import { SettingsTab } from './components/SettingsTab';
 
+/** 统一校验消息语言快照：epoch 或 targetLanguage 与当前状态不一致即视为过期 */
+function isStaleLanguageMessage(msg: { targetLanguage?: string; languageEpoch?: number }): boolean {
+  const languageState = useStore.getState();
+  if (msg.languageEpoch !== undefined && msg.languageEpoch !== languageState.languageEpoch) return true;
+  if (msg.targetLanguage && msg.targetLanguage !== languageState.targetLanguage) return true;
+  return false;
+}
+
 export const App: FunctionComponent = () => {
   const activeTab = useStore((state) => state.activeTab);
   
@@ -33,6 +41,7 @@ export const App: FunctionComponent = () => {
   const setCacheSize = useStore((state) => state.setCacheSize);
   const setLayoutConfig = useStore((state) => state.setLayoutConfig);
   const setMineruConfig = useStore((state) => state.setMineruConfig);
+  const hydrateLanguageState = useStore((state) => state.hydrateLanguageState);
 
   const handleInitState = useCallback((msg: InitStateMessage) => {
     if (msg.glossary) setGlossaryTerms(msg.glossary);
@@ -47,6 +56,9 @@ export const App: FunctionComponent = () => {
     if (msg.cacheSize !== undefined && msg.cacheSize !== null) setCacheSize(msg.cacheSize);
     if (msg.layoutConfig) setLayoutConfig(msg.layoutConfig);
     if (msg.mineruConfig) setMineruConfig(msg.mineruConfig);
+    if (msg.targetLanguage) {
+      hydrateLanguageState(msg.targetLanguage, msg.languageEpoch ?? 0);
+    }
   }, [
     setGlossaryTerms,
     setTranslationHistory,
@@ -59,7 +71,8 @@ export const App: FunctionComponent = () => {
     setCacheMaxSize,
     setCacheSize,
     setLayoutConfig,
-    setMineruConfig
+    setMineruConfig,
+    hydrateLanguageState
   ]);
 
   const layoutConfig = useStore((state) => state.layoutConfig);
@@ -82,7 +95,8 @@ export const App: FunctionComponent = () => {
       case 'init-state':
         handleInitState(msg);
         break;
-      case 'translate-result':
+      case 'translate-result': {
+        if (isStaleLanguageMessage(msg)) break;
         if (msg.cacheSize !== undefined && msg.cacheSize !== null) {
           setCacheSize(msg.cacheSize);
         }
@@ -102,10 +116,16 @@ export const App: FunctionComponent = () => {
           ].slice(0, 50)
         }));
         break;
-      case 'translate-error':
+      }
+      case 'translate-error': {
+        if (isStaleLanguageMessage(msg)) break;
         setIsTranslating(false);
         setTranslationError(msg.message);
         setCurrentTranslation(null);
+        break;
+      }
+      case 'target-language-result':
+        useStore.getState().applyTargetLanguageResult(msg);
         break;
       case 'update-journal':
         setJournalInfo(msg.info);
@@ -165,6 +185,7 @@ export const App: FunctionComponent = () => {
         setTranslationHistory(msg.history);
         break;
       case 'sync-page-text': {
+        if (isStaleLanguageMessage(msg)) break;
         const transRecord: Record<string, string> = {};
         if (msg.translations) {
           for (const item of msg.translations) {
@@ -192,6 +213,7 @@ export const App: FunctionComponent = () => {
         break;
       }
       case 'sync-page-translation': {
+        if (isStaleLanguageMessage(msg)) break;
         const transRecord: Record<string, string> = {};
         for (const item of msg.translations) {
           transRecord[item.id] = item.translatedText;
@@ -245,6 +267,7 @@ export const App: FunctionComponent = () => {
         break;
       }
       case 'ai-explain-result': {
+        if (isStaleLanguageMessage(msg)) break;
         useStore.setState({ aiExplainResult: msg });
         break;
       }

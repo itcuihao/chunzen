@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { TranslationEngine, TranslationResult, GlossaryEntry } from '../types';
+import type { TranslationEngine, TranslationResult, GlossaryEntry } from '../types';
 import { CacheService } from './cacheService';
 import { GlossaryService } from './glossaryService';
 import { getActiveTranslationPriority, getDisabledEngineSet, getEngines } from './engines/registry';
@@ -7,6 +7,13 @@ import { applyGlossary } from './glossaryPostProcess';
 import { encodeCacheEntry, decodeCacheEntry } from './translationCacheEntry';
 import { chunkTextForTranslate } from './translateChunks';
 import { logInfo, logWarn } from '../utils/logger';
+import {
+  joinTranslatedChunks,
+  normalizeTargetLanguage,
+  type TargetLanguage
+} from './engines/targetLanguages';
+
+export { joinTranslatedChunks } from './engines/targetLanguages';
 
 type TranslateErrorCategory =
   | 'abort'
@@ -76,26 +83,27 @@ export class TranslationService {
     }
   }
 
-  async translate(text: string): Promise<TranslationResult> {
+  async translate(text: string, targetLanguage: TargetLanguage = 'zh-CN'): Promise<TranslationResult> {
     const trimmed = text.trim();
+    const lang = normalizeTargetLanguage(targetLanguage);
     if (!trimmed) {
       return { text: '', engine: '', cached: false };
     }
 
-    const cached = this.getCachedEntry(trimmed);
+    const cached = this.getCachedEntry(trimmed, lang);
     if (cached) {
       logInfo(`[Translate] 缓存命中 engine=${cached.engine} len=${trimmed.length}`);
       return { text: cached.text, engine: cached.engine, cached: true };
     }
 
     // 超长段落按句分块翻译（百度约 30KB 起静默截断），块间稍作停顿避免撞 QPS。
-    // 块边界原本只是句间空白，译文用空格连接即可，前端按中文句末标点重新分句。
+    // 块边界原本只是句间空白，译文按目标语言规则拼接，前端再按句末标点重新分句。
     const chunks = chunkTextForTranslate(trimmed);
     const parts: string[] = [];
     let engineName = '';
     let allCached = true;
     for (let i = 0; i < chunks.length; i++) {
-      const part = await this.translateSingle(chunks[i]);
+      const part = await this.translateSingle(chunks[i], lang);
       parts.push(part.text);
       engineName = part.engine;
       allCached = allCached && part.cached;
@@ -103,25 +111,23 @@ export class TranslationService {
         await new Promise(resolve => setTimeout(resolve, 300));
       }
     }
-    // 中文句末标点后不加空格，其余边界补一个空格
-    const combined = parts.reduce((acc, part) => {
-      if (!acc) return part;
-      return /[。！？]$/.test(acc) ? acc + part : acc + ' ' + part;
-    }, '');
-    this.cache.set(trimmed, encodeCacheEntry(engineName, combined));
+    const combined = joinTranslatedChunks(parts, lang);
+    this.cache.set(trimmed, encodeCacheEntry(engineName, combined), lang);
     return { text: combined, engine: engineName, cached: chunks.length > 1 && allCached };
   }
 
   /** 单块翻译：引擎按优先级降级。块粒度缓存让重试只需补缺失的块。 */
-  private async translateSingle(text: string): Promise<TranslationResult> {
-    const cached = this.getCachedEntry(text);
+  private async translateSingle(text: string, targetLanguage: TargetLanguage): Promise<TranslationResult> {
+    const cached = this.getCachedEntry(text, targetLanguage);
     if (cached) {
       logInfo(`[Translate] 缓存命中 engine=${cached.engine} len=${text.length}`);
       return { text: cached.text, engine: cached.engine, cached: true };
     }
 
-    // 只选择本段中出现的术语
-    const matchingTerms = this.glossaryService.getMatchingTerms(text);
+    // 第一版术语表仅对 zh-CN 生效（含 zh-TW 在内的其他语言均禁用）
+    const matchingTerms = targetLanguage === 'zh-CN'
+      ? this.glossaryService.getMatchingTerms(text)
+      : [];
     const errors: string[] = [];
 
     for (const engineName of getActiveTranslationPriority()) {
@@ -131,11 +137,11 @@ export class TranslationService {
       const startedAt = Date.now();
       logInfo(`[Translate] 发起请求 engine=${engine.name} len=${text.length}`);
       try {
-        const result = await this.runEngine(engine, text, matchingTerms);
+        const result = await this.runEngine(engine, text, matchingTerms, targetLanguage);
         const elapsedMs = Date.now() - startedAt;
         if (result) {
           logInfo(`[Translate] 请求成功 engine=${engine.name} elapsed=${elapsedMs}ms`);
-          this.cache.set(text, encodeCacheEntry(engine.name, result));
+          this.cache.set(text, encodeCacheEntry(engine.name, result), targetLanguage);
           return { text: result, engine: engine.displayName, cached: false };
         }
       } catch (err) {
@@ -157,7 +163,12 @@ export class TranslationService {
     );
   }
 
-  async translateWithEngine(engineName: string, text: string, configOverride?: Record<string, any>): Promise<string> {
+  async translateWithEngine(
+    engineName: string,
+    text: string,
+    configOverride?: Record<string, any>,
+    targetLanguage: TargetLanguage = 'zh-CN'
+  ): Promise<string> {
     const trimmed = text.trim();
     if (!trimmed) {
       return '';
@@ -172,8 +183,9 @@ export class TranslationService {
       throw new Error(`翻译引擎 ${engine.displayName} 未配置`);
     }
 
-    const matchingTerms = this.glossaryService.getMatchingTerms(trimmed);
-    return this.runEngine(engine, trimmed, matchingTerms, configOverride);
+    const lang = normalizeTargetLanguage(targetLanguage);
+    const matchingTerms = lang === 'zh-CN' ? this.glossaryService.getMatchingTerms(trimmed) : [];
+    return this.runEngine(engine, trimmed, matchingTerms, lang, configOverride);
   }
 
   /**
@@ -194,10 +206,10 @@ export class TranslationService {
     return undefined;
   }
 
-  getCachedTranslation(text: string): string | undefined {
+  getCachedTranslation(text: string, targetLanguage: TargetLanguage = 'zh-CN'): string | undefined {
     const trimmed = text.trim();
     if (!trimmed) return undefined;
-    return this.getCachedEntry(trimmed)?.text;
+    return this.getCachedEntry(trimmed, normalizeTargetLanguage(targetLanguage))?.text;
   }
 
   clearCache(): void {
@@ -220,22 +232,25 @@ export class TranslationService {
       .map(e => e.displayName);
   }
 
-  private getCachedEntry(trimmedText: string) {
-    const raw = this.cache.get(trimmedText);
+  private getCachedEntry(trimmedText: string, targetLanguage: TargetLanguage) {
+    const raw = this.cache.get(trimmedText, targetLanguage);
     return raw === undefined ? undefined : decodeCacheEntry(raw);
   }
 
   /**
    * 调用引擎翻译；不支持在 prompt 中携带术语表的引擎（百度/DeepL/自定义），
-   * 在本地对结果做术语后处理。
+   * 在本地对结果做术语后处理。术语提示与后处理仅对 zh-CN 生效。
    */
   private async runEngine(
     engine: TranslationEngine,
     text: string,
     glossary: GlossaryEntry[],
+    targetLanguage: TargetLanguage,
     configOverride?: Record<string, any>
   ): Promise<string> {
-    const raw = await engine.translate(text, undefined, undefined, glossary, configOverride);
-    return engine.usesGlossaryPrompt ? raw : applyGlossary(raw, glossary);
+    const effectiveGlossary = targetLanguage === 'zh-CN' ? glossary : [];
+    const raw = await engine.translate(text, undefined, targetLanguage, effectiveGlossary, configOverride);
+    if (targetLanguage !== 'zh-CN') return raw;
+    return engine.usesGlossaryPrompt ? raw : applyGlossary(raw, effectiveGlossary);
   }
 }

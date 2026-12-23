@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import { postMessage } from '../vscode';
 import { SelectionHighlight } from '../../../types/models';
+import { TARGET_LANGUAGES } from '../../../services/engines/targetLanguages';
+import { requestTargetLanguageSwitch } from '../languageSwitch';
 // @ts-ignore
 import { marked } from 'marked';
 import {
@@ -50,6 +52,12 @@ export const TranslationTab: FunctionComponent = () => {
   const loading = useStore((state) => state.isTranslating);
   const error = useStore((state) => state.translationError);
   const currentPageText = useStore((state) => state.currentPageText);
+  const targetLanguage = useStore((state) => state.targetLanguage);
+  const pendingTargetLanguage = useStore((state) => state.pendingTargetLanguage);
+  const pendingLanguageRequestId = useStore((state) => state.pendingLanguageRequestId);
+  const targetLanguageNotice = useStore((state) => state.targetLanguageNotice);
+  const languageResetToken = useStore((state) => state.languageResetToken);
+  const suppressAutoTranslate = useStore((state) => state.suppressAutoTranslate);
   const activeParagraphId = useStore((state) => state.activeParagraphId);
   const bibliography = useStore((state) => state.bibliography);
 
@@ -392,10 +400,11 @@ export const TranslationTab: FunctionComponent = () => {
   // 流式进行中不重触发：首批结果到达前 pageHasTranslations 仍为 false。
   useEffect(() => {
     if (!currentPageText) return;
+    if (suppressAutoTranslate) return;
     if ((layoutMode === 'translation' || layoutMode === 'bilingual') && !pageHasTranslations && !loading && !isStreamingThisPage) {
       handleTranslatePage();
     }
-  }, [currentPageText?.pageNumber, layoutMode, pageHasTranslations, isStreamingThisPage]);
+  }, [currentPageText?.pageNumber, layoutMode, pageHasTranslations, isStreamingThisPage, suppressAutoTranslate]);
 
   // ── 字符级打字机流式 ──
   // 后端按块/段翻译；前端把流式期间到达的译文按字符逐步放出（占位符整体放出）。
@@ -469,6 +478,20 @@ export const TranslationTab: FunctionComponent = () => {
 
   // 单元切分缓存：打字机每 30ms 重渲染，避免对全文重复切分
   const unitsCacheRef = useRef<{ record: unknown; map: Map<string, string[]> }>({ record: null, map: new Map() });
+
+  // 目标语言切换（含待确认阶段）：清空释义抽屉、打字机与选择状态
+  useEffect(() => {
+    setRevealCounts({});
+    unitsCacheRef.current = { record: null, map: new Map() };
+    setAiExplanation(null);
+    setAiGlossaryOpen(false);
+    setAiGlossarySaved(false);
+    setActiveHighlightAction(null);
+    setNoteEditingHlId(null);
+    setAddingGlossaryParaId(null);
+    setBubbleCoords(null);
+  }, [languageResetToken]);
+
   const unitsFor = (paraId: string, full: string): string[] => {
     if (unitsCacheRef.current.record !== translationsRecord) {
       unitsCacheRef.current = { record: translationsRecord, map: new Map() };
@@ -629,7 +652,7 @@ export const TranslationTab: FunctionComponent = () => {
       return renderTextWithPlaceholders(translation, para, bibliography);
     }
 
-    const aligned = alignSentences(para.sentences, translation);
+    const aligned = alignSentences(para.sentences, translation, targetLanguage);
     if (aligned.length > 0) {
       return aligned.map((sent) => (
         <span
@@ -646,7 +669,8 @@ export const TranslationTab: FunctionComponent = () => {
 
   const handleTranslatePage = () => {
     if (!currentPageText) return;
-    useStore.setState({ isTranslating: true });
+    // 用户主动触发翻译：解除语言切换后的自动翻译抑制
+    useStore.setState({ isTranslating: true, suppressAutoTranslate: false });
 
     const isMineruActive = mineruConfig.enable && mineruStatus === 'done' && mineruMarkdown && mineruViewActive && mineruParas.length > 0;
 
@@ -1097,6 +1121,43 @@ export const TranslationTab: FunctionComponent = () => {
   };
   return (
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
+      {/* Compact Target Language Switcher */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Languages className="w-3.5 h-3.5 text-secondary-foreground/70 flex-shrink-0" />
+          <label htmlFor="translation-target-language" className="text-[10px] font-semibold text-secondary-foreground/80 whitespace-nowrap">
+            目标语言
+          </label>
+          <select
+            id="translation-target-language"
+            aria-label="目标语言"
+            value={pendingTargetLanguage ?? targetLanguage}
+            disabled={!!pendingLanguageRequestId}
+            onChange={(e) => requestTargetLanguageSwitch(e.target.value)}
+            className="h-6 px-2 text-[10px] font-semibold rounded-md border border-border/60 bg-secondary/30 text-foreground outline-none focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {TARGET_LANGUAGES.map((def) => (
+              <option key={def.code} value={def.code}>{def.label}</option>
+            ))}
+          </select>
+        </div>
+        {pendingLanguageRequestId && (
+          <span className="text-[9px] text-secondary-foreground/60 whitespace-nowrap">切换中...</span>
+        )}
+      </div>
+      {targetLanguageNotice && (
+        <div className="flex items-start justify-between gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">
+          <span className="break-all">{targetLanguageNotice}</span>
+          <button
+            type="button"
+            onClick={() => useStore.getState().clearTargetLanguageNotice()}
+            className="text-amber-700/70 hover:text-amber-700 bg-transparent border-0 cursor-pointer p-0.5 flex-shrink-0"
+            title="关闭提示"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
       {/* Layout Mode Switcher & Refresh Button */}
       <div className="flex items-center gap-2">
         <div className="flex-1 flex bg-secondary/25 p-0.5 rounded-lg border border-border/40 text-[10px] font-semibold shadow-inner">
@@ -1118,7 +1179,7 @@ export const TranslationTab: FunctionComponent = () => {
                 : 'text-secondary-foreground hover:text-foreground'
             }`}
           >
-            纯译文 (中文)
+            纯译文
           </button>
           <button
             onClick={() => setLayoutMode('bilingual')}

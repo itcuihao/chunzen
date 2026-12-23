@@ -3,7 +3,7 @@ import * as path from 'path';
 import { PdfViewerToExtMessage } from '../types/messages';
 import { TranslationService } from '../services/translationService';
 import { JournalService } from '../services/journalService';
-import { SidePanelProvider } from '../sidePanel/SidePanelProvider';
+import { SidePanelProvider, type LanguageSnapshot } from '../sidePanel/SidePanelProvider';
 import { HistoryService } from '../services/historyService';
 import { ConfigService } from '../services/configService';
 import {
@@ -125,6 +125,10 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
               type: 'layout-config',
               config: this.configService.getLayoutConfig()
             });
+            webviewPanel.webview.postMessage({
+              type: 'clear-translations',
+              ...this.sidePanel.getLanguageSnapshot()
+            });
             break;
 
           case 'pdf-fingerprint':
@@ -149,11 +153,17 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
           case 'page-text-loaded': {
             const session = this.sessionStore.get(key);
             const prevPageText = session?.lastPageText;
+            const snapshot = this.sidePanel.getLanguageSnapshot();
+            const stale =
+              (msg.languageEpoch !== undefined && msg.languageEpoch !== snapshot.languageEpoch) ||
+              (msg.targetLanguage !== undefined && msg.targetLanguage !== snapshot.targetLanguage);
             const nextPageText = {
               pageNumber: msg.pageNumber,
               paragraphs: msg.paragraphs,
               columnsCount: msg.columnsCount,
-              translations: msg.translations
+              targetLanguage: snapshot.targetLanguage,
+              languageEpoch: snapshot.languageEpoch,
+              translations: stale ? undefined : msg.translations
             };
             if (prevPageText && hasPageParagraphsChanged(prevPageText, nextPageText)) {
               // 翻页或同页段落数量/ID/原文变化时递增本桶翻译运行号，使旧翻译任务立即失效
@@ -339,9 +349,12 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
   ): Promise<void> {
     const capturedSession = this.sessionStore.getOrCreate(uri);
     const runId = this.sessionStore.nextRunId(uri);
+    // 请求级语言快照：整个整页翻译任务使用同一语言与 epoch
+    const snapshot = this.sidePanel.getLanguageSnapshot();
     const isRunValid = () =>
       this.sessionStore.get(uri) === capturedSession &&
-      this.sessionStore.isCurrentRun(uri, runId);
+      this.sessionStore.isCurrentRun(uri, runId) &&
+      this.sidePanel.isLanguageSnapshotCurrent(snapshot);
 
     let progress = startProgress(pageNumber, paragraphs.length);
     // 连续失败熔断：密钥无效/引擎全挂时不再逐段撞墙
@@ -355,14 +368,17 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       webviewPanel.webview.postMessage({
         type: 'translate-page-paragraphs-result',
         pageNumber,
-        translations: batch
+        translations: batch,
+        targetLanguage: snapshot.targetLanguage,
+        languageEpoch: snapshot.languageEpoch
       });
       this.sidePanel.syncPageTranslation(
         uri,
         pageNumber,
         batch,
         streaming,
-        { current: progress.current, total: progress.total }
+        { current: progress.current, total: progress.total },
+        snapshot
       );
     };
 
@@ -381,7 +397,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
 
       let result;
       try {
-        result = await this.translationService.translate(para.text);
+        result = await this.translationService.translate(para.text, snapshot.targetLanguage);
       } catch (err) {
         if (!isRunValid()) return;
         const errMsg = err instanceof Error ? err.message : String(err);
@@ -448,6 +464,17 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       if (this.sessionStore.isActive(uri)) {
         this.sidePanel.showError(failure);
       }
+    }
+  }
+
+  /** 目标语言有效值变更：清空所有 PDF viewer 页翻译缓存（会话译文与 runId 已由 SidePanel 统一清理） */
+  public handleTargetLanguageChanged(snapshot: LanguageSnapshot): void {
+    for (const panel of this.webviews.values()) {
+      panel.webview.postMessage({
+        type: 'clear-translations',
+        targetLanguage: snapshot.targetLanguage,
+        languageEpoch: snapshot.languageEpoch
+      });
     }
   }
 

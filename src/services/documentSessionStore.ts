@@ -1,6 +1,7 @@
 // Pure module: per-document session state isolation (no vscode dependency)
 
 import type { JournalInfo } from '../types/models';
+import type { TargetLanguage } from '../types/config';
 import type {
   ExportDocMessage,
   SyncBibliographyMessage,
@@ -16,7 +17,10 @@ export type SessionBibliography = SyncBibliographyMessage['bibliography'];
 export type SessionExportConfig = Pick<
   ExportDocMessage,
   'untranslatedPolicy' | 'format' | 'documentName'
->;
+> & {
+  targetLanguage: TargetLanguage;
+  languageEpoch: number;
+};
 
 export interface PendingExportResult {
   requestId: number;
@@ -35,12 +39,27 @@ export interface DocumentSession {
   pageTranslateRunId: number;
 }
 
+function isSameLanguageContext(
+  prev: SessionPageText,
+  next: SessionPageText
+): boolean {
+  const prevLang = prev.targetLanguage ?? 'zh-CN';
+  const nextLang = next.targetLanguage ?? 'zh-CN';
+  const prevEpoch = prev.languageEpoch ?? 0;
+  const nextEpoch = next.languageEpoch ?? 0;
+  return prevLang === nextLang && prevEpoch === nextEpoch;
+}
+
 export function mergePageTextWithPreservedTranslations(
   prev: SessionPageText | null,
   next: SessionPageText
 ): SessionPageText {
   const merged = new Map<string, NonNullable<SessionPageText['translations']>[number]>();
-  if (prev?.pageNumber === next.pageNumber && prev.translations?.length) {
+  if (
+    prev?.pageNumber === next.pageNumber &&
+    prev.translations?.length &&
+    isSameLanguageContext(prev, next)
+  ) {
     const oldText = new Map(prev.paragraphs.map(p => [p.id, p.text]));
     const unchanged = new Set(
       next.paragraphs.filter(p => oldText.get(p.id) === p.text).map(p => p.id)
@@ -169,6 +188,27 @@ export class DocumentSessionStore {
   isCurrentRun(uri: string, runId: number): boolean {
     const session = this.sessions.get(uri);
     return session !== undefined && session.pageTranslateRunId === runId;
+  }
+
+  /**
+   * 目标语言切换：清空所有已打开文档会话的译文并推进 pageTranslateRunId，
+   * 防止切回另一个已打开 PDF 时回放旧语言译文，或旧语言的流式回包写入新会话。
+   */
+  clearAllTranslationsForLanguageSwitch(
+    targetLanguage: TargetLanguage,
+    languageEpoch: number
+  ): void {
+    for (const session of this.sessions.values()) {
+      session.pageTranslateRunId += 1;
+      if (session.lastPageText) {
+        session.lastPageText = {
+          ...session.lastPageText,
+          translations: undefined,
+          targetLanguage,
+          languageEpoch
+        };
+      }
+    }
   }
 
   remove(uri: string): void {

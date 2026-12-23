@@ -123,6 +123,21 @@
           "default": [],
           "description": "%chunzen.config.translation_disabledEngines.description%"
         },
+        "chunzen.translation.targetLanguage": {
+          "type": "string",
+          "enum": [
+            "zh-CN",
+            "zh-TW",
+            "en",
+            "ja",
+            "ko",
+            "fr",
+            "de",
+            "es"
+          ],
+          "default": "zh-CN",
+          "description": "%chunzen.config.translation_targetLanguage.description%"
+        },
         "chunzen.sidePanel.autoOpen": {
           "type": "boolean",
           "default": true,
@@ -197,7 +212,7 @@
         },
         "chunzen.translation.custom.bodyTemplate": {
           "type": "string",
-          "default": "{\"text\": \"{{text}}\", \"target_lang\": \"ZH\"}",
+          "default": "{\"text\": \"{{text}}\", \"target_lang\": \"{{target_lang}}\"}",
           "description": "%chunzen.config.translation_custom_bodyTemplate.description%"
         },
         "chunzen.translation.custom.responsePath": {

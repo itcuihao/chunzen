@@ -1,7 +1,7 @@
 // All message types for webview ↔ extension host communication
 
-import { GlossaryEntry, JournalInfo, TranslationHistoryEntry, SelectionHighlight } from './models';
-import { GeneralSettings, JournalSource, LayoutConfig, MineruConfig } from './config';
+import type { GlossaryEntry, JournalInfo, TranslationHistoryEntry, SelectionHighlight } from './models';
+import type { GeneralSettings, JournalSource, LayoutConfig, MineruConfig, TargetLanguage } from './config';
 
 // ── PDF Viewer → Extension ──
 
@@ -33,6 +33,8 @@ export interface PdfHoverMessage {
 export interface PageTextLoadedMessage {
   type: 'page-text-loaded';
   pageNumber: number;
+  targetLanguage?: TargetLanguage;
+  languageEpoch?: number;
   paragraphs: Array<{
     id: string;
     text: string;
@@ -114,11 +116,15 @@ export interface TranslateResultMessage {
   engine: string;
   cached: boolean;
   cacheSize?: number;
+  targetLanguage: TargetLanguage;
+  languageEpoch: number;
 }
 
 export interface TranslateErrorMessage {
   type: 'translate-error';
   message: string;
+  targetLanguage?: TargetLanguage;
+  languageEpoch?: number;
 }
 
 export interface UpdateJournalMessage {
@@ -140,6 +146,8 @@ export interface InitStateMessage {
   layoutConfig: LayoutConfig;
   mineruConfig?: MineruConfig;
   engineConfigs: Record<string, Record<string, string>>;
+  targetLanguage: TargetLanguage;
+  languageEpoch: number;
 }
 
 export interface EnginesStatusMessage {
@@ -192,6 +200,8 @@ export interface HistorySyncMessage {
 export interface SyncPageTextMessage {
   type: 'sync-page-text';
   pageNumber: number;
+  targetLanguage: TargetLanguage;
+  languageEpoch: number;
   paragraphs: Array<{
     id: string;
     text: string;
@@ -222,6 +232,8 @@ export interface SyncPageTranslationMessage {
   streaming?: boolean;
   /** 流式进度（已处理/总数，含失败段落） */
   progress?: { current: number; total: number };
+  targetLanguage: TargetLanguage;
+  languageEpoch: number;
 }
 
 export interface ExportProgressMessage {
@@ -278,13 +290,24 @@ export interface AiExplainMessage {
 export interface AiExplainResultMessage {
   type: 'ai-explain-result';
   text: string;
-  /** 原文的中文译文 */
+  /** 原文的目标语言译文 */
   translation?: string;
   /** 术语/句子的学术解释 */
   explanation?: string;
   /** 降级、未配置等非致命提示 */
   notice?: string;
   error?: string;
+  targetLanguage?: TargetLanguage;
+  languageEpoch?: number;
+}
+
+export interface TargetLanguageResultMessage {
+  type: 'target-language-result';
+  requestId: string;
+  targetLanguage: TargetLanguage;
+  languageEpoch: number;
+  success: boolean;
+  message?: string;
 }
 
 export type ExtToPanelMessage =
@@ -305,6 +328,7 @@ export type ExtToPanelMessage =
   | SyncHighlightsMessage
   | SetActivePdfMessage
   | AiExplainResultMessage
+  | TargetLanguageResultMessage
   | { type: 'mineru-status'; status: 'idle' | 'parsing' | 'done' | 'failed'; progress?: number; message?: string; error?: string }
   | { type: 'mineru-complete'; markdown: string }
   | { type: 'cache-size-sync'; size: number }
@@ -313,6 +337,12 @@ export type ExtToPanelMessage =
   | { type: 'clear' };
 
 // ── Side Panel → Extension ──
+
+export interface SetTargetLanguageMessage {
+  type: 'set-target-language';
+  targetLanguage: TargetLanguage;
+  requestId: string;
+}
 
 export interface SaveEngineConfigMessage {
   type: 'save-engine-config';
@@ -405,6 +435,7 @@ export interface ExportDocMessage {
 }
 
 export type PanelToExtMessage =
+  | SetTargetLanguageMessage
   | SaveEngineConfigMessage
   | TestEngineMessage
   | ListEngineModelsMessage

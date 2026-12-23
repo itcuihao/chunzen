@@ -1,5 +1,8 @@
 // Configuration types
 
+import type { TargetLanguage } from '../services/engines/targetLanguages';
+export type { TargetLanguage } from '../services/engines/targetLanguages';
+
 export type JournalSourceType = 'ablesci' | 'letpub';
 
 export interface JournalSource {
@@ -11,6 +14,7 @@ export interface GeneralSettings {
   journalEnabled?: boolean;
   journalSource?: JournalSource;
   sidePanelAutoOpen?: boolean;
+  targetLanguage?: TargetLanguage;
   layout?: Partial<LayoutConfig>;
 }
 

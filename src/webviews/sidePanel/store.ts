@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import { TranslationHistoryEntry, JournalInfo, GlossaryEntry, SelectionHighlight } from '../../types/models';
-import { JournalSource, LayoutConfig, MineruConfig } from '../../types/config';
+import { JournalSource, LayoutConfig, MineruConfig, TargetLanguage } from '../../types/config';
+import {
+  getTargetLanguageDefinition,
+  normalizeTargetLanguage
+} from '../../services/engines/targetLanguages';
+import type { TargetLanguageResultMessage } from '../../types/messages';
 export type TabId = 'translation' | 'journal' | 'glossary' | 'settings';
 
 export type EngineStatus = {
@@ -44,6 +49,21 @@ interface PanelState {
   setActiveTab: (tab: TabId) => void;
   activeParagraphId: string | null;
   setActiveParagraphId: (id: string | null) => void;
+
+  // Target Language State (host epoch isolates stale responses)
+  targetLanguage: TargetLanguage;
+  languageEpoch: number;
+  languageHydrated: boolean;
+  pendingTargetLanguage: TargetLanguage | null;
+  pendingLanguageRequestId: string | null;
+  targetLanguageNotice: string;
+  languageResetToken: number;
+  suppressAutoTranslate: boolean;
+  hydrateLanguageState: (targetLanguage: TargetLanguage, languageEpoch: number) => void;
+  beginLanguageSwitch: (targetLanguage: TargetLanguage, requestId: string) => void;
+  applyTargetLanguageResult: (msg: TargetLanguageResultMessage) => void;
+  clearTargetLanguageNotice: () => void;
+  setSuppressAutoTranslate: (suppress: boolean) => void;
 
   // Translation State
   currentTranslation: {
@@ -148,12 +168,96 @@ interface PanelState {
   setMineruError: (error: string | null) => void;
 }
 
+/** 语言切换时清空旧译文、释义、进度与打字机状态，并抑制自动整页翻译 */
+function clearTranslationState(state: PanelState): Partial<PanelState> {
+  return {
+    currentTranslation: null,
+    translationError: '',
+    isTranslating: false,
+    pageTranslateStreaming: null,
+    aiExplainResult: null,
+    currentPageText: state.currentPageText
+      ? { ...state.currentPageText, translations: undefined }
+      : null,
+    suppressAutoTranslate: true,
+    languageResetToken: state.languageResetToken + 1
+  };
+}
+
 export const useStore = create<PanelState>((set) => ({
   // UI State initial
   activeTab: 'translation',
   setActiveTab: (activeTab) => set({ activeTab }),
   activeParagraphId: null,
   setActiveParagraphId: (activeParagraphId) => set({ activeParagraphId }),
+
+  // Target Language State initial
+  targetLanguage: 'zh-CN',
+  languageEpoch: 0,
+  languageHydrated: false,
+  pendingTargetLanguage: null,
+  pendingLanguageRequestId: null,
+  targetLanguageNotice: '',
+  languageResetToken: 0,
+  suppressAutoTranslate: false,
+  hydrateLanguageState: (targetLanguage, languageEpoch) =>
+    set((state) => {
+      const nextLanguage = normalizeTargetLanguage(targetLanguage);
+      if (!state.languageHydrated) {
+        return {
+          targetLanguage: nextLanguage,
+          languageEpoch,
+          languageHydrated: true
+        };
+      }
+      if (state.languageEpoch === languageEpoch && state.targetLanguage === nextLanguage) {
+        return state;
+      }
+      return {
+        targetLanguage: nextLanguage,
+        languageEpoch,
+        languageHydrated: true,
+        ...clearTranslationState(state)
+      };
+    }),
+  beginLanguageSwitch: (targetLanguage, requestId) =>
+    set((state) => ({
+      pendingTargetLanguage: normalizeTargetLanguage(targetLanguage),
+      pendingLanguageRequestId: requestId,
+      targetLanguageNotice: '',
+      ...clearTranslationState(state)
+    })),
+  applyTargetLanguageResult: (msg) =>
+    set((state) => {
+      // 过期请求回包：requestId 与当前待确认请求不一致时忽略（外部变更 requestId 为空串）
+      if (msg.requestId && state.pendingLanguageRequestId !== msg.requestId) {
+        return state;
+      }
+      const nextLanguage = normalizeTargetLanguage(msg.targetLanguage);
+      const epochChanged = state.languageEpoch !== msg.languageEpoch;
+      const requested = state.pendingTargetLanguage;
+      const overridden = !!requested && requested !== nextLanguage;
+      let notice = '';
+      if (!msg.success) {
+        notice = msg.message || `目标语言切换失败，当前为「${getTargetLanguageDefinition(nextLanguage).label}」`;
+      } else if (overridden) {
+        notice = msg.message || `目标语言切换未生效，当前为「${getTargetLanguageDefinition(nextLanguage).label}」`;
+      } else if (msg.message) {
+        notice = msg.message;
+      }
+      const shouldClear = epochChanged || !msg.success || overridden;
+      return {
+        targetLanguage: nextLanguage,
+        languageEpoch: msg.languageEpoch,
+        languageHydrated: true,
+        pendingTargetLanguage: null,
+        pendingLanguageRequestId: null,
+        targetLanguageNotice: notice,
+        ...(shouldClear ? clearTranslationState(state) : {})
+      };
+    }),
+  clearTargetLanguageNotice: () => set({ targetLanguageNotice: '' }),
+  setSuppressAutoTranslate: (suppressAutoTranslate) => set({ suppressAutoTranslate }),
 
   // Translation State initial
   currentTranslation: null,

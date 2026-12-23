@@ -77,7 +77,14 @@ test('groupParagraphsIntoBlocks: 相邻同类合并，单栏/多栏交替切块'
   assert.deepEqual(groupParagraphsIntoBlocks([], 2), []);
 });
 
-import { splitChineseSentences, alignSentences, translationUnits, takeTranslationPrefix, paraClass } from '../src/webviews/sidePanel/paragraphLayout.ts';
+import {
+  splitChineseSentences,
+  splitTranslatedSentences,
+  alignSentences,
+  translationUnits,
+  takeTranslationPrefix,
+  paraClass
+} from '../src/webviews/sidePanel/paragraphLayout.ts';
 
 test('paraClass: 按角色与模式取样式；正文粗体追加 font-bold，标题不重复', () => {
   const body = para({ id: 'b', role: 'body', bold: true });
@@ -136,4 +143,38 @@ test('alignSentences: 句数一致时逐句对齐，否则整段挂到第一句'
   assert.deepEqual(alignSentences(en, '只有一句。'), [{ id: 's1', text: '只有一句。' }]);
   assert.deepEqual(alignSentences(undefined, '译文'), [{ id: '', text: '译文' }]);
   assert.deepEqual(alignSentences(en, ''), []);
+});
+
+test('splitTranslatedSentences: 中文保留旧行为，西文按空白与句末标点断句', () => {
+  assert.deepEqual(splitTranslatedSentences('甲。乙。', 'zh-CN'), ['甲。', '乙。']);
+  assert.deepEqual(splitTranslatedSentences('First. Second!', 'en'), ['First. ', 'Second!']);
+  assert.deepEqual(splitTranslatedSentences('Première phrase. Deuxième !', 'fr'), ['Première phrase. ', 'Deuxième !']);
+  assert.deepEqual(splitTranslatedSentences('첫 문장. 둘째 문장.', 'ko'), ['첫 문장. ', '둘째 문장.']);
+});
+
+test('splitTranslatedSentences: 保护小数、缩写、引用与占位符', () => {
+  const sents = splitTranslatedSentences(
+    'Guarnerio et al. found 3.14 fold [12]. See Fig. 2a for [[CZNUM_1]] details. Done.',
+    'en'
+  );
+  assert.equal(sents.length, 3);
+  assert.match(sents[0], /et al\. found 3\.14 fold \[12\]\./);
+  assert.match(sents[1], /Fig\. 2a for \[\[CZNUM_1\]\] details\./);
+  assert.match(sents[2], /Done\./);
+});
+
+test('alignSentences: 非中文目标语言逐句对齐，句数不一致时保守整段回退', () => {
+  const en = [{ id: 's1', text: 'A.' }, { id: 's2', text: 'B.' }];
+  assert.deepEqual(
+    alignSentences(en, 'Erster Satz. Zweiter Satz.', 'de'),
+    [{ id: 's1', text: 'Erster Satz. ' }, { id: 's2', text: 'Zweiter Satz.' }]
+  );
+  assert.deepEqual(
+    alignSentences(en, 'Only one sentence.', 'en'),
+    [{ id: 's1', text: 'Only one sentence.' }]
+  );
+  assert.deepEqual(
+    alignSentences(en, 'Primera frase. Segunda frase. Tercera frase.', 'es'),
+    [{ id: 's1', text: 'Primera frase. Segunda frase. Tercera frase.' }]
+  );
 });

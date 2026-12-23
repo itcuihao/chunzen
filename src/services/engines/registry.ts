@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { TranslationEngine } from '../../types/models';
+import type { TranslationEngine } from '../../types/models';
 import { normalizeDisabledEngines, normalizePriority } from '../enginePriority';
 import { BaiduEngine } from './baiduEngine';
 import { DeepLEngine } from './deeplEngine';

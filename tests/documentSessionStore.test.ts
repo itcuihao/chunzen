@@ -478,3 +478,82 @@ test('跨文档占位符碰撞：正文相同仅引用或公式不同时必须�
     true
   );
 });
+
+test('语言上下文变化时不保留旧语言/旧 epoch 的译文', () => {
+  const prev = {
+    ...translatedPage,
+    targetLanguage: 'zh-CN' as const,
+    languageEpoch: 1,
+  };
+  // 目标语言变化：即使原文未变也不得保留旧语言译文
+  const nextLang = {
+    ...translatedPage,
+    targetLanguage: 'ja' as const,
+    languageEpoch: 1,
+    translations: [{ id: 'b', translatedText: '第二' }],
+  };
+  assert.deepEqual(
+    mergePageTextWithPreservedTranslations(prev, nextLang).translations,
+    [{ id: 'b', translatedText: '第二' }]
+  );
+
+  // languageEpoch 变化：同一目标语言也必须丢弃旧 epoch 译文
+  const nextEpoch = {
+    ...translatedPage,
+    targetLanguage: 'zh-CN' as const,
+    languageEpoch: 2,
+    translations: undefined,
+  };
+  const mergedEpoch = mergePageTextWithPreservedTranslations(prev, nextEpoch);
+  assert.equal(mergedEpoch.translations, undefined);
+  assert.equal(mergedEpoch.languageEpoch, 2);
+});
+
+test('目标语言切换清空所有已打开 PDF 会话译文并推进 pageTranslateRunId', () => {
+  const store = new DocumentSessionStore();
+  const uriA = 'file:///papers/a.pdf';
+  const uriB = 'file:///papers/b.pdf';
+
+  const a = store.getOrCreate(uriA);
+  const b = store.getOrCreate(uriB);
+  a.lastPageText = {
+    ...translatedPage,
+    targetLanguage: 'zh-CN',
+    languageEpoch: 1,
+  };
+  b.lastPageText = {
+    ...translatedPage,
+    pageNumber: 4,
+    targetLanguage: 'zh-CN',
+    languageEpoch: 1,
+  };
+  const runA = store.nextRunId(uriA);
+  const runB = store.nextRunId(uriB);
+  store.setActivePdf(uriA);
+
+  store.clearAllTranslationsForLanguageSwitch('ja', 2);
+
+  // 所有文档会话的旧译文都被清空，语言上下文更新到最新
+  assert.equal(a.lastPageText?.translations, undefined);
+  assert.equal(a.lastPageText?.targetLanguage, 'ja');
+  assert.equal(a.lastPageText?.languageEpoch, 2);
+  assert.equal(a.lastPageText?.paragraphs.length, translatedPage.paragraphs.length);
+  assert.equal(b.lastPageText?.translations, undefined);
+  assert.equal(b.lastPageText?.targetLanguage, 'ja');
+  assert.equal(b.lastPageText?.languageEpoch, 2);
+
+  // 所有文档会话的旧翻译运行号失效（切回另一个已打开 PDF 也不会回放/续写旧语言任务）
+  assert.equal(store.isCurrentRun(uriA, runA), false);
+  assert.equal(store.isCurrentRun(uriB, runB), false);
+  assert.equal(store.getActivePdf(), uriA);
+  assert.equal(store.get(uriA), a);
+  assert.equal(store.get(uriB), b);
+
+  // 没有 lastPageText 的会话也会推进 runId，不影响空会话状态
+  const uriC = 'file:///papers/c.pdf';
+  const c = store.getOrCreate(uriC);
+  const runC = store.nextRunId(uriC);
+  store.clearAllTranslationsForLanguageSwitch('en', 3);
+  assert.equal(c.lastPageText, null);
+  assert.equal(store.isCurrentRun(uriC, runC), false);
+});

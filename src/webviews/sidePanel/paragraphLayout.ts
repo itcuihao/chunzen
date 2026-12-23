@@ -1,6 +1,11 @@
 // Paragraph model, role styles and block grouping for the translation tab (pure; unit-tested in tests/paragraphLayout.test.ts)
 
 import type { ParagraphRole } from './textProcessing';
+import {
+  isCjkTargetLanguage,
+  normalizeTargetLanguage,
+  type TargetLanguage
+} from '../../services/engines/targetLanguages';
 
 export interface AnnotatedPara {
   id: string;
@@ -189,21 +194,69 @@ export function takeTranslationPrefix(text: string, units: number): string {
   return all.slice(0, units).join('');
 }
 
+function splitNonCjkSentences(text: string): string[] {
+  if (!text) return [];
+  const store: string[] = [];
+  const mask = (match: string): string => {
+    const token = `\uE000${store.length}\uE001`;
+    store.push(match);
+    return token;
+  };
+
+  const protectedText = text
+    .replace(/\[\[CZ[A-Z]+_\d+\]\]/g, mask)
+    .replace(/\b\d+(?:\.\d+)+\b/g, mask)
+    .replace(/\bet\s+al\./gi, mask)
+    .replace(/\b(?:e\.g|i\.e|figs?|eqs?|refs?|nos?|dr|mr|mrs|ms|prof|inc|vs|cf|approx|resp|st|vol|pp)\./gi, mask)
+    .replace(/\b[A-Z]\./g, mask)
+    .replace(/\.{3,}|…/g, mask)
+    .replace(/\[[0-9,\-–]+\]/g, mask);
+
+  const results: string[] = [];
+  // 西文/韩文：句末标点后必须有空白或行尾才算断句；同时吃掉引号/括号与后续空白
+  const re = /[^.!?。！？]*(?:[.!?]+["'”’»)\]]*(?=\s|$)\s*|[。！？]+["'”’」』）】]*\s*)/g;
+  let m: RegExpExecArray | null;
+  let last = 0;
+  while ((m = re.exec(protectedText)) !== null) {
+    results.push(m[0]);
+    last = re.lastIndex;
+  }
+  if (last < protectedText.length) {
+    const rest = protectedText.slice(last).trim();
+    if (rest) results.push(rest);
+  }
+
+  return results
+    .map((sentence) => sentence.replace(/\uE000(\d+)\uE001/g, (_, idx: string) => store[Number(idx)]))
+    .filter((sentence) => sentence.trim().length > 0);
+}
+
+/** 按目标语言拆分译文句子；中文保留原有 splitChineseSentences 行为 */
+export function splitTranslatedSentences(
+  text: string,
+  targetLanguage: TargetLanguage = 'zh-CN'
+): string[] {
+  const lang = normalizeTargetLanguage(targetLanguage);
+  if (isCjkTargetLanguage(lang)) return splitChineseSentences(text);
+  return splitNonCjkSentences(text);
+}
+
 export function alignSentences(
   englishSentences: Array<{ id: string; text: string }> | undefined,
-  translatedText: string
+  translatedText: string,
+  targetLanguage: TargetLanguage = 'zh-CN'
 ): Array<{ id: string; text: string }> {
   if (!translatedText) return [];
   if (!englishSentences || englishSentences.length === 0) {
     return [{ id: '', text: translatedText }];
   }
 
-  const chineseSentences = splitChineseSentences(translatedText);
+  const targetSentences = splitTranslatedSentences(translatedText, targetLanguage);
 
-  if (chineseSentences.length === englishSentences.length) {
+  if (targetSentences.length === englishSentences.length) {
     return englishSentences.map((eng, idx) => ({
       id: eng.id,
-      text: chineseSentences[idx]
+      text: targetSentences[idx]
     }));
   }
 

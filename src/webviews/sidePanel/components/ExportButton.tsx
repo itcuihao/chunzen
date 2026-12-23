@@ -175,7 +175,7 @@ export const ExportButton: FunctionComponent = () => {
                     className="w-full px-2 py-1 rounded border border-[#d8cebc] bg-[#faf6ee] text-xs text-[#3d3325] focus:outline-none focus:border-[#b5a48c] transition-colors"
                   >
                     <option value="bilingual">Markdown 双语对照 (段落级)</option>
-                    <option value="chinese">Markdown 纯中文译文</option>
+                    <option value="chinese">Markdown 纯译文</option>
                     <option value="markdown">Markdown 双语引用格式 (原文+译文)</option>
                   </select>
                 </div>

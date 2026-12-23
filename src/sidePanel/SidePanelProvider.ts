@@ -11,7 +11,12 @@ import { LayoutConfig } from '../types/config';
 import { MineruCoordinator } from './mineruCoordinator';
 import { buildExplainSystemPrompt, parseExplainOutput } from '../services/engines/llmPrompt';
 import { getEngines } from '../services/engines/registry';
-import type { AiExplainResultMessage } from '../types/messages';
+import {
+  getTargetLanguageDefinition,
+  normalizeTargetLanguage,
+  type TargetLanguage
+} from '../services/engines/targetLanguages';
+import type { AiExplainResultMessage, TargetLanguageResultMessage } from '../types/messages';
 import {
   type DocumentSession,
   DocumentSessionStore,
@@ -22,12 +27,18 @@ import {
 } from '../services/documentSessionStore';
 
 type AiExplainPayload = Pick<AiExplainResultMessage, 'translation' | 'explanation' | 'notice'>;
+export interface LanguageSnapshot {
+  targetLanguage: TargetLanguage;
+  languageEpoch: number;
+}
 
 const EMPTY_PAGE_TEXT: SessionPageText = {
   pageNumber: 1,
   paragraphs: [],
   columnsCount: 1,
-  translations: []
+  translations: [],
+  targetLanguage: 'zh-CN',
+  languageEpoch: 0
 };
 
 export class SidePanelProvider {
@@ -50,7 +61,11 @@ export class SidePanelProvider {
   public onLayoutConfigChanged?: (layoutConfig: LayoutConfig) => Promise<void> | void;
   public onJumpToPageRequested?: (pageNumber: number) => void;
   public onFindAndJumpToCaptionRequested?: (query: string) => void;
+  /** 目标语言有效值变更时通知 PDF 侧：失效旧页任务并清空所有 viewer 页缓存 */
+  public onTargetLanguageChanged?: (snapshot: LanguageSnapshot) => void;
 
+  private targetLanguage: TargetLanguage;
+  private languageEpoch = 0;
   private displayedExportTask: { uri: string; requestId: number } | null = null;
   private exportRequestSeq = 0;
 
@@ -68,6 +83,7 @@ export class SidePanelProvider {
     this.historyService = historyService;
     this.configService = configService;
     this.sessionStore = sessionStore;
+    this.targetLanguage = configService.getTranslationConfig().targetLanguage;
     this.highlightService = new HighlightService(context);
     this.mineru = new MineruCoordinator(
       () => this.configService.getMineruConfig(),
@@ -80,6 +96,109 @@ export class SidePanelProvider {
         this.layoutTerminal = undefined;
       }
     }, undefined, this.context.subscriptions);
+  }
+
+  getLanguageSnapshot(): LanguageSnapshot {
+    return {
+      targetLanguage: this.targetLanguage,
+      languageEpoch: this.languageEpoch
+    };
+  }
+
+  getTargetLanguage(): TargetLanguage {
+    return this.targetLanguage;
+  }
+
+  getLanguageEpoch(): number {
+    return this.languageEpoch;
+  }
+
+  isLanguageSnapshotCurrent(snapshot: LanguageSnapshot): boolean {
+    return snapshot.languageEpoch === this.languageEpoch
+      && snapshot.targetLanguage === this.targetLanguage;
+  }
+
+  /** 面板选择目标语言：校验保存后读取实际生效值，再走统一协调路径 */
+  private async handleSetTargetLanguage(requested: unknown, requestId: string): Promise<void> {
+    const requestedLanguage = normalizeTargetLanguage(requested);
+    let effective: TargetLanguage;
+    let success = true;
+    let message: string | undefined;
+    try {
+      effective = await this.configService.saveTargetLanguage(requestedLanguage);
+    } catch (err) {
+      success = false;
+      message = err instanceof Error ? err.message : String(err);
+      effective = this.configService.getTranslationConfig().targetLanguage;
+    }
+    if (success && effective !== requestedLanguage) {
+      success = false;
+      message = `目标语言切换未生效：当前配置被更高优先级设置覆盖为「${getTargetLanguageDefinition(effective).label}」`;
+    }
+    this.applyEffectiveTargetLanguage(effective, { requestId, success, message });
+  }
+
+  /** VS Code 外部 settings.json 变更：与面板切换走同一协调路径 */
+  handleExternalTargetLanguageChange(): void {
+    const effective = this.configService.getTranslationConfig().targetLanguage;
+    if (effective === this.targetLanguage) return;
+    this.applyEffectiveTargetLanguage(effective, { requestId: '', success: true });
+  }
+
+  /**
+   * 应用主机侧有效目标语言：
+   * 有效值变更时递增 epoch、失效所有文档会话旧页任务、清空所有会话译文与所有 PDF viewer 页缓存，
+   * 最后才向面板回复确认。
+   */
+  private applyEffectiveTargetLanguage(
+    effectiveRaw: TargetLanguage,
+    options: { requestId: string; success: boolean; message?: string }
+  ): void {
+    const effective = normalizeTargetLanguage(effectiveRaw);
+    let changed = false;
+    if (effective !== this.targetLanguage) {
+      this.targetLanguage = effective;
+      this.languageEpoch += 1;
+      changed = true;
+    }
+
+    if (changed) {
+      this.sessionStore.clearAllTranslationsForLanguageSwitch(
+        this.targetLanguage,
+        this.languageEpoch
+      );
+      this.onTargetLanguageChanged?.({
+        targetLanguage: this.targetLanguage,
+        languageEpoch: this.languageEpoch
+      });
+    }
+
+    const result: TargetLanguageResultMessage = {
+      type: 'target-language-result',
+      requestId: options.requestId,
+      targetLanguage: this.targetLanguage,
+      languageEpoch: this.languageEpoch,
+      success: options.success,
+      ...(options.message ? { message: options.message } : {})
+    };
+    this.postMessage(result);
+
+    if (changed) {
+      const activeUri = this.sessionStore.getActivePdf();
+      const pageText = activeUri ? this.sessionStore.get(activeUri)?.lastPageText : undefined;
+      if (pageText) {
+        // 保持原文，清空当前页译文
+        this.postMessage({
+          type: 'sync-page-text',
+          pageNumber: pageText.pageNumber,
+          paragraphs: pageText.paragraphs,
+          columnsCount: pageText.columnsCount,
+          translations: undefined,
+          targetLanguage: this.targetLanguage,
+          languageEpoch: this.languageEpoch
+        });
+      }
+    }
   }
 
   setActivePdf(uri?: vscode.Uri | string): void {
@@ -175,7 +294,9 @@ export class SidePanelProvider {
       pageNumber: pageText.pageNumber,
       paragraphs: pageText.paragraphs,
       columnsCount: pageText.columnsCount,
-      translations: pageText.translations ?? []
+      translations: pageText.translations ?? [],
+      targetLanguage: this.targetLanguage,
+      languageEpoch: this.languageEpoch
     });
 
     this.postMessage({
@@ -292,6 +413,9 @@ export class SidePanelProvider {
       case 'set-engine-priority':
         await this.configService.saveEnginePriority(msg.priority);
         break;
+      case 'set-target-language':
+        await this.handleSetTargetLanguage(msg.targetLanguage, msg.requestId);
+        break;
       case 'set-engine-enabled':
         await this.configService.saveEngineEnabled(msg.engineName, msg.enabled);
         this.syncSettingsState();
@@ -343,10 +467,13 @@ export class SidePanelProvider {
         }
         const session = this.sessionStore.getOrCreate(activeUri);
         const requestId = ++this.exportRequestSeq;
+        const snapshot = this.getLanguageSnapshot();
         session.exportConfig = {
           untranslatedPolicy: msg.untranslatedPolicy,
           format: msg.format,
-          documentName: msg.documentName
+          documentName: msg.documentName,
+          targetLanguage: snapshot.targetLanguage,
+          languageEpoch: snapshot.languageEpoch
         };
         session.exportRequestId = requestId;
         session.lastExportRequestId = requestId;
@@ -400,22 +527,30 @@ export class SidePanelProvider {
         this.syncHighlights();
         break;
       }
-      case 'ai-explain':
+      case 'ai-explain': {
+        const snapshot = this.getLanguageSnapshot();
         try {
-          const payload = await this.handleAiExplain(msg.text);
+          const payload = await this.handleAiExplain(msg.text, snapshot);
+          if (!this.isLanguageSnapshotCurrent(snapshot)) break;
           this.postMessage({
             type: 'ai-explain-result',
             text: msg.text,
-            ...payload
+            ...payload,
+            targetLanguage: snapshot.targetLanguage,
+            languageEpoch: snapshot.languageEpoch
           });
         } catch (err) {
+          if (!this.isLanguageSnapshotCurrent(snapshot)) break;
           this.postMessage({
             type: 'ai-explain-result',
             text: msg.text,
-            error: err instanceof Error ? err.message : String(err)
+            error: err instanceof Error ? err.message : String(err),
+            targetLanguage: snapshot.targetLanguage,
+            languageEpoch: snapshot.languageEpoch
           });
         }
         break;
+      }
       case 'panel-hover':
         console.log('[Extension] SidePanelProvider received panel-hover from side panel webview with id:', msg.id);
         await this.onPanelHoverRequested?.(msg.id);
@@ -444,14 +579,23 @@ export class SidePanelProvider {
     }
   }
 
-  updateTranslation(original: string, translated: string, engine: string, cached: boolean): void {
+  updateTranslation(
+    original: string,
+    translated: string,
+    engine: string,
+    cached: boolean,
+    snapshot: LanguageSnapshot = this.getLanguageSnapshot()
+  ): void {
+    if (!this.isLanguageSnapshotCurrent(snapshot)) return;
     this.postMessage({
       type: 'translate-result',
       original,
       translated,
       engine,
       cached,
-      cacheSize: this.translationService.getCacheSize()
+      cacheSize: this.translationService.getCacheSize(),
+      targetLanguage: snapshot.targetLanguage,
+      languageEpoch: snapshot.languageEpoch
     });
   }
 
@@ -473,7 +617,17 @@ export class SidePanelProvider {
     const session = this.sessionStore.get(uri);
     if (!session) return;
 
-    const nextData = mergePageTextWithPreservedTranslations(session.lastPageText, data);
+    const snapshot = this.getLanguageSnapshot();
+    const dataMatchesLanguage =
+      (data.targetLanguage ?? snapshot.targetLanguage) === snapshot.targetLanguage &&
+      (data.languageEpoch ?? snapshot.languageEpoch) === snapshot.languageEpoch;
+    const normalizedData: SessionPageText = {
+      ...data,
+      targetLanguage: snapshot.targetLanguage,
+      languageEpoch: snapshot.languageEpoch,
+      translations: dataMatchesLanguage ? data.translations : undefined
+    };
+    const nextData = mergePageTextWithPreservedTranslations(session.lastPageText, normalizedData);
     session.lastPageText = nextData;
     if (this.sessionStore.isActive(uri)) {
       this.postMessage({
@@ -481,7 +635,9 @@ export class SidePanelProvider {
         pageNumber: nextData.pageNumber,
         paragraphs: nextData.paragraphs,
         columnsCount: nextData.columnsCount,
-        translations: nextData.translations
+        translations: nextData.translations,
+        targetLanguage: snapshot.targetLanguage,
+        languageEpoch: snapshot.languageEpoch
       });
     }
   }
@@ -491,19 +647,33 @@ export class SidePanelProvider {
     pageNumber: number,
     translations: NonNullable<SessionPageText['translations']>,
     streaming?: boolean,
-    progress?: { current: number; total: number }
+    progress?: { current: number; total: number },
+    snapshot: LanguageSnapshot = this.getLanguageSnapshot()
   ): void {
+    // 过期回包直接拦截
+    if (!this.isLanguageSnapshotCurrent(snapshot)) return;
     const session = this.sessionStore.get(uri);
     if (!session) return;
     // 合并进该文档的 lastPageText，面板重建或切回该文档时能拿回已完成的译文
     if (session.lastPageText && session.lastPageText.pageNumber === pageNumber) {
-      const merged = new Map(
-        (session.lastPageText.translations ?? []).map(t => [t.id, t.translatedText])
-      );
+      const sameLanguage =
+        (session.lastPageText.targetLanguage ?? snapshot.targetLanguage) === snapshot.targetLanguage &&
+        (session.lastPageText.languageEpoch ?? snapshot.languageEpoch) === snapshot.languageEpoch;
+      const merged = new Map<string, string>();
+      if (sameLanguage) {
+        for (const t of session.lastPageText.translations ?? []) {
+          merged.set(t.id, t.translatedText);
+        }
+      }
       for (const t of translations) {
         merged.set(t.id, t.translatedText);
       }
-      session.lastPageText.translations = [...merged].map(([id, translatedText]) => ({ id, translatedText }));
+      session.lastPageText = {
+        ...session.lastPageText,
+        targetLanguage: snapshot.targetLanguage,
+        languageEpoch: snapshot.languageEpoch,
+        translations: [...merged].map(([id, translatedText]) => ({ id, translatedText }))
+      };
     }
     if (this.sessionStore.isActive(uri)) {
       this.postMessage({
@@ -511,7 +681,9 @@ export class SidePanelProvider {
         pageNumber,
         translations,
         streaming,
-        progress
+        progress,
+        targetLanguage: snapshot.targetLanguage,
+        languageEpoch: snapshot.languageEpoch
       });
     }
   }
@@ -556,7 +728,9 @@ export class SidePanelProvider {
       cacheMaxSize: this.configService.getCacheConfig().maxSize,
       cacheSize: this.translationService.getCacheSize(),
       layoutConfig: this.configService.getLayoutConfig(),
-      mineruConfig: this.configService.getMineruConfig()
+      mineruConfig: this.configService.getMineruConfig(),
+      targetLanguage: this.targetLanguage,
+      languageEpoch: this.languageEpoch
     });
   }
 
@@ -586,7 +760,12 @@ export class SidePanelProvider {
   private async handleTestEngine(engineName: string, tempConfig?: Record<string, string>): Promise<void> {
     const startedAt = Date.now();
     try {
-      const result = await this.translationService.translateWithEngine(engineName, 'test sentence', tempConfig);
+      const result = await this.translationService.translateWithEngine(
+        engineName,
+        'test sentence',
+        tempConfig,
+        this.targetLanguage
+      );
       this.postMessage({
         type: 'engine-test-result',
         engineName,
@@ -774,7 +953,7 @@ export class SidePanelProvider {
     if (!isExportRequestValid(pending, requestId)) return;
 
     const expectedRequestId = requestId;
-    const { untranslatedPolicy, format } = pending.exportConfig;
+    const { untranslatedPolicy, format, targetLanguage } = pending.exportConfig;
     const session: DocumentSession = pending;
     session.exportConfig = null;
 
@@ -840,12 +1019,12 @@ export class SidePanelProvider {
         let translatedText = '';
 
         if (para.text.trim()) {
-          const cached = this.translationService.getCachedTranslation(para.text);
+          const cached = this.translationService.getCachedTranslation(para.text, targetLanguage);
           if (cached) {
             translatedText = cached;
           } else if (untranslatedPolicy === 'translate') {
             try {
-              const res = await this.translationService.translate(para.text);
+              const res = await this.translationService.translate(para.text, targetLanguage);
               if (!isStillValid()) {
                 return;
               }
@@ -943,16 +1122,22 @@ export class SidePanelProvider {
     }
   }
 
-  private async handleAiExplain(text: string): Promise<AiExplainPayload> {
+  private async handleAiExplain(text: string, snapshot: LanguageSnapshot): Promise<AiExplainPayload> {
     let llmError: unknown;
     try {
-      const prompt = buildExplainSystemPrompt(this.glossaryService.getMatchingTerms(text));
+      const glossary = snapshot.targetLanguage === 'zh-CN'
+        ? this.glossaryService.getMatchingTerms(text)
+        : [];
+      const prompt = buildExplainSystemPrompt(glossary, snapshot.targetLanguage);
       const explainProfileId = this.configService.getTranslationConfig().openai.explainProfileId;
       const raw = await this.translationService.completeWithLlm(
         prompt,
         text,
         explainProfileId ? { profileId: explainProfileId } : undefined
       );
+      if (!this.isLanguageSnapshotCurrent(snapshot)) {
+        throw new Error('目标语言已切换');
+      }
       if (raw) {
         const parsed = parseExplainOutput(raw);
         if (parsed.translation || parsed.explanation) return parsed;
@@ -961,14 +1146,25 @@ export class SidePanelProvider {
       llmError = err;
     }
 
-    // 无可用大模型或调用失败：降级到机器翻译，只给译文，并单独给出提示
+    if (!this.isLanguageSnapshotCurrent(snapshot)) {
+      throw new Error('目标语言已切换');
+    }
+
+    // 无可用大模型或调用失败：降级到机器翻译，只给译文，并单独给出提示。
+    // 降级翻译使用同一语言快照，避免中途切换语言造成混语。
     try {
-      const transResult = await this.translationService.translate(text);
+      const transResult = await this.translationService.translate(text, snapshot.targetLanguage);
+      if (!this.isLanguageSnapshotCurrent(snapshot)) {
+        throw new Error('目标语言已切换');
+      }
       const notice = llmError
         ? `大模型调用失败（${llmError instanceof Error ? llmError.message : String(llmError)}），请检查 Base URL、API Key 与网络/代理设置。已降级为机器翻译。`
         : '未配置大模型接口，仅提供机器翻译。在设置中配置 OpenAI 兼容接口后可获得学术释义。';
       return { translation: transResult.text, notice };
     } catch (transErr) {
+      if (!this.isLanguageSnapshotCurrent(snapshot)) {
+        throw new Error('目标语言已切换');
+      }
       if (llmError) throw llmError;
       throw new Error('未配置大模型接口，且机器翻译不可用: ' + (transErr instanceof Error ? transErr.message : String(transErr)));
     }
