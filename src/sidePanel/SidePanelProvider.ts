@@ -16,6 +16,7 @@ import { ConfigService } from '../services/configService';
 import { HighlightService } from '../services/highlightService';
 import { LayoutConfig, UiLanguage, ResolvedUiLanguage } from '../types/config';
 import { normalizeUiLanguage } from '../services/uiLanguage';
+import { normalizeLayoutProfileId, type LayoutProfileId, type ResolvedLayoutProfileId } from '../webviews/pdfViewer/layoutProfiles';
 import { MineruCoordinator } from './mineruCoordinator';
 import { buildExplainSystemPrompt, parseExplainOutput } from '../services/engines/llmPrompt';
 import { getEngines } from '../services/engines/registry';
@@ -130,6 +131,7 @@ export class SidePanelProvider {
   public onRefreshPageTextRequested?: () => Promise<void>;
   public onPanelHoverRequested?: (id?: string, scroll?: boolean) => Promise<void>;
   public onLayoutConfigChanged?: (layoutConfig: LayoutConfig) => Promise<void> | void;
+  public onLayoutProfileRequested?: (profile: LayoutProfileId) => void;
   public onJumpToPageRequested?: (request: { pageNumber: number; citationKey?: string; citationText?: string }) => void;
   public onFindAndJumpToCaptionRequested?: (query: string) => void;
   /** 目标语言有效值变更时通知 PDF 侧：失效旧页任务并清空所有 viewer 页缓存 */
@@ -948,6 +950,51 @@ export class SidePanelProvider {
     this.onTriageRescanRequested?.(msg.pdfUri);
   }
 
+  private getLayoutProfileOverrides(): Record<string, LayoutProfileId> {
+    return this.context.globalState.get<Record<string, LayoutProfileId>>('chunzen.layoutProfileOverrides') || {};
+  }
+
+  private getLayoutProfileOverrideKey(uri: string): string {
+    const fingerprint = this.sessionStore.get(uri)?.fingerprint;
+    return fingerprint ? `fp:${fingerprint}` : `uri:${uri}`;
+  }
+
+  getSavedLayoutProfile(uri: string): LayoutProfileId | undefined {
+    const overrides = this.getLayoutProfileOverrides();
+    return overrides[this.getLayoutProfileOverrideKey(uri)] ?? overrides[`uri:${uri}`];
+  }
+
+  updateLayoutProfileState(
+    uri: string,
+    state: {
+      selection: LayoutProfileId;
+      resolved: ResolvedLayoutProfileId;
+      reason?: 'doi' | 'journal' | 'cjk' | 'geometry' | 'default' | 'manual';
+    }
+  ): void {
+    const session = this.sessionStore.getOrCreate(uri);
+    session.layoutProfileState = state;
+    if (this.sessionStore.isActive(uri)) {
+      this.postMessage({ type: 'layout-profile-state', ...state });
+    }
+  }
+
+  private async handleSetLayoutProfile(requested: unknown): Promise<void> {
+    const profile = normalizeLayoutProfileId(requested);
+    const activeUri = this.sessionStore.getActivePdf();
+    if (activeUri) {
+      const overrides = { ...this.getLayoutProfileOverrides() };
+      const key = this.getLayoutProfileOverrideKey(activeUri);
+      if (profile === 'auto') {
+        delete overrides[key];
+      } else {
+        overrides[key] = profile;
+      }
+      await this.context.globalState.update('chunzen.layoutProfileOverrides', overrides);
+    }
+    this.onLayoutProfileRequested?.(profile);
+  }
+
   syncDocumentState(uri?: string): void {
     const targetUri = uri || undefined;
     const session = targetUri ? this.sessionStore.get(targetUri) : undefined;
@@ -982,6 +1029,20 @@ export class SidePanelProvider {
       type: 'sync-citations',
       state: session?.lastCitationState ?? null
     });
+
+    if (session?.layoutProfileState) {
+      this.postMessage({
+        type: 'layout-profile-state',
+        ...session.layoutProfileState
+      });
+    } else {
+      this.postMessage({
+        type: 'layout-profile-state',
+        selection: 'auto',
+        resolved: 'biomed-2col',
+        reason: 'default'
+      });
+    }
 
     this.syncTriageState(targetUri);
 
@@ -1109,6 +1170,9 @@ export class SidePanelProvider {
         break;
       case 'set-ui-language':
         await this.handleSetUiLanguage(msg.uiLanguage, msg.requestId);
+        break;
+      case 'set-layout-profile':
+        await this.handleSetLayoutProfile(msg.profile);
         break;
       case 'set-engine-enabled':
         await this.configService.saveEngineEnabled(msg.engineName, msg.enabled);

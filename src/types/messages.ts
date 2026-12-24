@@ -1,5 +1,6 @@
 // All message types for webview ↔ extension host communication
 
+import type { LayoutProfileId, ResolvedLayoutProfileId } from '../webviews/pdfViewer/layoutProfiles';
 import type {
   GlossaryEntry,
   JournalInfo,
@@ -141,6 +142,7 @@ export type PdfViewerToExtMessage =
   /** PDF webview 初始化完成（不依赖 PDF 加载成功）：宿主回发当前界面语言 */
   | { type: 'ui-ready' }
   | PdfFingerprintMessage
+  | LayoutProfileStateMessage
   | TriageIdentityResolvedMessage
   | TriageScanStateMessage
   | TriageScanResultMessage
@@ -212,6 +214,18 @@ export interface UiLanguageChangedMessage extends UiLanguageState {
   type: 'ui-language-changed';
 }
 
+export interface LayoutProfileStateMessage {
+  type: 'layout-profile-state';
+  selection: LayoutProfileId;
+  resolved: ResolvedLayoutProfileId;
+  reason?: 'doi' | 'journal' | 'cjk' | 'geometry' | 'default' | 'manual';
+}
+
+export interface SetLayoutProfileMessage {
+  type: 'set-layout-profile';
+  profile: LayoutProfileId;
+}
+
 /** 宿主 → 侧边栏：VS Code 面包屑开关变更（只影响顶栏高度补偿，不触碰翻译/语言状态） */
 export interface BreadcrumbsChangedMessage {
   type: 'breadcrumbs-changed';
@@ -245,6 +259,7 @@ export type ExtToPdfMessage =
   | { type: 'clear-translations'; targetLanguage?: TargetLanguage; languageEpoch?: number }
   | { type: 'layout-config'; config: unknown }
   | { type: 'request-bibliography-extract'; extended?: boolean }
+  | SetLayoutProfileMessage
   | { type: 'translate-page-paragraphs-loading'; pageNumber: number }
   | {
       type: 'translate-page-paragraphs-result';
@@ -521,6 +536,7 @@ export type ExtToPanelMessage =
   | UiLanguageChangedMessage
   | UiLanguageResultMessage
   | BreadcrumbsChangedMessage
+  | LayoutProfileStateMessage
   | TriageStateMessage
   | TriageOperationResultMessage
   | { type: 'mineru-status'; status: 'idle' | 'parsing' | 'done' | 'failed'; progress?: number; message?: string; error?: string }
@@ -712,6 +728,7 @@ export interface TriageRescanRequestMessage {
 export type PanelToExtMessage =
   | SetTargetLanguageMessage
   | SetUiLanguageMessage
+  | SetLayoutProfileMessage
   | SaveEngineConfigMessage
   | TestEngineMessage
   | ListEngineModelsMessage

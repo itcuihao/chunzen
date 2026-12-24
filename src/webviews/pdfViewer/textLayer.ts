@@ -2,13 +2,15 @@
 
 import { normalizeText, splitIntoSentences, isMathArtifact, isReferenceStart, extractStandaloneReferenceNumber, computeParagraphMetrics } from './textRules';
 import type { TextItem, PdfViewport, RichTextContent, ParagraphBoundary, HorizontalRule } from './pdfRenderer';
+import { getLayoutProfileParams, type LayoutProfileParams, type ResolvedLayoutProfileId } from './layoutProfiles';
 
 import { pdfjs } from './pdfjsRuntime';
 
-// 模块级变量：当前页正文字体（由 buildTextLayer 每次渲染时更新）
+// 模块级变量：当前页正文字体与生效排版 Profile（由 buildTextLayer 每次渲染时更新）
 let _bodyFont = '';
 let _fontCharCountMap = new Map<string, number>();
 let _totalFontChars = 0;
+let _activeLayoutProfile: LayoutProfileParams = getLayoutProfileParams('biomed-2col');
 
 function isRotated(transform: number[]): boolean {
   if (!transform || transform.length < 4) return false;
@@ -139,6 +141,7 @@ export function buildTextLayer(
     layoutHints?: LayoutHints;
     pageNumber?: number;
     commonObjs?: any;
+    layoutProfile?: ResolvedLayoutProfileId;
   }
 ): {
   sentences: Map<string, Sentence>;
@@ -147,6 +150,7 @@ export function buildTextLayer(
   columnsCount: number;
 } {
   container.innerHTML = '';
+  _activeLayoutProfile = getLayoutProfileParams(options?.layoutProfile ?? 'biomed-2col');
 
   let styles: Record<string, any> = {};
   let commonObjs: any = null;
@@ -445,7 +449,8 @@ export function buildTextLayer(
 
     // In strong dual-column pages, sparse right-column lines can look like a sidebar.
     // Only allow sidebar inference there when we have explicit sidebar heading cues.
-    const sidebarAllowedInDualColumn = !isDoubleColumn || hasSidebarHeading || splitRatio < 0.35;
+    const sidebarEnabledByProfile = _activeLayoutProfile.enableSidebarDetection || hasSidebarHeading;
+    const sidebarAllowedInDualColumn = _activeLayoutProfile.columnMode !== 'single' && sidebarEnabledByProfile && (!isDoubleColumn || hasSidebarHeading || splitRatio < 0.35);
 
     if (sidebarAllowedInDualColumn && narrowRight.length >= 3 && narrowLeft.length > narrowRight.length) {
       // Find the gap between left and right clusters.
@@ -458,10 +463,11 @@ export function buildTextLayer(
       }
     }
   }
+  const effectiveIsDoubleColumn = _activeLayoutProfile.columnMode === 'single' ? false : isDoubleColumn;
   let effectiveGutters = hasSidebar
     ? [sidebarGutterX]
-    : (isDoubleColumn ? [midX] : []);
-  let detectedColumnsCount = (hasSidebar || isDoubleColumn) ? 2 : 1;
+    : (effectiveIsDoubleColumn ? [midX] : []);
+  let detectedColumnsCount = (hasSidebar || effectiveIsDoubleColumn) ? 2 : 1;
   const baselineHasSidebar = hasSidebar;
   const baselineSidebarGutterX = sidebarGutterX;
   const baselineEffectiveGutters = [...effectiveGutters];
@@ -602,14 +608,22 @@ export function buildTextLayer(
             colIndex = 0; // Main text (left) or full-width
           }
           // lineWidth between 0.45 and 0.65 of pageWidth stays colIndex = -1 (full-width)
-        } else if (isDoubleColumn) {
+        } else if (effectiveIsDoubleColumn) {
           // In a dual-column layout, restrict column 0/1 to lines inside a DoubleColumnZone.
           const inDoubleColumnZone = expandedZones.some(zone => lineY >= zone.minY && lineY <= zone.maxY);
+          const prevSeg = segments.length > 0 ? segments[segments.length - 1] : undefined;
+          const isTrailingFullWidthLine =
+            !inDoubleColumnZone &&
+            !!prevSeg &&
+            prevSeg.columnIndex === -1 &&
+            lineY - prevSeg.y <= Math.max(prevSeg.height, first.height) * 1.85 &&
+            Math.abs(lineLeft - prevSeg.x) <= Math.max(first.height * 2, 16);
+
           if (inDoubleColumnZone && lineWidth < pageWidth * 0.55) {
             colIndex = lineCenter < midX ? 0 : 1;
-          } else {
-            // Fallback: if not inside double column zone, but the line is completely
-            // confined to one side of the center gutter, it is still a column line.
+          } else if (!isTrailingFullWidthLine) {
+            // Fallback: if not inside double column zone and not continuing a full-width paragraph,
+            // a line confined to one side of the center gutter is treated as a column line.
             if (lineRight <= midX - 5) {
               colIndex = 0;
             } else if (lineLeft >= midX + 5) {
@@ -1140,13 +1154,20 @@ function isHeadingSegment(seg: LineSegment): boolean {
   const boldRatio = boldChars / totalChars;
   if (boldRatio <= 0.5) return false;
 
-  // 额外语义约束：避免把正文误判为 heading
+  // 额外语义约束：避免把斜体基因名、引文或正文续行误判为 heading
+  if (_activeLayoutProfile.strictHeadingGuard) {
+    if (/^[a-z]/.test(text) || /,\s*$/.test(text)) return false;
+    if (/\([A-Z][a-zA-Z-]+(?:\s+et\s+al\.)?,\s*\d{4}/.test(text)) return false;
+    if ((text.match(/,/g) || []).length >= 2) return false;
+    if (/<sup>|<sub>/i.test(seg.str) && seg.items.length >= 4) return false;
+  }
+
   const tokens = text.split(/\s+/).filter(Boolean);
   const tokenCount = tokens.length;
   const endsWithSentencePunc = /[.!?;:。！？；：]$/.test(text);
   const upperTokens = tokens.filter(t => /^[A-Z0-9-]{2,}$/.test(t)).length;
   const upperRatio = tokenCount > 0 ? upperTokens / tokenCount : 0;
-  const startsWithEnum = /^(\(?\d+\)?[.)]?\s+|[IVXLC]+\.\s+)/.test(text);
+  const startsWithEnum = /^(?:\(\d+\)\s+|\d+[.)]\s+|[IVXLC]+\.\s+)/.test(text);
   const looksShortTitle = tokenCount <= 12 && text.length <= 90 && !endsWithSentencePunc;
 
   return startsWithEnum || upperRatio > 0.55 || looksShortTitle;
@@ -1154,7 +1175,9 @@ function isHeadingSegment(seg: LineSegment): boolean {
 
 function isFigureCaptionSegment(seg: LineSegment): boolean {
   const text = seg.str.replace(/<[^>]+>/g, '').trim();
-  return /^(Figure|Fig\.?|Table)\s+\d/i.test(text);
+  // 真正的图/表注编号后接 . / : / | / — 或独立成行，绝不匹配句中续行如 "Fig. 3, demonstrates..."
+  if (/^(?:Figure|Fig\.?|Table)\s+[sS]?\d+[A-Za-z]?\s*,/i.test(text)) return false;
+  return /^(?:Figure|Fig\.?|Table)\s+[sS]?\d+[A-Za-z]?(?:\s*[.:|—–-]|\s*$)/i.test(text);
 }
 
 function isSidebarTocHeading(
@@ -2425,7 +2448,7 @@ function shouldStartNewBodyParagraph(
   const prevText = prev.str.trim();
   const curStartsLower = /^[a-z]/.test(curText);
   const curStartsUpper = /^[A-Z]/.test(curText);
-  const curStartsList = /^(\(?\d{1,3}\)?[.)]?\s+|[-•*]\s+)/.test(curText);
+  const curStartsList = /^(?:\(\d{1,3}\)\s+|\d{1,3}[.)]\s+|[-•*]\s+)/.test(curText);
   let prevEndsTerminal = /[.!?;:。！？；：]$/.test(prevText);
   if (prevEndsTerminal && /\b(et\s+al|fig|tabs?|e\.g|i\.e|vs)\.$/i.test(prevText)) {
     prevEndsTerminal = false;
@@ -2435,9 +2458,9 @@ function shouldStartNewBodyParagraph(
   const prevIndent = Math.max(0, prev.x - colMargin);
   const indentDelta = curIndent - prevIndent;
   const hasFirstLineIndent =
-    curIndent > Math.max(cur.height * 1.6, 12) &&
-    prevIndent < Math.max(prev.height * 0.6, 5) &&
-    indentDelta > Math.max(cur.height * 0.9, 8);
+    curIndent >= Math.max(cur.height * _activeLayoutProfile.firstLineIndentRatio, _activeLayoutProfile.firstLineIndentMinPx) &&
+    prevIndent < Math.max(prev.height * 0.5, 5) &&
+    indentDelta >= Math.max(cur.height * Math.max(0.65, _activeLayoutProfile.firstLineIndentRatio - 0.1), 7);
 
   const spacingBreak = yGap > Math.max(baseGap * 1.12, lineH * 1.35);
 
@@ -2461,7 +2484,14 @@ function shouldStartNewBodyParagraph(
   }
 
   if (curStartsList) return true;
-  if (hasFirstLineIndent && !curStartsLower && prevEndsTerminal && spacingBreak) return true;
+  if (
+    hasFirstLineIndent &&
+    !curStartsLower &&
+    prevEndsTerminal &&
+    (!_activeLayoutProfile.firstLineIndentRequireSpacing || spacingBreak)
+  ) {
+    return true;
+  }
 
   return false;
 }
@@ -2762,10 +2792,14 @@ function isRunningHeaderFooter(lineStr: string, lineY: number, viewportHeight: n
   }
 
   // 4. Journal running headers/footers with trailing page number (e.g. "circRNAs in cancer Patop 127", "... Medicine S1", "... 5 of 15")
-  if ((isTopRegion || isBottomRegion) && /(?:[sS]?\d{1,5}|\d+\s+of\s+\d+)\s*$/.test(trimmed)) {
-    const withoutTrailingNum = trimmed.replace(/(?:[sS]?\d{1,5}|\d+\s+of\s+\d+)\s*$/, '').trim();
-    if (withoutTrailingNum.length >= 8 && trimmed.length < 100 && /[A-Z][a-z]/.test(withoutTrailingNum)) {
-      return true;
+  //    Bottom-region footers sit in the outer margin configured by the active layout profile and never end with in-text references like "Fig. S5".
+  const isOuterBottom = lineY > viewportHeight * (1 - _activeLayoutProfile.footerOuterMarginRatio);
+  if ((isTopRegion || isOuterBottom) && /(?:[sS]?\d{1,5}|\d+\s+of\s+\d+)\s*$/.test(trimmed)) {
+    if (!/\b(?:fig(?:ure)?\.?|table)\s+[sS]?\d+\s*$/i.test(trimmed)) {
+      const withoutTrailingNum = trimmed.replace(/(?:[sS]?\d{1,5}|\d+\s+of\s+\d+)\s*$/, '').trim();
+      if (withoutTrailingNum.length >= 8 && trimmed.length < 100 && /[A-Z][a-z]/.test(withoutTrailingNum)) {
+        return true;
+      }
     }
   }
 
@@ -2891,12 +2925,7 @@ function shouldSkipParagraphForTranslation(
   if (startsWithHttp && rightSideLike) return 'right-http-noise';
 
   // 4. Affiliations, Footnotes, Correspondence
-  const isAffiliationOrFootnote =
-    lowerText.includes('university') ||
-    lowerText.includes('department of') ||
-    lowerText.includes('institute') ||
-    lowerText.includes('school of') ||
-    lowerText.includes('hospital') ||
+  const isExplicitFootnote =
     lowerText.includes('correspondence to') ||
     lowerText.includes('e-mail:') ||
     lowerText.includes('email:') ||
@@ -2905,7 +2934,24 @@ function shouldSkipParagraphForTranslation(
     lowerText.includes('creative commons') ||
     lowerText.includes('license');
 
-  if (isAffiliationOrFootnote) {
+  const hasInstitutionKeyword =
+    lowerText.includes('university') ||
+    lowerText.includes('department of') ||
+    lowerText.includes('institute') ||
+    lowerText.includes('school of') ||
+    lowerText.includes('hospital');
+
+  // Guard rail: never drop multi-sentence Methods/Body prose just because it mentions an institute or hospital
+  const looksLikeBodyProse =
+    text.length >= 240 ||
+    (text.match(/[.!?]\s+[A-Z]/g) || []).length >= 1 ||
+    /\b(?:were\s+housed|was\s+performed|was\s+generated|approved\s+by|obtained\s+from|purchased\s+from)\b/i.test(text);
+
+  if (isExplicitFootnote) {
+    if (avgY < firstBodyY + 90 || avgY > viewportHeight * 0.65) {
+      return 'affiliation-footnote';
+    }
+  } else if (hasInstitutionKeyword && !looksLikeBodyProse) {
     if (avgY < firstBodyY + 90 || avgY > viewportHeight * 0.65) {
       return 'affiliation-footnote';
     }

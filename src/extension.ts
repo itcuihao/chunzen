@@ -68,6 +68,9 @@ export function activate(context: vscode.ExtensionContext) {
     pdfProvider.syncLayoutConfigToAllViewers();
     await pdfProvider.refreshActivePageText();
   };
+  sidePanel.onLayoutProfileRequested = (profile) => {
+    pdfProvider.setActiveLayoutProfile(profile);
+  };
   sidePanel.onJumpToPageRequested = (pageNumber) => {
     pdfProvider.jumpToActivePage(pageNumber);
   };

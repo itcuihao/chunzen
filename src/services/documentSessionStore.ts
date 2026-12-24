@@ -11,6 +11,7 @@ import type {
   TriageScanState,
 } from '../types/models';
 import type { TargetLanguage } from '../types/config';
+import type { LayoutProfileId, ResolvedLayoutProfileId } from '../webviews/pdfViewer/layoutProfiles';
 import type {
   ExportDocMessage,
   SyncBibliographyMessage,
@@ -59,6 +60,11 @@ export interface DocumentSession {
   citationQuery?: { doi?: string; arxivId?: string; title?: string };
   citationOnlineReferences?: CitationWork[];
   citationLocalLlm?: Record<string, CitationWork>;
+  layoutProfileState?: {
+    selection: LayoutProfileId;
+    resolved: ResolvedLayoutProfileId;
+    reason?: 'doi' | 'journal' | 'cjk' | 'geometry' | 'default' | 'manual';
+  };
   // ── Paper triage / skim ──
   triageIdentityResolved: boolean;
   triageScan: TriageScanState | null;

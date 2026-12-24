@@ -153,6 +153,13 @@ export const App: FunctionComponent = () => {
       case 'breadcrumbs-changed':
         setBreadcrumbsEnabled(msg.enabled);
         break;
+      case 'layout-profile-state':
+        useStore.getState().setLayoutProfileState({
+          selection: msg.selection,
+          resolved: msg.resolved,
+          reason: msg.reason
+        });
+        break;
       case 'update-journal':
         setJournalInfo(msg.info);
         break;

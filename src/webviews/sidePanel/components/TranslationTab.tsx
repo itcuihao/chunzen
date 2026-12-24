@@ -68,6 +68,7 @@ export const TranslationTab: FunctionComponent = () => {
 
   const layoutMode = useStore((state) => state.layoutMode);
   const setLayoutMode = useStore((state) => state.setLayoutMode);
+  const layoutProfileState = useStore((state) => state.layoutProfileState);
   const pageStreaming = useStore((state) => state.pageTranslateStreaming);
   const hoverHighlightStyle = useStore((state) => state.layoutConfig?.hoverHighlightStyle ?? 'overlay');
 
@@ -1255,6 +1256,29 @@ export const TranslationTab: FunctionComponent = () => {
             ))}
           </select>
         </div>
+        <select
+          id="translation-layout-profile"
+          aria-label={t('translation.layoutProfile')}
+          title={t('translation.layoutProfile')}
+          value={layoutProfileState.selection}
+          onChange={(e) => {
+            postMessage({
+              type: 'set-layout-profile',
+              profile: e.target.value as typeof layoutProfileState.selection
+            });
+          }}
+          className="h-6 px-1.5 text-[10px] font-semibold rounded-md border border-border/60 bg-secondary/30 text-foreground outline-none focus:border-primary cursor-pointer flex-shrink-0"
+        >
+          <option value="auto">
+            {t('translation.layoutProfile.autoWithDetected', {
+              label: t(`translation.layoutProfile.${layoutProfileState.resolved}` as const)
+            })}
+          </option>
+          <option value="biomed-2col">{t('translation.layoutProfile.biomed-2col')}</option>
+          <option value="cs-2col">{t('translation.layoutProfile.cs-2col')}</option>
+          <option value="preprint-1col">{t('translation.layoutProfile.preprint-1col')}</option>
+          <option value="dense-compact">{t('translation.layoutProfile.dense-compact')}</option>
+        </select>
         {pendingLanguageRequestId && (
           <RefreshCw className="w-3 h-3 text-primary animate-spin flex-shrink-0" aria-label={t('translation.switching')} />
         )}

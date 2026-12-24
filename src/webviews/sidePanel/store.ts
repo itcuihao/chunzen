@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { LayoutProfileId, ResolvedLayoutProfileId } from '../pdfViewer/layoutProfiles';
 import { TranslationHistoryEntry, JournalInfo, GlossaryEntry, SelectionHighlight, CitationDocumentState, LocalBibliographyEntry, PaperTriageRecord, TriageCaption, TriageErrorCode, TriageScanState } from '../../types/models';
 import { AcademicDataConfig, JournalSource, LayoutConfig, MineruConfig, TargetLanguage, UiLanguage, ResolvedUiLanguage } from '../../types/config';
 import { normalizeTargetLanguage } from '../../services/engines/targetLanguages';
@@ -188,6 +189,12 @@ interface PanelState {
   setEngineModels: (engineName: string, result: PanelState['engineModels'][string]) => void;
   layoutMode: 'translation' | 'bilingual' | 'original';
   setLayoutMode: (mode: 'translation' | 'bilingual' | 'original') => void;
+  layoutProfileState: {
+    selection: LayoutProfileId;
+    resolved: ResolvedLayoutProfileId;
+    reason?: 'doi' | 'journal' | 'cjk' | 'geometry' | 'default' | 'manual';
+  };
+  setLayoutProfileState: (state: PanelState['layoutProfileState']) => void;
   exportProgress: {
     current: number;
     total: number;
@@ -494,6 +501,8 @@ export const useStore = create<PanelState>((set) => ({
   layoutMode: 'original',
   // 切换视图即离开出错现场：清除翻译错误，否则错误面板会一直盖住原文
   setLayoutMode: (layoutMode) => set({ layoutMode, translationError: '' }),
+  layoutProfileState: { selection: 'auto', resolved: 'biomed-2col', reason: 'default' },
+  setLayoutProfileState: (layoutProfileState) => set({ layoutProfileState }),
   exportProgress: null,
   setExportProgress: (exportProgress) => set({ exportProgress }),
   bibliography: {},

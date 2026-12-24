@@ -151,8 +151,21 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
             });
             break;
 
-          case 'pdf-fingerprint':
+          case 'pdf-fingerprint': {
             this.sidePanel.setDocumentFingerprint(key, msg.fingerprint);
+            const savedProfile = this.sidePanel.getSavedLayoutProfile(key);
+            if (savedProfile && savedProfile !== 'auto') {
+              webviewPanel.webview.postMessage({ type: 'set-layout-profile', profile: savedProfile });
+            }
+            break;
+          }
+
+          case 'layout-profile-state':
+            this.sidePanel.updateLayoutProfileState(key, {
+              selection: msg.selection,
+              resolved: msg.resolved,
+              reason: msg.reason
+            });
             break;
 
           case 'triage-identity-resolved':
@@ -593,6 +606,15 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     } else {
       console.warn('[Extension] PdfEditorProvider hoverActivePageElement, no activeWebviewPanel or other panels found to send sync-panel-hover.');
     }
+  }
+
+  public setActiveLayoutProfile(profile: string): void {
+    const panel = this.resolveActivePanel();
+    if (!panel) return;
+    panel.webview.postMessage({
+      type: 'set-layout-profile',
+      profile
+    });
   }
 
   public async refreshActivePageText(): Promise<void> {

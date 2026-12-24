@@ -2,6 +2,12 @@
 
 import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, ImageRect, HorizontalRule, renderPageToCanvas, getPageText, extractPageGeometry } from './pdfRenderer';
 import { buildTextLayer, Paragraph, LayoutHints } from './textLayer';
+import {
+  detectLayoutProfile,
+  normalizeLayoutProfileId,
+  type LayoutProfileId,
+  type ResolvedLayoutProfileId,
+} from './layoutProfiles';
 import { createTranslator, type MessageKey, type MessageParams } from '../sidePanel/i18n/dictionary';
 import { DoiExtractor } from '../../services/doiExtractor';
 import { parseAuthorYearCitations, parseCitationKeys } from '../../utils/academicHelper';
@@ -41,6 +47,19 @@ let renderEpoch = 0;
 let layoutConfig: LayoutConfig = { ...defaultLayoutConfig };
 let citationState: CitationDocumentState | null = null;
 let localBibliographyEntries: LocalBibliographyEntry[] = [];
+let layoutProfileSelection: LayoutProfileId = 'auto';
+let resolvedLayoutProfile: ResolvedLayoutProfileId = 'biomed-2col';
+let layoutProfileDetectedBy: 'doi' | 'journal' | 'cjk' | 'geometry' | 'default' | 'manual' = 'default';
+let lastDetectedFirstPageMeta: { doi?: string; firstPageText?: string } = {};
+
+function emitLayoutProfileState(): void {
+  vscode.postMessage({
+    type: 'layout-profile-state',
+    selection: layoutProfileSelection,
+    resolved: resolvedLayoutProfile,
+    reason: layoutProfileDetectedBy
+  });
+}
 
 // ── UI language (independent from translation target language) ──
 let resolvedUiLanguage: 'zh-CN' | 'en' = document.documentElement.lang === 'en' ? 'en' : 'zh-CN';
@@ -258,7 +277,8 @@ async function renderCurrentPage() {
   if (epoch !== renderEpoch) return;
   const { paragraphs: newParagraphs, columnsCount } = buildTextLayer(textLayer, renderedRichContent, viewport, {
     layoutHints: modelHints || undefined,
-    pageNumber: currentPage
+    pageNumber: currentPage,
+    layoutProfile: resolvedLayoutProfile
   });
   ensureParagraphHoverOverlay();
   applyRepeatedNoiseSkips(currentPage, newParagraphs, viewport.width, viewport.height);
@@ -745,6 +765,18 @@ async function extractMetaFromFirstPage() {
         issn: issnMatch ? issnMatch[1] : undefined,
         journal
       });
+    }
+
+    lastDetectedFirstPageMeta = { doi, firstPageText: text };
+    if (layoutProfileSelection === 'auto') {
+      const detected = detectLayoutProfile({ doi, firstPageText: text });
+      const changed = detected.profile !== resolvedLayoutProfile || detected.reason !== layoutProfileDetectedBy;
+      resolvedLayoutProfile = detected.profile;
+      layoutProfileDetectedBy = detected.reason;
+      emitLayoutProfileState();
+      if (changed && currentPage > 0) {
+        void renderCurrentPage();
+      }
     }
   } catch { /* ignore */ }
 }
@@ -1943,6 +1975,21 @@ window.addEventListener('message', event => {
   if (!message) return;
 
   switch (message.type) {
+    case 'set-layout-profile': {
+      const next = normalizeLayoutProfileId(message.profile);
+      layoutProfileSelection = next;
+      if (next === 'auto') {
+        const detected = detectLayoutProfile(lastDetectedFirstPageMeta);
+        resolvedLayoutProfile = detected.profile;
+        layoutProfileDetectedBy = detected.reason;
+      } else {
+        resolvedLayoutProfile = next;
+        layoutProfileDetectedBy = 'manual';
+      }
+      emitLayoutProfileState();
+      void renderCurrentPage();
+      break;
+    }
     case 'ui-language-changed': {
       applyUiLanguage(message.resolvedUiLanguage);
       break;
@@ -2173,7 +2220,8 @@ window.addEventListener('message', event => {
           const dummyDiv = document.createElement('div');
           const pageViewport = await pdfDoc!.getPage(pageNum).then(p => p.getViewport({ scale: 1.0 }));
           const { paragraphs } = buildTextLayer(dummyDiv, items, pageViewport, {
-            pageNumber: pageNum
+            pageNumber: pageNum,
+            layoutProfile: resolvedLayoutProfile
           });
           return paragraphs;
         };
