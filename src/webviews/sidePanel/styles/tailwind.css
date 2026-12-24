@@ -94,6 +94,34 @@ html body.theme-light {
   background: var(--vscode-scrollbarSlider-hoverBackground, rgba(255, 255, 255, 0.2));
 }
 
+/* Subtle nested list scrollbar (overrides VS Code dark host scrollbar-color in light theme) */
+.subtle-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.subtle-scrollbar:hover {
+  scrollbar-color: var(--vscode-scrollbarSlider-hoverBackground, rgba(180, 83, 9, 0.22)) transparent;
+}
+
+.subtle-scrollbar::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.subtle-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.subtle-scrollbar::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.subtle-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(180, 83, 9, 0.22));
+}
+
 /* Glassmorphism custom card panel */
 .glass-panel {
   background: var(--card-bg, rgba(30, 41, 59, 0.35));

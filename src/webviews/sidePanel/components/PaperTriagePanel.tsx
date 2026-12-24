@@ -300,6 +300,60 @@ export const PaperTriagePanel: FunctionComponent = () => {
         )}
       </section>
 
+      {/* On-demand skim overview */}
+      <section className="glass-panel rounded-lg border border-border bg-card/10 overflow-hidden">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border bg-card">
+          <div className="flex items-center gap-2">
+            <Layers className="w-3.5 h-3.5 text-secondary-foreground" />
+            <span className="text-[10px] font-semibold tracking-wider text-secondary-foreground uppercase">
+              {t('triage.skim.title')}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleGenerate}
+            disabled={!canGenerate}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-accent/40 bg-accent/10 text-[10px] font-semibold text-accent hover:bg-accent/20 disabled:opacity-40"
+          >
+            {generating && <Loader2 className="w-3 h-3 animate-spin" />}
+            {generating
+              ? t('triage.skim.generating')
+              : currentSkim
+                ? t('triage.skim.regenerate')
+                : t('triage.skim.generate')}
+          </button>
+        </div>
+        <div className="p-3.5 flex flex-col gap-2.5">
+          {!currentSkim && !generating && (
+            <p className="text-[11px] text-secondary-foreground/70 leading-relaxed">
+              {t('triage.skim.empty')}
+            </p>
+          )}
+          {currentSkim && (
+            <div className="flex flex-col gap-2.5 text-[11px]">
+              {([
+                ['problem', 'triage.skim.problem'],
+                ['method', 'triage.skim.method'],
+                ['results', 'triage.skim.results'],
+                ['limitations', 'triage.skim.limitations'],
+              ] as Array<['problem' | 'method' | 'results' | 'limitations', Parameters<typeof t>[0]]>).map(([field, key]) => (
+                <div key={field} className="flex flex-col gap-0.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-secondary-foreground/70">
+                    {t(key)}
+                  </span>
+                  <p className="text-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
+                    {currentSkim[field]}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+          {notice && (notice.scope === 'generate' || notice.scope === 'jump') && (
+            <p className="text-[10px] text-error">{noticeMessage(notice.code, t)}</p>
+          )}
+        </div>
+      </section>
+
       {/* Figures & tables gallery */}
       <section className="glass-panel rounded-lg border border-border bg-card/10 overflow-hidden">
         <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border bg-card">
@@ -365,7 +419,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
           ))}
         </div>
 
-        <div className="flex flex-col divide-y divide-border/30 max-h-80 overflow-y-auto">
+        <div className="subtle-scrollbar flex flex-col divide-y divide-border/30 max-h-[380px] overflow-y-auto">
           {filteredCaptions.length === 0 && (
             <p className="px-3.5 py-5 text-center text-[11px] text-secondary-foreground/60">
               {t('triage.scan.empty')}
@@ -428,60 +482,6 @@ export const PaperTriagePanel: FunctionComponent = () => {
               </div>
             );
           })}
-        </div>
-      </section>
-
-      {/* On-demand skim overview */}
-      <section className="glass-panel rounded-lg border border-border bg-card/10 overflow-hidden">
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border bg-card">
-          <div className="flex items-center gap-2">
-            <Layers className="w-3.5 h-3.5 text-secondary-foreground" />
-            <span className="text-[10px] font-semibold tracking-wider text-secondary-foreground uppercase">
-              {t('triage.skim.title')}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleGenerate}
-            disabled={!canGenerate}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-accent/40 bg-accent/10 text-[10px] font-semibold text-accent hover:bg-accent/20 disabled:opacity-40"
-          >
-            {generating && <Loader2 className="w-3 h-3 animate-spin" />}
-            {generating
-              ? t('triage.skim.generating')
-              : currentSkim
-                ? t('triage.skim.regenerate')
-                : t('triage.skim.generate')}
-          </button>
-        </div>
-        <div className="p-3.5 flex flex-col gap-2.5">
-          {!currentSkim && !generating && (
-            <p className="text-[11px] text-secondary-foreground/70 leading-relaxed">
-              {t('triage.skim.empty')}
-            </p>
-          )}
-          {currentSkim && (
-            <div className="flex flex-col gap-2.5 text-[11px]">
-              {([
-                ['problem', 'triage.skim.problem'],
-                ['method', 'triage.skim.method'],
-                ['results', 'triage.skim.results'],
-                ['limitations', 'triage.skim.limitations'],
-              ] as Array<['problem' | 'method' | 'results' | 'limitations', Parameters<typeof t>[0]]>).map(([field, key]) => (
-                <div key={field} className="flex flex-col gap-0.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-secondary-foreground/70">
-                    {t(key)}
-                  </span>
-                  <p className="text-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
-                    {currentSkim[field]}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-          {notice && (notice.scope === 'generate' || notice.scope === 'jump') && (
-            <p className="text-[10px] text-error">{noticeMessage(notice.code, t)}</p>
-          )}
         </div>
       </section>
     </div>

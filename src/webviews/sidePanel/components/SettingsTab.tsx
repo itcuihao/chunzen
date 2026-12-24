@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronUp,
   Database,
+  ExternalLink,
   Eye,
   EyeOff,
   GripVertical,
@@ -35,8 +36,7 @@ import { useI18n, requestUiLanguageSwitch, type TranslateFn, type MessageKey } f
 export const SettingsTab: FunctionComponent = () => {
   return (
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
-      <UiLanguageSettings />
-      <TargetLanguageSettings />
+      <LanguageSettings />
       <EngineSettings />
       <AppearanceSettings />
       <JournalSourceSettings />
@@ -105,16 +105,29 @@ const ToggleSwitch: FunctionComponent<{
   </label>
 );
 
-// ── 0a. UiLanguageSettings（界面语言，独立于翻译目标语言） ──
+// ── 0. LanguageSettings（合并界面语言与翻译目标语言，两者底层互相独立） ──
 
-const UiLanguageSettings: FunctionComponent = () => {
+const LanguageSettings: FunctionComponent = () => {
   const { t, resolvedUiLanguage } = useI18n();
   const uiLanguage = useStore((state) => state.uiLanguage);
   const pendingUiLanguageRequestId = useStore((state) => state.pendingUiLanguageRequestId);
-  const notice = useStore((state) => state.uiLanguageNotice);
+  const uiNotice = useStore((state) => state.uiLanguageNotice);
+
+  const targetLanguage = useStore((state) => state.targetLanguage);
+  const pendingTargetLanguage = useStore((state) => state.pendingTargetLanguage);
+  const pendingLanguageRequestId = useStore((state) => state.pendingLanguageRequestId);
+  const targetNotice = useStore((state) => state.targetLanguageNotice);
 
   const uiLanguageLabel = (code: 'zh-CN' | 'en'): string =>
     code === 'en' ? t('settings.uiLanguage.en') : t('settings.uiLanguage.zhCN');
+
+  const targetNoticeText = targetNotice
+    ? targetNotice.kind === 'raw'
+      ? targetNotice.message
+      : targetNotice.kind === 'save-failed'
+        ? t('settings.targetLanguage.notice.saveFailed', { language: getTargetLanguageDefinition(targetNotice.language).label })
+        : t('settings.targetLanguage.notice.overridden', { language: getTargetLanguageDefinition(targetNotice.language).label })
+    : '';
 
   return (
     <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
@@ -122,14 +135,16 @@ const UiLanguageSettings: FunctionComponent = () => {
         <div className="flex items-center gap-2">
           <Languages className="w-4 h-4 text-accent" />
           <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
-            {t('settings.uiLanguage.section')}
+            {t('settings.language.section')}
           </span>
         </div>
         {pendingUiLanguageRequestId && (
           <span className="text-[9.5px] text-secondary-foreground/55">{t('settings.uiLanguage.switching')}</span>
         )}
       </div>
-      <div className="p-3.5 flex flex-col gap-2.5">
+
+      <div className="p-3.5 flex flex-col gap-3.5">
+        {/* 界面语言 */}
         <div className="flex flex-col gap-1.5">
           <label htmlFor="settings-ui-language" className="text-[10px] font-semibold text-secondary-foreground/80 tracking-wider uppercase">
             {t('settings.uiLanguage.label')}
@@ -152,52 +167,23 @@ const UiLanguageSettings: FunctionComponent = () => {
           <span className="text-[9.5px] text-secondary-foreground/60 leading-relaxed">
             {t('settings.uiLanguage.description')}
           </span>
+          {uiNotice && (
+            <div className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">
+              {uiNotice.kind === 'save-failed'
+                ? t('settings.uiLanguage.notice.saveFailed', { language: uiLanguageLabel(resolvedUiLanguage) })
+                : t('settings.uiLanguage.notice.overridden', { language: uiLanguageLabel(resolvedUiLanguage) })}
+            </div>
+          )}
         </div>
-        {notice && (
-          <div className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">
-            {notice.kind === 'save-failed'
-              ? t('settings.uiLanguage.notice.saveFailed', { language: uiLanguageLabel(resolvedUiLanguage) })
-              : t('settings.uiLanguage.notice.overridden', { language: uiLanguageLabel(resolvedUiLanguage) })}
+
+        {/* 翻译与 AI 释义目标语言 */}
+        <div className="flex flex-col gap-1.5 pt-3 border-t border-border/50">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="settings-target-language" className="text-[10px] font-semibold text-secondary-foreground/80 tracking-wider uppercase">
+              {t('settings.targetLanguage.label')}
+            </label>
+            <span className="text-[9.5px] text-secondary-foreground/55">{t('settings.targetLanguage.synced')}</span>
           </div>
-        )}
-      </div>
-    </section>
-  );
-};
-
-// ── 0b. TargetLanguageSettings ──
-
-const TargetLanguageSettings: FunctionComponent = () => {
-  const { t } = useI18n();
-  const targetLanguage = useStore((state) => state.targetLanguage);
-  const pendingTargetLanguage = useStore((state) => state.pendingTargetLanguage);
-  const pendingLanguageRequestId = useStore((state) => state.pendingLanguageRequestId);
-  const notice = useStore((state) => state.targetLanguageNotice);
-
-  const noticeText = notice
-    ? notice.kind === 'raw'
-      ? notice.message
-      : notice.kind === 'save-failed'
-        ? t('settings.targetLanguage.notice.saveFailed', { language: getTargetLanguageDefinition(notice.language).label })
-        : t('settings.targetLanguage.notice.overridden', { language: getTargetLanguageDefinition(notice.language).label })
-    : '';
-
-  return (
-    <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
-      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-card">
-        <div className="flex items-center gap-2">
-          <Languages className="w-4 h-4 text-accent" />
-          <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
-            {t('settings.targetLanguage.section')}
-          </span>
-        </div>
-        <span className="text-[9.5px] text-secondary-foreground/55">{t('settings.targetLanguage.synced')}</span>
-      </div>
-      <div className="p-3.5 flex flex-col gap-2.5">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="settings-target-language" className="text-[10px] font-semibold text-secondary-foreground/80 tracking-wider uppercase">
-            {t('settings.targetLanguage.label')}
-          </label>
           <select
             id="settings-target-language"
             value={pendingTargetLanguage ?? targetLanguage}
@@ -212,12 +198,12 @@ const TargetLanguageSettings: FunctionComponent = () => {
           <span className="text-[9.5px] text-secondary-foreground/60 leading-relaxed">
             {t('settings.targetLanguage.hint')}
           </span>
+          {targetNotice && (
+            <div className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">
+              {targetNoticeText}
+            </div>
+          )}
         </div>
-        {notice && (
-          <div className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">
-            {noticeText}
-          </div>
-        )}
       </div>
     </section>
   );
@@ -877,7 +863,7 @@ const JournalSourceSettings: FunctionComponent = () => {
   );
 };
 
-// ── 3b. AcademicDataSettings (BYOK 学术数据源，明文存于全局 settings.json) ──
+// ── 3b. AcademicDataSettings (BYOK 学术数据源，加密存于 SecretStorage) ──
 
 const AcademicDataSettings: FunctionComponent = () => {
   const { t } = useI18n();
@@ -945,7 +931,18 @@ const AcademicDataSettings: FunctionComponent = () => {
               {showOpenalex ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
           </div>
-          <span className="text-[9.5px] text-secondary-foreground/60">{t('settings.academic.openalex.hint')}</span>
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[9.5px] text-secondary-foreground/65 leading-relaxed">
+            <span>{t('settings.academic.openalex.hint')}</span>
+            <a
+              href="https://openalex.org/settings/api"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-accent hover:underline font-medium shrink-0"
+            >
+              {t('settings.academic.openalex.applyLink')}
+              <ExternalLink className="w-2.5 h-2.5" />
+            </a>
+          </div>
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -971,7 +968,18 @@ const AcademicDataSettings: FunctionComponent = () => {
               {showSemanticScholar ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
           </div>
-          <span className="text-[9.5px] text-secondary-foreground/60">{t('settings.academic.semanticScholar.hint')}</span>
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[9.5px] text-secondary-foreground/65 leading-relaxed">
+            <span>{t('settings.academic.semanticScholar.hint')}</span>
+            <a
+              href="https://www.semanticscholar.org/product/api#api-key-form"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-accent hover:underline font-medium shrink-0"
+            >
+              {t('settings.academic.semanticScholar.applyLink')}
+              <ExternalLink className="w-2.5 h-2.5" />
+            </a>
+          </div>
         </div>
 
         <div className="text-[9.5px] text-secondary-foreground/60 leading-relaxed">

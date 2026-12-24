@@ -181,6 +181,7 @@ export const zhCN = {
   'glossary.emptySearch': '未找到匹配的术语',
 
   // ── Settings: UI Language ──
+  'settings.language.section': '语言设置',
   'settings.uiLanguage.section': '界面语言',
   'settings.uiLanguage.label': '界面语言 / UI Language',
   'settings.uiLanguage.description':
@@ -277,14 +278,16 @@ export const zhCN = {
 
   // ── Settings: academic data sources (BYOK) ──
   'settings.academic.section': '学术数据源（BYOK）',
-  'settings.academic.description': '用于引文查询与撤稿检测的免费 API Key；Key 仅保存在全局 settings.json（非 SecretStorage），不会写入日志或错误提示。',
+  'settings.academic.description': '用于三向引文查询、论文元数据与撤稿状态检查的免费 BYOK API Key；已加密保存于 VS Code SecretStorage，不会明文写入 settings.json 或日志。',
   'settings.academic.openalex.label': 'OpenAlex API Key（免费）',
   'settings.academic.openalex.placeholder': '可选，留空使用匿名额度',
-  'settings.academic.openalex.hint': '在 openalex.org 免费申请，用于提高限额',
+  'settings.academic.openalex.hint': '匿名每天仅 $0.10 额度，申请免费个人 Key 后提升至 $1.00/天（30 req/s）。',
+  'settings.academic.openalex.applyLink': '免费申请 OpenAlex Key',
   'settings.academic.semanticScholar.label': 'Semantic Scholar API Key（可选）',
   'settings.academic.semanticScholar.placeholder': '可选，用于补充/兜底引文数据',
-  'settings.academic.semanticScholar.hint': '配置后在 OpenAlex 失败或缺失时提供补充/兜底数据',
-  'settings.academic.storageNote': '所有 Key 以明文保存在全局 settings.json 配置中，不使用 SecretStorage。',
+  'settings.academic.semanticScholar.hint': '配置后在 OpenAlex 失败或缺失时提供补充/兜底引文数据。',
+  'settings.academic.semanticScholar.applyLink': '申请 Semantic Scholar Key',
+  'settings.academic.storageNote': '所有 Key 均加密保存于 VS Code SecretStorage，不落盘明文 settings.json。',
   'settings.academic.save': '保存学术数据源配置',
   'settings.academic.saved': '已保存',
 
@@ -713,6 +716,7 @@ export const en = {
   'glossary.emptySearch': 'No matching terms',
 
   // ── Settings: UI Language ──
+  'settings.language.section': 'Language Settings',
   'settings.uiLanguage.section': 'UI Language',
   'settings.uiLanguage.label': 'UI Language',
   'settings.uiLanguage.description':
@@ -812,14 +816,16 @@ export const en = {
 
   // ── Settings: academic data sources (BYOK) ──
   'settings.academic.section': 'Academic Data Sources (BYOK)',
-  'settings.academic.description': 'Free API keys for citation and retraction lookups. Keys are stored in plain text in global settings.json (not SecretStorage) and are never logged or included in errors.',
+  'settings.academic.description': 'Free BYOK API keys for citation lookups, paper metadata, and retraction checks. Keys are encrypted in VS Code SecretStorage and never written in plain text to settings.json or logs.',
   'settings.academic.openalex.label': 'OpenAlex API Key (free)',
   'settings.academic.openalex.placeholder': 'Optional; leave empty to use the anonymous quota',
-  'settings.academic.openalex.hint': 'Request a free key at openalex.org to raise rate limits',
+  'settings.academic.openalex.hint': 'Anonymous quota is $0.10/day; a free personal key raises it to $1.00/day (30 req/s).',
+  'settings.academic.openalex.applyLink': 'Get free OpenAlex Key',
   'settings.academic.semanticScholar.label': 'Semantic Scholar API Key (optional)',
   'settings.academic.semanticScholar.placeholder': 'Optional; supplements or falls back citation data',
-  'settings.academic.semanticScholar.hint': 'Used as fallback/supplement when OpenAlex fails or is missing data',
-  'settings.academic.storageNote': 'All keys are stored in plain text in global settings.json, not in SecretStorage.',
+  'settings.academic.semanticScholar.hint': 'Used as fallback/supplement when OpenAlex fails or is missing citation data.',
+  'settings.academic.semanticScholar.applyLink': 'Request Semantic Scholar Key',
+  'settings.academic.storageNote': 'All keys are encrypted in VS Code SecretStorage and never stored in plain text in settings.json.',
   'settings.academic.save': 'Save Academic Data Settings',
   'settings.academic.saved': 'Saved',
 

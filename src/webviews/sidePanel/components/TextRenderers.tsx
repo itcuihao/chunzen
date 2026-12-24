@@ -5,7 +5,7 @@ import { ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
 import { postMessage } from '../vscode';
 import { SelectionHighlight } from '../../../types/models';
 import { convertSupTagsToUnicode, parseCitationKeys, parseAuthorYearCitations } from '../../../utils/academicHelper';
-import { mapHtmlToPlain, preprocessLinks } from '../textProcessing';
+import { mapHtmlToPlain, normalizeHighlightWhitespace, preprocessLinks, resolveHighlightSegmentText } from '../textProcessing';
 import type { AnnotatedPara } from '../paragraphLayout';
 import type { TranslateFn } from '../i18n';
 import { dispatchCitationPopoverLeave, dispatchCitationPopoverOpen } from './CitationPanel';
@@ -329,12 +329,25 @@ export function renderTextWithHighlightsAndCitations(
   if (!text) return '';
 
   const plainText = text.replace(/<[^>]+>/g, '');
-  const paraHighlights = highlights.filter(hl => hl.paragraphId === paragraphId && plainText.includes(hl.text));
-  if (paraHighlights.length === 0) {
+  const resolvedPairs: Array<{ hl: SelectionHighlight; matchText: string; showNoteBadge: boolean }> = [];
+  const normalizedPlain = normalizeHighlightWhitespace(plainText);
+
+  for (const hl of highlights) {
+    if (hl.paragraphId !== paragraphId) continue;
+    const matchText = resolveHighlightSegmentText(plainText, hl.text);
+    if (!matchText) continue;
+    const normalizedHl = normalizeHighlightWhitespace(hl.text);
+    // 跨句高亮只在最后一句（或单句命中时）展示「注」角标，避免每句重复挂角标
+    const showNoteBadge =
+      normalizedPlain.includes(normalizedHl) || normalizedHl.endsWith(normalizeHighlightWhitespace(matchText));
+    resolvedPairs.push({ hl, matchText, showNoteBadge });
+  }
+
+  if (resolvedPairs.length === 0) {
     return renderTextSegmentWithJumps(text, bibliography, t);
   }
 
-  const sortedHls = [...paraHighlights].sort((a, b) => b.text.length - a.text.length);
+  const sortedPairs = [...resolvedPairs].sort((a, b) => b.matchText.length - a.matchText.length);
   const escapeRegExp = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   
   const buildTagInsensitiveRegexStr = (hlText: string) => {
@@ -345,7 +358,7 @@ export function renderTextWithHighlightsAndCitations(
     return wordPatterns.join('\\s*(?:<[^>]+>)*\\s*');
   };
 
-  const pattern = new RegExp('(' + sortedHls.map(h => buildTagInsensitiveRegexStr(h.text)).join('|') + ')', 'gi');
+  const pattern = new RegExp('(' + sortedPairs.map(p => buildTagInsensitiveRegexStr(p.matchText)).join('|') + ')', 'gi');
 
   const parts = text.split(pattern);
   const resultNodes: ReactNode[] = [];
@@ -354,34 +367,39 @@ export function renderTextWithHighlightsAndCitations(
     const part = parts[i];
     if (!part) continue;
 
-    const matchedHl = sortedHls.find(h => {
-      const regex = new RegExp('^' + buildTagInsensitiveRegexStr(h.text) + '$', 'i');
+    const matchedPair = sortedPairs.find(p => {
+      const regex = new RegExp('^' + buildTagInsensitiveRegexStr(p.matchText) + '$', 'i');
       return regex.test(part);
     });
 
-    if (matchedHl) {
+    if (matchedPair) {
+      const matchedHl = matchedPair.hl;
+      const isTempExplain = matchedHl.id === '__ai_explain_active__';
       const colorsMap = {
         yellow: 'bg-amber-100 dark:bg-amber-950/40 border-b-2 border-amber-400/80 text-foreground',
         green: 'bg-emerald-100 dark:bg-emerald-950/40 border-b-2 border-emerald-400/80 text-foreground',
         blue: 'bg-sky-100 dark:bg-sky-950/40 border-b-2 border-sky-400/80 text-foreground',
         purple: 'bg-purple-100 dark:bg-purple-950/40 border-b-2 border-purple-400/80 text-foreground'
       };
-      const colorClass = colorsMap[matchedHl.color] || colorsMap.yellow;
+      const colorClass = isTempExplain
+        ? colorsMap.yellow
+        : (colorsMap[matchedHl.color] || colorsMap.yellow);
 
       resultNodes.push(
         <span
           key={`hl-${matchedHl.id}-${i}`}
-          className={`${colorClass} cursor-pointer hover:opacity-90 transition-all px-0.5 rounded-sm relative inline group/hl`}
-          onClick={(e) => {
+          data-highlight-id={matchedHl.id}
+          className={`${colorClass} ${isTempExplain ? '' : 'cursor-pointer hover:opacity-90'} transition-all px-0.5 rounded-sm relative inline group/hl`}
+          onClick={isTempExplain ? undefined : (e) => {
             e.stopPropagation();
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
             onHighlightClick(matchedHl, rect);
           }}
-          title={matchedHl.note ? t('renderer.annotation', { note: matchedHl.note }) : t('renderer.highlightHint')}
+          title={isTempExplain ? undefined : (matchedHl.note ? t('renderer.annotation', { note: matchedHl.note }) : t('renderer.highlightHint'))}
         >
           {renderFormattedContent(part)}
-          {matchedHl.note && (
-            <span className="inline-flex items-center ml-0.5 select-none text-[9px] bg-amber-500/20 border border-amber-500/40 text-amber-600 rounded px-0.5 font-sans leading-none transform scale-90 origin-left">
+          {matchedHl.note && matchedPair.showNoteBadge && (
+            <span className="inline-flex items-center ml-1 select-none text-[9px] bg-amber-500/20 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded px-1 py-0.5 font-sans leading-none align-middle">
               {t('renderer.noteBadge')}
             </span>
           )}

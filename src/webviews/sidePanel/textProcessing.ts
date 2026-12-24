@@ -291,3 +291,46 @@ export function classifyParagraphs(
     return 'body';
   });
 }
+
+export function normalizeHighlightWhitespace(str: string): string {
+  return str.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * 计算一条高亮记录（可能落在单句内，也可能跨越多句）在当前句子纯文本中应当高亮的片段。
+ * 返回 null 表示当前句子未命中该高亮。
+ */
+export function resolveHighlightSegmentText(segmentPlain: string, highlightText: string): string | null {
+  const seg = normalizeHighlightWhitespace(segmentPlain);
+  const hl = normalizeHighlightWhitespace(highlightText);
+  if (!seg || !hl) return null;
+
+  // 1. 单句内完整包含高亮文本
+  if (seg.includes(hl)) {
+    return hl;
+  }
+
+  // 2. 跨句高亮：当前整句被包含在用户选区内
+  if (hl.length > seg.length && hl.includes(seg)) {
+    return seg;
+  }
+
+  // 3. 跨句高亮起始句：当前句尾部 == 高亮开头（要求至少 3 个字符，防止单字母误匹配）
+  const maxOverlap = Math.min(seg.length, hl.length);
+  for (let len = maxOverlap; len >= 3; len--) {
+    const suffix = seg.slice(seg.length - len);
+    if (hl.startsWith(suffix)) {
+      return suffix;
+    }
+  }
+
+  // 4. 跨句高亮结束句：当前句头部 == 高亮结尾
+  for (let len = maxOverlap; len >= 3; len--) {
+    const prefix = seg.slice(0, len);
+    if (hl.endsWith(prefix)) {
+      return prefix;
+    }
+  }
+
+  return null;
+}

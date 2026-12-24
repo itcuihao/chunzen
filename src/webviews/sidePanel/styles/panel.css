@@ -1044,6 +1044,7 @@ html body.theme-dark {
 }
 
 html body.theme-light {
+  color-scheme: light;
   --bg: #FAF7F0; /* Spring Cicada warm cream */
   --bg-section: #f5efe4;
   --bg-hover: #ebe3d5;

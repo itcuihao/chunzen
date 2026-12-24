@@ -10,7 +10,8 @@ import {
   preprocessLinks,
   protectTextWithPlaceholders,
   splitTableCells,
-  classifyParagraphs
+  classifyParagraphs,
+  resolveHighlightSegmentText
 } from '../src/webviews/sidePanel/textProcessing.ts';
 
 test('protectMathAndCitations: 公式与引用被替换为占位符，可无损还原', () => {
@@ -109,4 +110,25 @@ test('classifyParagraphs: 按字号与标题关键词回退判断', () => {
     { text: 'tiny footnote', fontSize: 8 }
   ]);
   assert.deepEqual(roles, ['body', 'body', 'body', 'title', 'heading', 'heading', 'small']);
+});
+
+test('resolveHighlightSegmentText: 支持单句、跨多句整段与跨句首尾片段匹配', () => {
+  const s1 = 'Hepatic fibroblasts comprise a distinct population.';
+  const s2 = 'However, their physiology is poorly understood.';
+  const s3 = 'By single-cell RNA sequencing, we identified Cd34+ and Dpt.';
+  const fullSelection = `${s1}  ${s2}\n${s3}`;
+
+  // 单句内匹配（含空白归一化）
+  assert.equal(resolveHighlightSegmentText(s2, 'physiology   is poorly'), 'physiology is poorly');
+
+  // 跨多句整段选择：每一句都能正确整句命中
+  assert.equal(resolveHighlightSegmentText(s1, fullSelection), s1);
+  assert.equal(resolveHighlightSegmentText(s2, fullSelection), s2);
+  assert.equal(resolveHighlightSegmentText(s3, fullSelection), s3);
+
+  // 跨两句半截选择：起始句命中尾部、结束句命中头部
+  const partialSelection = 'distinct population. However, their physiology';
+  assert.equal(resolveHighlightSegmentText(s1, partialSelection), 'distinct population.');
+  assert.equal(resolveHighlightSegmentText(s2, partialSelection), 'However, their physiology');
+  assert.equal(resolveHighlightSegmentText(s3, partialSelection), null);
 });

@@ -137,6 +137,7 @@ export const TranslationTab: FunctionComponent = () => {
   // Local state for highlights, notes, and AI explanation
   const [aiExplanation, setAiExplanation] = useState<{
     text: string;
+    paragraphId?: string;
     translation?: string;
     result?: string;
     notice?: string;
@@ -160,8 +161,9 @@ export const TranslationTab: FunctionComponent = () => {
   useEffect(() => {
     if (aiExplainResult) {
       if (aiExplanation && aiExplanation.text === aiExplainResult.text) {
-        setAiExplanation({
+        setAiExplanation((prev) => ({
           text: aiExplainResult.text,
+          paragraphId: prev?.paragraphId,
           translation: aiExplainResult.translation,
           result: aiExplainResult.explanation,
           noticeCode: aiExplainResult.noticeCode,
@@ -171,7 +173,7 @@ export const TranslationTab: FunctionComponent = () => {
           errorDetail: aiExplainResult.errorDetail,
           error: aiExplainResult.error,
           loading: false
-        });
+        }));
       }
     }
   }, [aiExplainResult]);
@@ -217,6 +219,7 @@ export const TranslationTab: FunctionComponent = () => {
     setAiGlossarySaved(false);
     setAiExplanation({
       text: selectedText,
+      paragraphId: selectedParaId ?? undefined,
       loading: true
     });
     postMessage({
@@ -226,6 +229,22 @@ export const TranslationTab: FunctionComponent = () => {
     setBubbleCoords(null);
     window.getSelection()?.removeAllRanges();
   };
+
+  // AI 学术释义面板打开期间，在正文对应段落临时高亮当前划词（关闭即自动消失，不落盘）
+  const displayHighlights = useMemo<SelectionHighlight[]>(() => {
+    if (!aiExplanation?.text || !aiExplanation.paragraphId) return highlights;
+    const tempHighlight: SelectionHighlight = {
+      id: '__ai_explain_active__',
+      pdfUri: activePdfUri || '',
+      pageNumber: currentPageText?.pageNumber || 1,
+      paragraphId: aiExplanation.paragraphId,
+      text: aiExplanation.text,
+      color: 'yellow',
+      note: '',
+      createdAt: 0
+    };
+    return [...highlights, tempHighlight];
+  }, [highlights, aiExplanation?.text, aiExplanation?.paragraphId, activePdfUri, currentPageText?.pageNumber]);
 
   const handleDeleteHighlight = (id: string) => {
     postMessage({
@@ -680,11 +699,11 @@ export const TranslationTab: FunctionComponent = () => {
           data-sentence-id={sent.id}
           className="translation-tab-sentence"
         >
-          {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, highlights, handleHighlightClick, t)}{' '}
+          {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, displayHighlights, handleHighlightClick, t)}{' '}
         </span>
       ));
     }
-    return renderTextWithHighlightsAndCitations(para.text, para.id, bibliography, highlights, handleHighlightClick, t);
+    return renderTextWithHighlightsAndCitations(para.text, para.id, bibliography, displayHighlights, handleHighlightClick, t);
   };
 
   const renderChineseParagraph = (
@@ -707,11 +726,11 @@ export const TranslationTab: FunctionComponent = () => {
           data-sentence-id={sent.id || undefined}
           className="translation-tab-sentence"
         >
-          {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, highlights, handleHighlightClick, t)}
+          {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, displayHighlights, handleHighlightClick, t)}
         </span>
       ));
     }
-    return renderTextWithHighlightsAndCitations(translation, para.id, bibliography, highlights, handleHighlightClick, t);
+    return renderTextWithHighlightsAndCitations(translation, para.id, bibliography, displayHighlights, handleHighlightClick, t);
   };
 
   const handleTranslatePage = () => {
@@ -1539,86 +1558,104 @@ export const TranslationTab: FunctionComponent = () => {
         {/* Selection Bubble (WeChat Read Capsule Menu) */}
         {bubbleCoords && (
           <div
-            className="absolute z-[1000] flex items-center bg-zinc-950 text-zinc-100 rounded-full shadow-xl text-[10px] font-bold cursor-pointer transition-all duration-150 transform -translate-x-1/2 scale-100 hover:scale-[1.02] select-none border border-zinc-800 divide-x divide-zinc-800/80 p-0.5"
+            className="absolute z-[1000] flex items-center whitespace-nowrap bg-zinc-950 text-zinc-100 rounded-full shadow-xl text-[11px] font-semibold cursor-pointer transition-all duration-150 transform -translate-x-1/2 scale-100 hover:scale-[1.02] select-none border border-zinc-800 divide-x divide-zinc-800/80 p-0.5"
             style={{
               left: `${bubbleCoords.x}px`,
               top: `${bubbleCoords.y}px`
             }}
+            onMouseDown={(e) => e.preventDefault()}
             onMouseUp={(e) => e.stopPropagation()}
           >
             {/* Action 1: Highlight */}
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 handleAddHighlight('yellow');
               }}
               title={t('selection.highlightTitle')}
-              className="px-3 py-1 flex items-center gap-1 text-zinc-300 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
+              className="px-2.5 py-1 flex items-center gap-1 whitespace-nowrap shrink-0 text-zinc-200 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
             >
-              <Highlighter className="w-3.5 h-3.5" />
+              <Highlighter className="w-3.5 h-3.5 shrink-0" />
               <span>{t('selection.highlight')}</span>
             </button>
 
             {/* Action 2: Add Note */}
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 handleAddNoteFromBubble();
               }}
               title={t('selection.noteTitle')}
-              className="px-3 py-1 flex items-center gap-1 text-zinc-300 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
+              className="px-2.5 py-1 flex items-center gap-1 whitespace-nowrap shrink-0 text-zinc-200 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
             >
-              <MessageSquareText className="w-3.5 h-3.5" />
+              <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
               <span>{t('selection.note')}</span>
             </button>
 
             {/* Action 3: AI Explain */}
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 handleAiExplainFromBubble();
               }}
               title={t('selection.explainTitle')}
-              className="px-3 py-1 flex items-center gap-1 text-zinc-300 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
+              className="px-2.5 py-1 flex items-center gap-1 whitespace-nowrap shrink-0 text-zinc-200 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
               <span>{t('selection.explain')}</span>
             </button>
 
             {/* Action 5: Save Glossary */}
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 handleAddFromBubble();
               }}
               title={t('selection.glossaryTitle')}
-              className="px-3 py-1 flex items-center gap-1 text-zinc-300 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
+              className="px-2.5 py-1 flex items-center gap-1 whitespace-nowrap shrink-0 text-zinc-200 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5 shrink-0" />
               <span>{t('selection.glossary')}</span>
             </button>
 
             {/* Action 6: Copy Text */}
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                navigator.clipboard.writeText(selectedText);
+                const textToCopy = selectedText;
+                if (navigator.clipboard?.writeText) {
+                  navigator.clipboard.writeText(textToCopy).catch(() => {
+                    const ta = document.createElement('textarea');
+                    ta.value = textToCopy;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    try { document.execCommand('copy'); } catch { /* ignore */ }
+                    document.body.removeChild(ta);
+                  });
+                }
                 setBubbleCoords(null);
                 window.getSelection()?.removeAllRanges();
               }}
               title={t('selection.copyTitle')}
-              className="px-3 py-1 flex items-center gap-1 text-zinc-300 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
+              className="px-2.5 py-1 flex items-center gap-1 whitespace-nowrap shrink-0 text-zinc-200 hover:text-primary active:scale-95 transition-all duration-150 cursor-pointer border-0 bg-transparent font-sans"
             >
-              <Copy className="w-3.5 h-3.5" />
+              <Copy className="w-3.5 h-3.5 shrink-0" />
               <span>{t('selection.copy')}</span>
             </button>
           </div>
         )}
 
-        {/* Highlight Action Picker (Color, Note, Delete) */}
+        {/* Highlight Action Picker (Note Preview, Color, Edit Note, Delete) */}
         {activeHighlightAction && (
           <div
-            className="absolute z-[1010] flex flex-col bg-zinc-950 text-zinc-100 rounded-lg shadow-xl text-[10px] font-bold p-2 border border-zinc-800 select-none animate-in fade-in duration-100 font-sans"
+            className="absolute z-[1010] flex flex-col bg-zinc-950 text-zinc-100 rounded-lg shadow-xl text-[10px] font-bold p-2.5 border border-zinc-800 select-none animate-in fade-in duration-100 font-sans max-w-[280px]"
             style={{
               left: `${activeHighlightAction.rect.x}px`,
               top: `${activeHighlightAction.rect.y}px`,
@@ -1627,6 +1664,11 @@ export const TranslationTab: FunctionComponent = () => {
             }}
             onClick={(e) => e.stopPropagation()}
           >
+            {activeHighlightAction.highlight.note && (
+              <div className="mb-2 pb-2 border-b border-zinc-800/80 max-h-28 overflow-y-auto subtle-scrollbar text-[11px] font-normal text-zinc-100 leading-relaxed whitespace-pre-wrap break-words select-text">
+                {activeHighlightAction.highlight.note}
+              </div>
+            )}
             <div className="flex gap-2 justify-center mb-1.5 pb-1.5 border-b border-zinc-800/80">
               {(['yellow', 'green', 'blue', 'purple'] as const).map(color => (
                 <button
@@ -1641,16 +1683,16 @@ export const TranslationTab: FunctionComponent = () => {
                 />
               ))}
             </div>
-            <div className="flex gap-1.5 items-center">
+            <div className="flex gap-1.5 items-center justify-center whitespace-nowrap">
               <button
                 onClick={() => {
                   setNoteEditingHlId(activeHighlightAction.highlight.id);
                   setNoteText(activeHighlightAction.highlight.note || '');
                   setActiveHighlightAction(null);
                 }}
-                className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-200 cursor-pointer flex items-center gap-1 border-0"
+                className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-200 cursor-pointer flex items-center gap-1 border-0 whitespace-nowrap"
               >
-                <MessageSquareText className="w-2.5 h-2.5" />
+                <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
                 <span>{t('highlightPicker.note')}</span>
               </button>
               <button
