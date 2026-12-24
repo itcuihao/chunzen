@@ -20,14 +20,15 @@ export class ConfigService {
   private resolveEffectiveTargetLanguage(cfg: vscode.WorkspaceConfiguration): TargetLanguage {
     const inspected = typeof cfg.inspect === 'function' ? cfg.inspect<string>('targetLanguage') : undefined;
     if (inspected && typeof inspected === 'object') {
-      const explicit =
-        inspected.globalValue !== undefined && inspected.globalValue !== null
-          ? inspected.globalValue
-          : inspected.workspaceValue !== undefined && inspected.workspaceValue !== null
-            ? inspected.workspaceValue
-            : inspected.workspaceFolderValue !== undefined && inspected.workspaceFolderValue !== null
-              ? inspected.workspaceFolderValue
-              : undefined;
+      const explicitCandidates = [
+        inspected.workspaceFolderLanguageValue,
+        inspected.workspaceFolderValue,
+        inspected.workspaceLanguageValue,
+        inspected.workspaceValue,
+        inspected.globalLanguageValue,
+        inspected.globalValue
+      ];
+      const explicit = explicitCandidates.find((v) => v !== undefined && v !== null);
       if (explicit !== undefined) return normalizeTargetLanguage(explicit);
       return resolveTargetLanguageFromLocale(vscode.env?.language);
     }

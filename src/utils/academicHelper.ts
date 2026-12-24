@@ -142,41 +142,43 @@ export interface AuthorYearCitation {
  */
 export function parseAuthorYearCitations(text: string): AuthorYearCitation[] {
   const result: AuthorYearCitation[] = [];
-  const authorMatch = text.match(/\b([A-Z][a-zA-Z\u00C0-\u017F-]+)(?:\s+et\s+al\.|\s+等|\s+and\s+[A-Z][a-zA-Z\u00C0-\u017F-]+)?(?:,\s*|，\s*)/i);
+  const authorMatch = text.match(
+    /\b([A-Z][a-zA-Z\u00C0-\u017F-]+)(?:\s+et\s+al\.|\s+等|\s+(?:and|&)\s+[A-Z][a-zA-Z\u00C0-\u017F-]+)?(?:,\s*|，\s*|\s+\()/i
+  );
   if (!authorMatch) return result;
 
   const author = authorMatch[1].toLowerCase();
   const rest = text.slice((authorMatch.index ?? 0) + authorMatch[0].length);
 
-  const yearRegex = /\b(18\d{2}|19\d{2}|20\d{2})([a-z])?\b/gi;
+  // Parse each year together with any immediately following comma-separated suffix letters (e.g. "2019a, b, 2020")
+  const yearWithSuffixesRegex = /\b(18\d{2}|19\d{2}|20\d{2})([a-z])?((?:\s*,\s*[a-z](?=$|[\s;,)\]]))*)/gi;
   let m: RegExpExecArray | null;
-  let lastYear = '';
 
-  while ((m = yearRegex.exec(rest)) !== null) {
+  while ((m = yearWithSuffixesRegex.exec(rest)) !== null) {
     const yearBase = m[1];
-    const suffix = m[2] || '';
-    lastYear = yearBase;
-    const year = `${yearBase}${suffix}`.toLowerCase();
-    result.push({
-      author,
-      year,
-      key: `${author}-${year}`,
-      rawText: m[0]
-    });
-  }
-
-  if (lastYear) {
-    const shortSuffixRegex = /(?:,\s*|\s+)([a-z])\b/gi;
-    let sm: RegExpExecArray | null;
-    while ((sm = shortSuffixRegex.exec(rest)) !== null) {
-      const suffix = sm[1].toLowerCase();
-      if (suffix.length === 1 && !result.some(r => r.year === `${lastYear}${suffix}`)) {
-        result.push({
-          author,
-          year: `${lastYear}${suffix}`,
-          key: `${author}-${lastYear}${suffix}`,
-          rawText: sm[1]
-        });
+    const firstSuffix = (m[2] || '').toLowerCase();
+    const year = `${yearBase}${firstSuffix}`;
+    if (!result.some(r => r.year === year)) {
+      result.push({
+        author,
+        year,
+        key: `${author}-${year}`,
+        rawText: `${yearBase}${m[2] || ''}`
+      });
+    }
+    const extraList = m[3] || '';
+    if (extraList) {
+      const letters = extraList.match(/[a-z]/gi) || [];
+      for (const letter of letters) {
+        const extraYear = `${yearBase}${letter.toLowerCase()}`;
+        if (!result.some(r => r.year === extraYear)) {
+          result.push({
+            author,
+            year: extraYear,
+            key: `${author}-${extraYear}`,
+            rawText: letter
+          });
+        }
       }
     }
   }

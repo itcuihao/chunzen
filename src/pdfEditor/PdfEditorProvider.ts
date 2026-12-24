@@ -512,7 +512,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
 
   /** 目标语言有效值变更：清空所有 PDF viewer 页翻译缓存（会话译文与 runId 已由 SidePanel 统一清理） */
   public handleTargetLanguageChanged(snapshot: LanguageSnapshot): void {
-    for (const panel of this.webviews.values()) {
+    for (const panel of this.panelUris.keys()) {
       panel.webview.postMessage({
         type: 'clear-translations',
         targetLanguage: snapshot.targetLanguage,
@@ -549,12 +549,14 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     if (!panel || !pdfUri) {
       logWarn(`[PageTranslate] 跳过翻译请求（无活跃 PDF 编辑器） page=${pageNumber}`);
       vscode.window.showWarningMessage('未检测到活动的 PDF 编辑器，请确保 PDF 编辑器处于打开状态。');
+      this.sidePanel.clearPageTranslationLoading(pageNumber);
       return;
     }
     const key = pdfUri.toString();
     const session = this.sessionStore.get(key);
-    if (!session || !matchesSessionPageRequest(key, requestPdfUri, session.lastPageText, pageNumber, paragraphs)) {
+    if (!session || paragraphs.length === 0 || !matchesSessionPageRequest(key, requestPdfUri, session.lastPageText, pageNumber, paragraphs)) {
       logWarn(`[PageTranslate] 跳过翻译请求（来源文档或页面段落不匹配） page=${pageNumber}`);
+      this.sidePanel.clearPageTranslationLoading(pageNumber);
       return;
     }
 
@@ -646,7 +648,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
 
   public syncLayoutConfigToAllViewers(): void {
     const layoutConfig = this.configService.getLayoutConfig();
-    for (const panel of this.webviews.values()) {
+    for (const panel of this.panelUris.keys()) {
       panel.webview.postMessage({
         type: 'layout-config',
         config: layoutConfig

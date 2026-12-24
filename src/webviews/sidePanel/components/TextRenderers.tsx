@@ -30,6 +30,7 @@ function citationInteractionProps(key: string) {
       const el = e.currentTarget;
       const timer = setTimeout(() => {
         citationHoverTimers.delete(key);
+        if (!el.isConnected) return;
         const rect = el.getBoundingClientRect();
         dispatchCitationPopoverOpen({
           key,
@@ -337,10 +338,9 @@ export function renderTextWithHighlightsAndCitations(
   const escapeRegExp = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   
   const buildTagInsensitiveRegexStr = (hlText: string) => {
-    const escaped = escapeRegExp(hlText);
-    const words = escaped.split(/\s+/);
+    const words = hlText.trim().split(/\s+/);
     const wordPatterns = words.map(w => {
-      return w.split('').map(char => escapeRegExp(char)).join('(?:<[^>]+>)*');
+      return [...w].map(char => escapeRegExp(char)).join('(?:<[^>]+>)*');
     });
     return wordPatterns.join('\\s*(?:<[^>]+>)*\\s*');
   };

@@ -46,14 +46,14 @@ test('breadcrumbs: 宿主读取并监听 breadcrumbs.enabled，经 init-state �
   assert.ok(!/handleExternalTargetLanguageChange|syncUiLanguageState|trimCache|clearCache/.test(branchBody));
 });
 
-test('breadcrumbs: 侧边栏 store/App 存储更新，TabBar 做 22px/0px 补偿', () => {
+test('breadcrumbs: 侧边栏 store/App 保持状态同步，TabBar 固定 44px 与左侧 PDF 工具栏对齐', () => {
   assert.match(store, /breadcrumbsEnabled:\s*boolean/);
-  assert.match(store, /breadcrumbsEnabled:\s*true/);
+  assert.match(store, /breadcrumbsEnabled:\s*false/);
   assert.match(store, /setBreadcrumbsEnabled/);
   assert.match(app, /case 'breadcrumbs-changed':\s*\n\s*setBreadcrumbsEnabled\(msg\.enabled\)/);
   assert.match(app, /msg\.breadcrumbsEnabled/);
-  assert.match(tabBar, /paddingTop:\s*breadcrumbsEnabled \?\s*'22px'\s*:\s*'0px'/);
-  assert.match(tabBar, /boxSizing:\s*'border-box'/);
+  assert.match(tabBar, /h-\[44px\]/);
+  assert.ok(!/22px/.test(tabBar), 'CustomEditor 无面包屑栏，TabBar 不应额外加 22px paddingTop');
 });
 
 test('compact-bilingual: 翻译页收紧间距、卡片 p-4、单行控件、去掉装饰英文页眉', () => {

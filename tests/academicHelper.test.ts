@@ -32,6 +32,19 @@ test('parseAuthorYearCitations 解析单作者与多年份复合引用', () => {
   assert.equal(letterSuffix.length, 2);
   assert.equal(letterSuffix[0].key, 'doe-2020a');
   assert.equal(letterSuffix[1].key, 'doe-2020b');
+
+  // 后缀必须绑定紧邻年份而非最后一个年份，且不误匹配普通单字母词或 "p. 12"
+  const multiYearSuffix = parseAuthorYearCitations('Smith, 2019a, b, 2020');
+  assert.deepEqual(multiYearSuffix.map(c => c.key), ['smith-2019a', 'smith-2019b', 'smith-2020']);
+
+  const withPage = parseAuthorYearCitations('Smith, 2020, p. 12');
+  assert.deepEqual(withPage.map(c => c.key), ['smith-2020']);
+
+  // 支持 narrative 格式 "Dobie et al. (2019)" 与 "&" 双作者
+  const narrative = parseAuthorYearCitations('Dobie et al. (2019)');
+  assert.deepEqual(narrative.map(c => c.key), ['dobie-2019']);
+  const ampersand = parseAuthorYearCitations('Lee & Kim, 2021');
+  assert.deepEqual(ampersand.map(c => c.key), ['lee-2021']);
 });
 
 test('parseCitationKeys 对超大范围展开有界保护', () => {

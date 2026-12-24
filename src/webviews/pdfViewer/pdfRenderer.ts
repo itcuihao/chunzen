@@ -81,6 +81,13 @@ export interface HorizontalRule {
   thickness: number;
 }
 
+export interface ImageRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** A paragraph/heading boundary derived from marked-content tags */
 export interface ParagraphBoundary {
   /** Indices into the flat `items` array (inclusive start, exclusive end) */
@@ -101,6 +108,8 @@ export interface RichTextContent {
   hasStructure: boolean;
   /** Horizontal separator rules detected from vector paths */
   horizontalRules: HorizontalRule[];
+  /** Raster/embedded figure bounding boxes detected from PDF paintImageXObject ops */
+  imageRects?: ImageRect[];
   /** False when extracted with skipRules:true (e.g. background scan) */
   rulesExtracted?: boolean;
   styles?: Record<string, { fontFamily: string; ascent: number; descent: number }>;
@@ -302,13 +311,17 @@ export async function getPageText(
   // keep only the innermost one.
   const dedupedBoundaries = dedupBoundaries(paragraphBoundaries);
   const skipRules = options?.skipRules === true;
-  const horizontalRules = skipRules ? [] : await extractHorizontalRules(page, viewport);
+  const geometry = skipRules
+    ? { horizontalRules: [] as HorizontalRule[], imageRects: [] as ImageRect[] }
+    : await extractPageGeometry(page, viewport);
+  const { horizontalRules, imageRects } = geometry;
 
   console.log(
     `[ChunZen] getPageText: items=${items.length}`,
     `hasStructure=${hasStructure}`,
     `boundaries=${dedupedBoundaries.length}`,
-    `horizontalRules=${horizontalRules.length}`
+    `horizontalRules=${horizontalRules.length}`,
+    `imageRects=${imageRects.length}`
   );
 
   return {
@@ -316,6 +329,7 @@ export async function getPageText(
     paragraphBoundaries: dedupedBoundaries,
     hasStructure,
     horizontalRules,
+    imageRects,
     rulesExtracted: !skipRules,
     styles: (rawContent as any).styles || {},
     commonObjs: page.commonObjs
@@ -357,15 +371,53 @@ function mergeTransform(a: number[], b: number[]): number[] {
   return pdfjs().Util.transform(a, b);
 }
 
+function mergeAdjacentImageRects(rects: ImageRect[], gap: number): ImageRect[] {
+  if (rects.length <= 1) return rects;
+  const boxes = rects.map(r => ({ x1: r.x, y1: r.y, x2: r.x + r.width, y2: r.y + r.height }));
+  let mergedAny = true;
+  while (mergedAny) {
+    mergedAny = false;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        const overlapsX = a.x1 - gap <= b.x2 && b.x1 - gap <= a.x2;
+        const overlapsY = a.y1 - gap <= b.y2 && b.y1 - gap <= a.y2;
+        if (overlapsX && overlapsY) {
+          a.x1 = Math.min(a.x1, b.x1);
+          a.y1 = Math.min(a.y1, b.y1);
+          a.x2 = Math.max(a.x2, b.x2);
+          a.y2 = Math.max(a.y2, b.y2);
+          boxes.splice(j, 1);
+          mergedAny = true;
+          break;
+        }
+      }
+      if (mergedAny) break;
+    }
+  }
+  return boxes
+    .map(b => ({ x: b.x1, y: b.y1, width: b.x2 - b.x1, height: b.y2 - b.y1 }))
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
 export async function extractHorizontalRules(page: PdfPage, viewport?: PdfViewport): Promise<HorizontalRule[]> {
+  const { horizontalRules } = await extractPageGeometry(page, viewport);
+  return horizontalRules;
+}
+
+export async function extractPageGeometry(
+  page: PdfPage,
+  viewport?: PdfViewport
+): Promise<{ horizontalRules: HorizontalRule[]; imageRects: ImageRect[] }> {
   let operatorList: OperatorList | null = null;
   try {
     operatorList = await page.getOperatorList();
   } catch {
-    return [];
+    return { horizontalRules: [], imageRects: [] };
   }
   if (!operatorList || !Array.isArray(operatorList.fnArray) || !Array.isArray(operatorList.argsArray)) {
-    return [];
+    return { horizontalRules: [], imageRects: [] };
   }
 
   const localViewport = viewport || page.getViewport({ scale: 1 });
@@ -382,6 +434,14 @@ export async function extractHorizontalRules(page: PdfPage, viewport?: PdfViewpo
   const eoFillCode = OPS.eoFill;
   const clipCode = OPS.clip;
   const eoClipCode = OPS.eoClip;
+  const imageOpCodes = new Set(
+    [
+      OPS.paintImageXObject,
+      OPS.paintInlineImageXObject,
+      OPS.paintImageXObjectRepeat,
+      OPS.paintJpegXObject,
+    ].filter((v): v is number => typeof v === 'number')
+  );
 
   const stateStack: Array<{ ctm: number[]; lineWidth: number }> = [];
   let ctm = [...identity];
@@ -390,6 +450,7 @@ export async function extractHorizontalRules(page: PdfPage, viewport?: PdfViewpo
   let pendingLines: PathLine[] = [];
   let pendingBoxes: PathBox[] = [];
   const candidates: Array<{ x1: number; x2: number; y: number; thickness: number }> = [];
+  const rawImageRects: ImageRect[] = [];
 
   const flushPath = (strokeLike: boolean) => {
     if (!strokeLike) {
@@ -461,6 +522,29 @@ export async function extractHorizontalRules(page: PdfPage, viewport?: PdfViewpo
       }
       continue;
     }
+    if (imageOpCodes.has(fn)) {
+      const m = mergeTransform(viewportTransform, ctm);
+      const pts: Array<[number, number]> = [
+        [m[4], m[5]],
+        [m[0] + m[4], m[1] + m[5]],
+        [m[2] + m[4], m[3] + m[5]],
+        [m[0] + m[2] + m[4], m[1] + m[3] + m[5]],
+      ];
+      const minX = Math.max(0, Math.min(...pts.map(p => p[0])));
+      const maxX = Math.min(localViewport.width, Math.max(...pts.map(p => p[0])));
+      const minY = Math.max(0, Math.min(...pts.map(p => p[1])));
+      const maxY = Math.min(localViewport.height, Math.max(...pts.map(p => p[1])));
+      const w = maxX - minX;
+      const h = maxY - minY;
+      // Exclude tiny icons/logos and full-page scanned backgrounds
+      const isTooSmall = w < localViewport.width * 0.16 || h < localViewport.height * 0.06;
+      const isFullPageBg = w > localViewport.width * 0.96 && h > localViewport.height * 0.96;
+      if (Number.isFinite(w) && Number.isFinite(h) && !isTooSmall && !isFullPageBg) {
+        rawImageRects.push({ x: minX, y: minY, width: w, height: h });
+      }
+      continue;
+    }
+
     if (constructPathCode !== undefined && fn === constructPathCode) {
       const extracted = extractPathLines(args, ctm, viewportTransform, OPS);
       pendingLines.push(...extracted.lines);
@@ -522,5 +606,7 @@ export async function extractHorizontalRules(page: PdfPage, viewport?: PdfViewpo
     }
   }
 
-  return merged.filter(r => (r.x2 - r.x1) >= localViewport.width * 0.25);
+  const horizontalRules = merged.filter(r => (r.x2 - r.x1) >= localViewport.width * 0.25);
+  const imageRects = mergeAdjacentImageRects(rawImageRects, 12);
+  return { horizontalRules, imageRects };
 }

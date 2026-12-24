@@ -270,6 +270,7 @@ function WorkMeta({ work, t }: { work: CitationWork; t: (key: any, params?: Reco
 
 export const CitationPopover: FunctionComponent = () => {
   const { t } = useI18n();
+  const activePdfUri = useStore((state) => state.activePdfUri);
   const citationState = useStore((state) => state.citationState);
   const bibliographyEntries = useStore((state) => state.bibliographyEntries);
   const citationLlmNotice = useStore((state) => state.citationLlmNotice);
@@ -305,6 +306,18 @@ export const CitationPopover: FunctionComponent = () => {
   };
 
   useEffect(() => {
+    clearCloseTimer();
+    setOpen(null);
+    setExpandedText(false);
+    setLlmPending(false);
+  }, [activePdfUri]);
+
+  useEffect(() => {
+    setExpandedText(false);
+    setLlmPending(false);
+  }, [open?.key]);
+
+  useEffect(() => {
     const onOpen = (event: Event) => {
       const detail = (event as CustomEvent<CitationPopoverOpenDetail>).detail;
       if (!detail?.key) return;
@@ -312,10 +325,6 @@ export const CitationPopover: FunctionComponent = () => {
       setOpen((prev) => {
         // 已固定时，悬停不抢焦点；再次点击其他引用则切换固定目标
         if (prev?.pinned && !detail.pinned) return prev;
-        if (prev?.key !== detail.key) {
-          setExpandedText(false);
-          setLlmPending(false);
-        }
         return { key: detail.key, rect: detail.rect, pinned: !!detail.pinned };
       });
     };
@@ -436,6 +445,7 @@ export const CitationPopover: FunctionComponent = () => {
           )}
           {work.abstract && (
             <AbstractSection
+              key={open.key}
               abstract={work.abstract}
               showLabel={t('popover.abstractShow')}
               hideLabel={t('popover.abstractHide')}
@@ -595,6 +605,7 @@ function LocalTextBlock({
 
 export const CitationPanel: FunctionComponent = () => {
   const { t } = useI18n();
+  const activePdfUri = useStore((state) => state.activePdfUri);
   const citationState = useStore((state) => state.citationState);
   const bibliographyEntries = useStore((state) => state.bibliographyEntries);
   const citationLlmNotice = useStore((state) => state.citationLlmNotice);
@@ -605,6 +616,10 @@ export const CitationPanel: FunctionComponent = () => {
   const [sortDir, setSortDir] = useState<CitationSortDirection>('desc');
   const [llmPendingIndex, setLlmPendingIndex] = useState<number | null>(null);
   const { copiedKey, copyBibTeX } = useCopyFeedback();
+
+  useEffect(() => {
+    setLlmPendingIndex(null);
+  }, [activePdfUri]);
 
   useEffect(() => {
     if (citationLlmNotice) setLlmPendingIndex(null);
@@ -819,8 +834,8 @@ export const CitationPanel: FunctionComponent = () => {
     );
   };
 
-  const renderWorkCard = (work: CitationWork, idx: number) => {
-    const id = `${work.id}-${idx}`;
+  const renderWorkCard = (work: CitationWork) => {
+    const id = work.id;
     return (
       <article key={id} className="rounded-lg border border-border bg-card/20 p-3 flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-1.5">

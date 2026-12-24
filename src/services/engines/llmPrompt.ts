@@ -32,6 +32,7 @@ function targetLanguagePromptPhrase(lang: TargetLanguage): string {
   const normalized = normalizeTargetLanguage(lang);
   if (normalized === 'zh-CN') return '中文';
   const def = getTargetLanguageDefinition(normalized);
+  if (def.label === def.llmDescription) return def.label;
   return `${def.label}（${def.llmDescription}）`;
 }
 
@@ -43,10 +44,16 @@ export function renderPromptTemplate(template: string, targetLanguage: TargetLan
     .split('{{target_language}}').join(phrase);
 }
 
-/** 按目标语言生成默认翻译 system prompt；zh-CN 保持原有指令体验 */
+/** 按目标语言生成默认翻译 system prompt；zh-CN 保持原有指令体验，en 不假设源文为英文 */
 export function buildDefaultTranslationPrompt(targetLanguage: TargetLanguage = 'zh-CN'): string {
   const lang = normalizeTargetLanguage(targetLanguage);
   if (lang === 'zh-CN') return DEFAULT_TRANSLATION_SYSTEM_PROMPT;
+  if (lang === 'en') {
+    return renderPromptTemplate(
+      '你是一个学术论文翻译专家。请将以下学术句子翻译成{{targetLanguage}}，保持专业术语准确，语言简洁流畅。只输出翻译结果，不要解释。',
+      lang
+    );
+  }
   return renderPromptTemplate(TRANSLATION_SYSTEM_PROMPT_TEMPLATE, lang);
 }
 

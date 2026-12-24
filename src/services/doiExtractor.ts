@@ -11,10 +11,10 @@ export class DoiExtractor {
   private static ARXIV_NEW_REGEX = /(?:arxiv\s*:\s*|arxiv\.org\/(?:abs|pdf)\/)(\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}(?:v\d+)?)(?:\.pdf)?/i;
   // arXiv 旧式编号：math.GT/0309136, hep-th/9901001
   private static ARXIV_OLD_REGEX = /(?:arxiv\s*:\s*|arxiv\.org\/(?:abs|pdf)\/)([a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?)(?:\.pdf)?/i;
-  // 正文裸 arXiv ID（带版本或点号，避免误匹配普通年份）
-  private static ARXIV_BARE_REGEX = /\b(\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}(?:v\d+)?)\b/;
+  // 正文裸 arXiv ID（仅限 2007+ 年份格式，排除 DOI/URL 片段如 CVPR.2012.12345）
+  private static ARXIV_BARE_REGEX = /(?<![./\w])((?:0[7-9]|[1-9]\d)(?:0[1-9]|1[0-2])\.\d{4,5}(?:v\d+)?)\b/;
 
-  /** 规范化 DOI：去前缀（doi: / https://doi.org/ / dx.doi.org）、去空白与末尾标点 */
+  /** 规范化 DOI：去前缀（doi: / https://doi.org/ / dx.doi.org）、去空白与末尾标点（保留成对括号） */
   static normalizeDoi(input: string | undefined | null): string | undefined {
     if (typeof input !== 'string') return undefined;
     let value = input.trim();
@@ -29,28 +29,57 @@ export class DoiExtractor {
       // 保留原值
     }
     value = value.replace(/\s+/g, '');
-    value = value.replace(/[.,;)\]}>'"”’]+$/g, '');
     value = value.replace(/^[<([{"'“‘]+/, '');
+    // 先去常规句末标点，再仅剥离不成对的闭合括号（保留如 10.1016/S0140-6736(00)02000-0）
+    let prev = '';
+    while (prev !== value) {
+      prev = value;
+      value = value.replace(/[.,;>'"”’]+$/g, '');
+      const pairs: Array<[string, string]> = [['(', ')'], ['[', ']'], ['{', '}']];
+      for (const [open, close] of pairs) {
+        while (value.endsWith(close)) {
+          const opens = (value.split(open).length - 1);
+          const closes = (value.split(close).length - 1);
+          if (closes > opens) {
+            value = value.slice(0, -1);
+          } else {
+            break;
+          }
+        }
+      }
+    }
     if (!/^10\.\d{4,9}\/\S+$/i.test(value)) return undefined;
     return value;
   }
 
-  /** 从文本中提取第一个 DOI 并规范化 */
+  /** 从文本中提取第一个有效 DOI 并规范化 */
   static extractDoi(text: string): string | undefined {
     if (!text) return undefined;
     this.DOI_REGEX.lastIndex = 0;
     const matches = text.match(this.DOI_REGEX);
     if (!matches) return undefined;
-    return this.normalizeDoi(matches[0]);
+    for (const candidate of matches) {
+      const normalized = this.normalizeDoi(candidate);
+      if (normalized) return normalized;
+    }
+    return undefined;
   }
 
-  /** 从文本中提取 arXiv ID（保留版本后缀如 v2；不包含 "arXiv:" 前缀） */
-  static extractArxivId(text: string): string | undefined {
+  /** 仅提取带显式 arXiv: 前缀或 arxiv.org 域名的 arXiv ID（用于 URL 场景，避免误匹配 DOI 数字） */
+  static extractExplicitArxivId(text: string): string | undefined {
     if (!text) return undefined;
     const newMatch = text.match(this.ARXIV_NEW_REGEX);
     if (newMatch?.[1]) return this.cleanArxivId(newMatch[1]);
     const oldMatch = text.match(this.ARXIV_OLD_REGEX);
     if (oldMatch?.[1]) return this.cleanArxivId(oldMatch[1]);
+    return undefined;
+  }
+
+  /** 从文本中提取 arXiv ID（保留版本后缀如 v2；不包含 "arXiv:" 前缀） */
+  static extractArxivId(text: string): string | undefined {
+    if (!text) return undefined;
+    const explicit = this.extractExplicitArxivId(text);
+    if (explicit) return explicit;
     const bareMatch = text.match(this.ARXIV_BARE_REGEX);
     if (bareMatch?.[1]) return this.cleanArxivId(bareMatch[1]);
     return undefined;

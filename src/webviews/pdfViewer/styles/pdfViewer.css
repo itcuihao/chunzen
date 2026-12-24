@@ -195,7 +195,7 @@ html, body {
   overscroll-behavior: contain;
   scroll-padding-top: 64px;
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
   align-items: flex-start;
   padding: 24px 16px;
   background: var(--bg);
@@ -211,6 +211,7 @@ html, body {
 #canvas-wrapper {
   position: relative;
   flex: 0 0 auto;
+  margin: 0 auto;
   box-shadow: 0 8px 40px rgba(0,0,0,0.5);
   border-radius: 4px;
   overflow: hidden;

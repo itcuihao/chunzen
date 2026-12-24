@@ -1,4 +1,5 @@
 import { customFetch } from '../utils/fetch';
+import { DoiExtractor } from './doiExtractor';
 
 export interface DoiMetadata {
   issn?: string;
@@ -84,13 +85,20 @@ export class DoiResolver {
     if (year) res.publishYear = String(year);
     const authors = msg['author'] || [];
     if (authors.length > 0) {
+      const formatAuthor = (a: any): string | undefined => {
+        if (!a || typeof a !== 'object') return undefined;
+        const full = `${a.given || ''} ${a.family || ''}`.trim();
+        if (full) return full;
+        if (typeof a.name === 'string' && a.name.trim()) return a.name.trim();
+        return undefined;
+      };
       const first = authors[0];
-      res.firstAuthor = first ? `${first.given || ''} ${first.family || ''}`.trim() : undefined;
+      res.firstAuthor = formatAuthor(first);
       if (first && Array.isArray(first.affiliation) && first.affiliation.length > 0) {
         res.firstAuthorAffiliation = first.affiliation[0]?.name;
       }
       const last = authors[authors.length - 1];
-      res.lastAuthor = last ? `${last.given || ''} ${last.family || ''}`.trim() : undefined;
+      res.lastAuthor = formatAuthor(last);
       if (last && Array.isArray(last.affiliation) && last.affiliation.length > 0) {
         res.lastAuthorAffiliation = last.affiliation[0]?.name;
       }
@@ -151,7 +159,7 @@ export class DoiResolver {
    * 将 DOI 解析为期刊和论文元数据
    */
   static async resolveDoi(doi: string): Promise<DoiMetadata> {
-    const cleanedDoi = doi.trim();
+    const cleanedDoi = DoiExtractor.normalizeDoi(doi) || doi.trim();
     if (!cleanedDoi) return {};
 
     try {

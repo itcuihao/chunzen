@@ -177,6 +177,10 @@ export const GlossaryTab: FunctionComponent = () => {
         </button>
         <button 
           onClick={() => {
+            setEditingTermId(null);
+            setSource('');
+            setTarget('');
+            setCategory('其他');
             setTargetLang(currentTargetLanguage);
             setShowEditor(true);
           }}

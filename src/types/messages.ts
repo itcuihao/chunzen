@@ -183,14 +183,29 @@ export interface SyncPanelHoverMessage {
   scroll?: boolean;
 }
 
-/** 宿主 → PDF 阅读器：界面语言变更（只影响文案，不触碰译文与页缓存） */
+/** 宿主 → PDF 阅读器消息联合类型 */
 export type ExtToPdfMessage =
   | UiLanguageChangedMessage
   | SyncPanelHoverMessage
   | SyncCitationsMessage
+  | CitationLlmResultMessage
   | { type: 'clear-translations'; targetLanguage?: TargetLanguage; languageEpoch?: number }
   | { type: 'layout-config'; config: unknown }
-  | { type: 'request-bibliography-extract'; extended?: boolean };
+  | { type: 'request-bibliography-extract'; extended?: boolean }
+  | { type: 'translate-page-paragraphs-loading'; pageNumber: number }
+  | {
+      type: 'translate-page-paragraphs-result';
+      pageNumber: number;
+      translations: Array<{ id: string; translatedText: string }>;
+      targetLanguage?: TargetLanguage;
+      languageEpoch?: number;
+    }
+  | { type: 'translate-page-paragraphs-error'; pageNumber: number; message: string }
+  | { type: 'trigger-page-text-extract'; layoutConfig?: unknown }
+  | { type: 'jump-to-page'; pageNumber: number; citationKey?: string; citationText?: string }
+  | { type: 'find-and-jump-to-caption'; query: string }
+  | { type: 'capture-figure-screenshot' }
+  | { type: 'get-pdf-pages-text'; requestId?: number; scope?: 'read' | 'all' | 'custom'; customRange?: string };
 
 export interface EnginesStatusMessage {
   type: 'engines-status';

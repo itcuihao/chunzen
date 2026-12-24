@@ -326,23 +326,13 @@ export class SidePanelProvider {
     const uriStr = typeof uri === 'string' ? (uri || undefined) : uri?.toString();
     const prevUri = this.sessionStore.getActivePdf();
     if (prevUri !== uriStr) {
-      // 若上一文档仍在展示导出进度，重载侧栏 Webview 以避免进度条残留到新文档
-      const shouldReloadPanel =
-        Boolean(this.panel) &&
-        this.displayedExportTask !== null &&
-        this.displayedExportTask.uri !== uriStr;
-      if (shouldReloadPanel) {
+      if (this.displayedExportTask !== null && this.displayedExportTask.uri !== uriStr) {
         this.displayedExportTask = null;
       }
 
       this.sessionStore.setActivePdf(uriStr);
       const session = uriStr ? this.sessionStore.getOrCreate(uriStr) : undefined;
-
-      if (shouldReloadPanel && this.panel) {
-        this.panel.webview.html = this.getHtml(this.panel.webview);
-      } else {
-        this.syncDocumentState(uriStr);
-      }
+      this.syncDocumentState(uriStr);
 
       if (uriStr && session && session.pendingExport !== null) {
         const pending = session.pendingExport;
@@ -749,6 +739,19 @@ export class SidePanelProvider {
     }
   }
 
+  /** 整页翻译请求被跳过时清理侧边栏加载态，避免永久卡在 loading */
+  clearPageTranslationLoading(pageNumber: number): void {
+    const snapshot = this.getLanguageSnapshot();
+    this.postMessage({
+      type: 'sync-page-translation',
+      pageNumber,
+      translations: [],
+      streaming: false,
+      targetLanguage: snapshot.targetLanguage,
+      languageEpoch: snapshot.languageEpoch
+    });
+  }
+
   updateTranslation(
     original: string,
     translated: string,
@@ -976,17 +979,25 @@ export class SidePanelProvider {
     ) {
       return;
     }
-    const onlineReferences = result.references?.items ?? [];
-    session.citationOnlineReferences = onlineReferences;
+    const latestLocalEntries = indexLocalBibliography(session.lastBibliography);
+    const hasFreshOnline = result.status === 'ok';
+    const onlineReferences = hasFreshOnline
+      ? (result.references?.items ?? [])
+      : (session.citationOnlineReferences ?? []);
+    if (hasFreshOnline) {
+      session.citationOnlineReferences = onlineReferences;
+    }
+    const prevState = session.lastCitationState;
+    const nextPaper = result.paper ?? (!hasFreshOnline ? prevState?.paper : undefined);
     const nextState: CitationDocumentState = {
       uri,
       runId,
       status: result.status,
-      ...(result.paper ? { paper: result.paper } : {}),
-      references: buildReferenceEntries(localEntries, onlineReferences, session.citationLocalLlm),
-      citedBy: result.citedBy?.items ?? [],
-      related: result.related?.items ?? [],
-      localBibliography: localEntries,
+      ...(nextPaper ? { paper: nextPaper } : {}),
+      references: buildReferenceEntries(latestLocalEntries, onlineReferences, session.citationLocalLlm),
+      citedBy: hasFreshOnline ? (result.citedBy?.items ?? []) : (prevState?.citedBy ?? []),
+      related: hasFreshOnline ? (result.related?.items ?? []) : (prevState?.related ?? []),
+      localBibliography: latestLocalEntries,
       ...(result.error ? { error: result.error } : {}),
       updatedAt: Date.now()
     };
@@ -1014,7 +1025,9 @@ export class SidePanelProvider {
     uri: string,
     result: { ok: boolean; key: string; index?: number; error?: string; errorCode?: 'no-llm' | 'llm-failed' }
   ): void {
-    this.postMessage({ type: 'citation-llm-result', ...result });
+    if (this.sessionStore.isActive(uri)) {
+      this.postMessage({ type: 'citation-llm-result', ...result });
+    }
     this.onCitationLlmResult?.(uri, result);
   }
 
@@ -1086,9 +1099,15 @@ export class SidePanelProvider {
         arxivId: parsed.arxivId,
         isRetracted: undefined
       };
+      const latestLocalEntries = indexLocalBibliography(session.lastBibliography);
+      const matchedLatest = latestLocalEntries.find(
+        (entry) => entry.key === target.key && entry.text === target.text
+      ) ?? latestLocalEntries.find((entry) => entry.index === target.index);
+      const resolvedIndex = matchedLatest?.index ?? target.index;
+      const workWithResolvedId: CitationWork = { ...work, id: `llm:${resolvedIndex}` };
       session.citationLocalLlm = {
         ...(session.citationLocalLlm || {}),
-        [String(target.index)]: work
+        [String(resolvedIndex)]: workWithResolvedId
       };
       const prev = session.lastCitationState;
       const nextState: CitationDocumentState = {
@@ -1096,10 +1115,10 @@ export class SidePanelProvider {
         runId: session.citationRunId,
         status: prev?.status ?? 'idle',
         ...(prev?.paper ? { paper: prev.paper } : {}),
-        references: buildReferenceEntries(localEntries, session.citationOnlineReferences ?? [], session.citationLocalLlm),
+        references: buildReferenceEntries(latestLocalEntries, session.citationOnlineReferences ?? [], session.citationLocalLlm),
         citedBy: prev?.citedBy ?? [],
         related: prev?.related ?? [],
-        localBibliography: localEntries,
+        localBibliography: latestLocalEntries,
         ...(prev?.error ? { error: prev.error } : {}),
         updatedAt: Date.now()
       };
@@ -1107,7 +1126,7 @@ export class SidePanelProvider {
       this.emitCitationLlmResult(uri, {
         ok: true,
         key,
-        index: target.index
+        index: resolvedIndex
       });
     } catch (err) {
       const cfg = this.configService.getAcademicDataConfig();

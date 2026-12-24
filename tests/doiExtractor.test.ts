@@ -27,4 +27,8 @@ test('extractArxivId 提取新旧编号与 arxiv.org 链接', () => {
   assert.equal(DoiExtractor.extractArxivId('arXiv:math.GT/0309136'), 'math.GT/0309136');
   assert.equal(DoiExtractor.extractArxivId('no arxiv here'), undefined);
   assert.equal(DoiExtractor.extract('doi: 10.1000/test arXiv:2301.12345').arxivId, '2301.12345');
+  assert.equal(DoiExtractor.extractExplicitArxivId('https://doi.org/10.1109/CVPR.2012.12345'), undefined);
+  assert.equal(DoiExtractor.extractArxivId('https://doi.org/10.1109/CVPR.2012.12345'), undefined);
+  assert.equal(DoiExtractor.normalizeDoi('10.1016/S0140-6736(00)02000-0'), '10.1016/S0140-6736(00)02000-0');
+  assert.equal(DoiExtractor.normalizeDoi('(10.1016/S0140-6736(00)02000-0)'), '10.1016/S0140-6736(00)02000-0');
 });

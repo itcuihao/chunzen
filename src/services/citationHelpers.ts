@@ -114,10 +114,10 @@ export function generateBibTeX(workOrEntry: CitationWork | CitationEntry): strin
     if (authors) fields.push(['author', authors]);
   }
   if (work.title) fields.push(['title', escapeBibTeX(work.title)]);
+  let isConference = false;
   if (work.venue) {
-    const venueKey = work.venue.toLowerCase().includes('conference') || work.venue.toLowerCase().includes('proceedings')
-      ? 'booktitle'
-      : 'journal';
+    isConference = work.venue.toLowerCase().includes('conference') || work.venue.toLowerCase().includes('proceedings');
+    const venueKey = isConference ? 'booktitle' : 'journal';
     fields.push([venueKey, escapeBibTeX(work.venue)]);
   }
   if (work.year !== undefined && Number.isFinite(work.year)) fields.push(['year', String(work.year)]);
@@ -125,12 +125,12 @@ export function generateBibTeX(workOrEntry: CitationWork | CitationEntry): strin
   if (work.issue) fields.push(['number', escapeBibTeX(work.issue)]);
   if (work.pages) fields.push(['pages', escapeBibTeX(work.pages)]);
   if (work.publisher) fields.push(['publisher', escapeBibTeX(work.publisher)]);
-  if (work.doi) fields.push(['doi', escapeBibTeX(work.doi)]);
+  if (work.doi) fields.push(['doi', work.doi.replace(/[\r\n]+/g, ' ').trim()]);
   if (work.arxivId) fields.push(['eprint', escapeBibTeX(work.arxivId)]);
   const url = work.pdfUrl || work.landingUrl;
-  if (url) fields.push(['url', escapeBibTeX(url)]);
+  if (url) fields.push(['url', url.replace(/[\r\n]+/g, '').trim()]);
 
-  const type = work.venue ? 'article' : 'misc';
+  const type = work.venue ? (isConference ? 'inproceedings' : 'article') : 'misc';
   const key = bibtexKeyFor(work);
   const body = fields.map(([name, value]) => `  ${name} = {${value}}`).join(',\n');
   return body ? `@${type}{${key},\n${body}\n}` : `@${type}{${key}\n}`;
@@ -154,8 +154,8 @@ function isPrivateHostname(hostname: string): boolean {
     if (a >= 224) return true;
   }
   if (host.includes(':')) {
-    // IPv6 literal: reject loopback, link-local (fe80::), unique-local (fc/fd)
-    if (/^(fe80|fc|fd)/i.test(host)) return true;
+    // IPv6 literal: reject loopback, link-local (fe80::), unique-local (fc/fd), IPv4-mapped (::ffff:)
+    if (/^(fe80|fc|fd)/i.test(host) || /^::ffff:/i.test(host)) return true;
   }
   if (!host.includes('.') && !host.includes(':')) return true;
   return false;

@@ -60,7 +60,8 @@ export type ParagraphSkipReason =
   | 'right-http-noise'
   | 'affiliation-footnote'
   | 'repeated-noise'
-  | 'table-image-replaced';
+  | 'table-image-replaced'
+  | 'figure-image-replaced';
 
 export interface LayoutHints {
   columnsCount?: number;
@@ -96,6 +97,7 @@ export type BlockType =
   | 'heading'
   | 'body'
   | 'table'
+  | 'figure'
   | 'figure-caption'
   | 'reference'
   | 'unknown';
@@ -257,8 +259,9 @@ export function buildTextLayer(
   }
 
   // Sort items: Y first (top-to-bottom), then X (left-to-right)
+  const LINE_THRESHOLD = Math.max(4, 4.2 * viewport.scale); // px scaled with viewport
   allItems.sort((a, b) => {
-    if (Math.abs(a.y - b.y) > 4) return a.y - b.y;
+    if (Math.abs(a.y - b.y) > LINE_THRESHOLD) return a.y - b.y;
     return a.x - b.x;
   });
 
@@ -266,7 +269,6 @@ export function buildTextLayer(
   const rawLines: ColLayoutItem[][] = [];
   let currentLine: ColLayoutItem[] = [];
   let currentY: number | null = null;
-  const LINE_THRESHOLD = 4; // px
 
   for (const item of allItems) {
     if (currentY === null || Math.abs(item.y - currentY) <= LINE_THRESHOLD) {
@@ -280,9 +282,57 @@ export function buildTextLayer(
   }
   if (currentLine.length) rawLines.push(currentLine.sort((a, b) => a.x - b.x));
 
+  // 2a. Absorb floating superscript/subscript-only lines (e.g. "+" in Cd34+, superscript citations "1,2")
+  // into their host text line so they never split paragraphs into fragments.
+  const absorbedLines: ColLayoutItem[][] = [];
+  const consumedLineIndices = new Set<number>();
+  for (let i = 0; i < rawLines.length; i++) {
+    if (consumedLineIndices.has(i)) continue;
+    const line = rawLines[i];
+    const lineMaxH = Math.max(...line.map(it => it.height));
+    const lineAvgY = line.reduce((s, it) => s + it.y, 0) / line.length;
+    const lineText = line.map(it => it.str).join('').trim();
+    const isShortScriptCandidate =
+      line.length <= 4 &&
+      lineText.length <= 16 &&
+      !/[.!?。！？]$/.test(lineText);
+
+    if (isShortScriptCandidate) {
+      // Prefer next line (superscript sits above baseline -> smaller y) or prev line (subscript sits below)
+      const tryAttach = (target: ColLayoutItem[] | undefined): boolean => {
+        if (!target || target.length === 0) return false;
+        const targetMaxH = Math.max(...target.map(it => it.height));
+        if (lineMaxH > targetMaxH * 0.85) return false;
+        const targetAvgY = target.reduce((s, it) => s + it.y, 0) / target.length;
+        const dy = Math.abs(targetAvgY - lineAvgY);
+        if (dy > Math.max(targetMaxH * 0.78, 5 * viewport.scale)) return false;
+        const targetMinX = Math.min(...target.map(it => it.x));
+        const targetMaxX = Math.max(...target.map(it => it.x + it.width));
+        const pad = Math.max(8 * viewport.scale, targetMaxH);
+        const allHorizontallyNear = line.every(it => it.x >= targetMinX - pad && it.x <= targetMaxX + pad);
+        if (!allHorizontallyNear) return false;
+        target.push(...line);
+        target.sort((a, b) => a.x - b.x);
+        return true;
+      };
+
+      const nextLine = i + 1 < rawLines.length ? rawLines[i + 1] : undefined;
+      if (nextLine && lineAvgY < nextLine[0].y && tryAttach(nextLine)) {
+        consumedLineIndices.add(i);
+        continue;
+      }
+      const prevLine = absorbedLines.length > 0 ? absorbedLines[absorbedLines.length - 1] : undefined;
+      if (prevLine && lineAvgY > prevLine[0].y && tryAttach(prevLine)) {
+        consumedLineIndices.add(i);
+        continue;
+      }
+    }
+    absorbedLines.push(line);
+  }
+
   // 2b. Filter out running headers and footers using content analysis
   const filteredRawLines: ColLayoutItem[][] = [];
-  for (const line of rawLines) {
+  for (const line of absorbedLines) {
     if (line.length === 0) continue;
     const lineStr = line.map(it => it.str).join(' ').trim();
     const lineY = line[0].y;
@@ -2029,10 +2079,8 @@ function composeFormattedLineText(items: ColLayoutItem[], styles: Record<string,
       gap <= gapThreshold ||
       /^[,.;:!?%)\]}]/.test(curText) ||
       /[([{]$/.test(prevText) ||
-      (curIsSup && !prevIsSup) ||
-      (curIsSub && !prevIsSub) ||
-      (!curIsSup && prevIsSup) ||
-      (!curIsSub && prevIsSub);
+      (curIsSup && !prevIsSup && gap <= Math.max(cur.height * 0.6, 4)) ||
+      (curIsSub && !prevIsSub && gap <= Math.max(cur.height * 0.6, 4));
 
     if (attachNoSpace) {
       text += formattedCur.text;
@@ -2244,6 +2292,14 @@ function canMergeBodyParagraph(prev: LogicalParagraph, cur: LogicalParagraph): b
   if ((prev.columnIndex ?? -1) !== (cur.columnIndex ?? -1)) return false;
   if (!prev.text.trim() || !cur.text.trim()) return false;
   if (isLikelyHeadingLikeLine(cur.text)) return false;
+
+  // Never merge paragraphs with a large font-size jump (e.g. 24pt Title + 9pt Authors)
+  const prevFont = prev.items.reduce((s, it) => s + it.height, 0) / (prev.items.length || 1);
+  const curFont = cur.items.reduce((s, it) => s + it.height, 0) / (cur.items.length || 1);
+  if (prevFont > 0 && curFont > 0) {
+    const ratio = Math.max(prevFont / curFont, curFont / prevFont);
+    if (ratio > 1.25) return false;
+  }
 
   const prevBottom = prev.items.reduce((m, it) => Math.max(m, it.y + it.height), Number.NEGATIVE_INFINITY);
   const curTop = cur.items.reduce((m, it) => Math.min(m, it.y), Number.POSITIVE_INFINITY);
@@ -2698,18 +2754,17 @@ function isRunningHeaderFooter(lineStr: string, lineY: number, viewportHeight: n
   if (/\bvol\.\s*\d+/i.test(trimmed) || /\bno\.\s*\d+/i.test(trimmed)) return true;
   if (/\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{4}\b/i.test(trimmed)) return true;
 
-  // 3. Short lines at the extreme edges (e.g., journal abbreviations like "Nat. Commun.")
+  // 3. Short lines at the extreme edges (e.g., journal running footers/headers like "Wang et al. Journal of Experimental Medicine S1")
   const isExtremeTop = lineY < viewportHeight * 0.05;
   const isExtremeBottom = lineY > viewportHeight * 0.95;
-  if ((isExtremeTop || isExtremeBottom) && trimmed.length < 40) {
+  if ((isExtremeTop || isExtremeBottom) && trimmed.length < 90 && !/[.!?。！？]$/.test(trimmed)) {
     return true;
   }
 
-  // 4. Journal running headers in top region (e.g. "circRNAs in cancer Patop and Kadener 127")
-  //    These contain article title + author names + trailing page number
-  if (isTopRegion && /\d{1,5}\s*$/.test(trimmed)) {
-    const withoutTrailingNum = trimmed.replace(/\d{1,5}\s*$/, '').trim();
-    if (withoutTrailingNum.length >= 10 && /[A-Z][a-z]/.test(withoutTrailingNum)) {
+  // 4. Journal running headers/footers with trailing page number (e.g. "circRNAs in cancer Patop 127", "... Medicine S1", "... 5 of 15")
+  if ((isTopRegion || isBottomRegion) && /(?:[sS]?\d{1,5}|\d+\s+of\s+\d+)\s*$/.test(trimmed)) {
+    const withoutTrailingNum = trimmed.replace(/(?:[sS]?\d{1,5}|\d+\s+of\s+\d+)\s*$/, '').trim();
+    if (withoutTrailingNum.length >= 8 && trimmed.length < 100 && /[A-Z][a-z]/.test(withoutTrailingNum)) {
       return true;
     }
   }

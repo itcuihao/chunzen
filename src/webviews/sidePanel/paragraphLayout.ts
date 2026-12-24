@@ -139,7 +139,8 @@ export function isCollapsibleNoiseSkip(para: AnnotatedPara | undefined): boolean
   return reason.includes('watermark')
     || reason.includes('http')
     || reason.includes('repeated-noise')
-    || reason.includes('table-image');
+    || reason.includes('table-image')
+    || reason.includes('figure-image');
 }
 
 export function previousSemanticParagraph(paragraphs: AnnotatedPara[], index: number): AnnotatedPara | undefined {

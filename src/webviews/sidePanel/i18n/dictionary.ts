@@ -18,6 +18,8 @@ export const zhCN = {
   'common.close': '关闭',
   'common.edit': '编辑',
   'common.delete': '删除',
+  'common.show': '显示',
+  'common.hide': '隐藏',
   'common.unsavedChanges': '有未保存的改动',
   'common.listSeparator': '、',
 
@@ -51,6 +53,7 @@ export const zhCN = {
   // ── Journal ──
   'journal.empty': '打开 PDF 后自动显示期刊信息',
   'journal.verified': '正常收录',
+  'journal.warning': '预警期刊',
   'journal.impactFactor': '影响因子',
   'journal.citations': '被引次数',
   'journal.jcr': 'JCR 分区',
@@ -482,6 +485,8 @@ export const en = {
   'common.close': 'Close',
   'common.edit': 'Edit',
   'common.delete': 'Delete',
+  'common.show': 'Show',
+  'common.hide': 'Hide',
   'common.unsavedChanges': 'Unsaved changes',
   'common.listSeparator': ', ',
 
@@ -515,6 +520,7 @@ export const en = {
   // ── Journal ──
   'journal.empty': 'Journal information appears automatically after opening a PDF',
   'journal.verified': 'Verified Indexing',
+  'journal.warning': 'Warning Journal',
   'journal.impactFactor': 'Impact Factor',
   'journal.citations': 'Citations',
   'journal.jcr': 'JCR Quartile',
@@ -630,7 +636,7 @@ export const en = {
   'glossary.editTitle': 'Edit Academic Term',
   'glossary.addTitle': 'Add Academic Term',
   'glossary.sourcePlaceholder': 'Source term (e.g. Self-Attention)',
-  'glossary.targetPlaceholder': 'Translation (e.g. 自注意力机制)',
+  'glossary.targetPlaceholder': 'Translation (e.g. Self-Attention Mechanism)',
   'glossary.targetLanguageLabel': 'Target language (term is applied only for this language)',
   'glossary.targetLanguageAria': 'Term target language',
   'glossary.update': 'Update',
@@ -906,7 +912,7 @@ export const en = {
   'inlineGlossary.source': 'Source Term',
   'inlineGlossary.target': 'Translation',
   'inlineGlossary.sourcePlaceholder': 'e.g. lncRNA',
-  'inlineGlossary.targetPlaceholder': 'e.g. 长链非编码RNA',
+  'inlineGlossary.targetPlaceholder': 'e.g. Long non-coding RNA',
   'inlineGlossary.categoryPlaceholder': 'Category (default: Academic Terms)',
 
   // ── Inline note form ──

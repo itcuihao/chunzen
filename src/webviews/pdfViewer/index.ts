@@ -1,6 +1,6 @@
 // PDF viewer webview entry point
 
-import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, renderPageToCanvas, getPageText, extractHorizontalRules } from './pdfRenderer';
+import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, ImageRect, HorizontalRule, renderPageToCanvas, getPageText, extractPageGeometry } from './pdfRenderer';
 import { buildTextLayer, Paragraph, LayoutHints } from './textLayer';
 import { createTranslator, type MessageKey, type MessageParams } from '../sidePanel/i18n/dictionary';
 import { DoiExtractor } from '../../services/doiExtractor';
@@ -224,13 +224,19 @@ async function renderCurrentPage() {
     if (epoch !== renderEpoch) return;
     pageRichContentCache.set(currentPage, items);
   } else if (items.rulesExtracted === false) {
-    const horizontalRules = await extractHorizontalRules(page);
+    const geometry = await extractPageGeometry(page);
     if (epoch !== renderEpoch) return;
-    items = { ...items, horizontalRules, rulesExtracted: true };
+    items = { ...items, horizontalRules: geometry.horizontalRules, imageRects: geometry.imageRects, rulesExtracted: true };
     pageRichContentCache.set(currentPage, items);
   }
 
-  // Scale horizontal rules for the current scale
+  // Scale horizontal rules and image rects for the current scale
+  const scaledImageRects: ImageRect[] = (items.imageRects || []).map(r => ({
+    x: r.x * scale,
+    y: r.y * scale,
+    width: r.width * scale,
+    height: r.height * scale
+  }));
   const renderedRichContent: RichTextContent = {
     ...items,
     horizontalRules: items.horizontalRules.map(r => ({
@@ -239,7 +245,8 @@ async function renderCurrentPage() {
       x2: r.x2 * scale,
       y: r.y * scale,
       thickness: r.thickness * scale
-    }))
+    })),
+    imageRects: scaledImageRects
   };
 
   const modelHints = await getLayoutHints(renderedRichContent, viewport);
@@ -250,11 +257,14 @@ async function renderCurrentPage() {
   });
   ensureParagraphHoverOverlay();
   applyRepeatedNoiseSkips(currentPage, newParagraphs, viewport.width, viewport.height);
-  injectTableImageFallback(newParagraphs, viewport);
+  injectFigureImageSnapshots(newParagraphs, viewport, scaledImageRects);
+  injectTableImageFallback(newParagraphs, viewport, renderedRichContent.horizontalRules);
 
   currentParagraphs = newParagraphs;
   activeHoverParagraphId = null;
   hideParagraphHoverOverlay();
+  clearPdfCitationHoverTimer();
+  hidePdfCitationPopover();
   annotateCitationSpans();
 
   // Retrieve cached translations for current page if available
@@ -660,15 +670,6 @@ function normalizeLayoutConfig(input: unknown): LayoutConfig {
     theme,
     renderScale
   };
-}
-
-function isLayoutConfigEqual(a: LayoutConfig, b: LayoutConfig): boolean {
-  return a.useModel === b.useModel
-    && a.modelEndpoint === b.modelEndpoint
-    && a.timeoutMs === b.timeoutMs
-    && a.hoverHighlightStyle === b.hoverHighlightStyle
-    && a.theme === b.theme
-    && a.renderScale === b.renderScale;
 }
 
 // Map renderScale preset to a supersample multiplier applied on top of devicePixelRatio.
@@ -1220,6 +1221,29 @@ textLayer.addEventListener('mouseleave', () => {
   vscode.postMessage({ type: 'pdf-hover' });
 });
 
+// Click a paragraph (or blank area within its box) on the PDF to center-scroll the side panel to it
+textLayer.addEventListener('click', (e) => {
+  const sel = window.getSelection()?.toString().trim();
+  if (sel) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest?.('span[data-citation-key]')) return;
+
+  let paragraphId = target?.closest?.<HTMLElement>('span[data-paragraph-id]')?.dataset.paragraphId;
+  if (!paragraphId) {
+    const layerRect = textLayer.getBoundingClientRect();
+    const px = e.clientX - layerRect.left;
+    const py = e.clientY - layerRect.top;
+    const hit = currentParagraphs.find(
+      p => !p.skipped && px >= p.x - 6 && px <= p.x + p.width + 6 && py >= p.y - 4 && py <= p.y + p.height + 4
+    );
+    paragraphId = hit?.id;
+  }
+  if (!paragraphId) return;
+
+  highlightPdfParagraph(paragraphId);
+  vscode.postMessage({ type: 'pdf-hover', id: paragraphId, scroll: true });
+});
+
 // Toolbar Event Listeners
 document.getElementById('btn-outline')?.addEventListener('click', () => {
   document.getElementById('outline-sidebar')?.classList.toggle('hidden');
@@ -1586,12 +1610,16 @@ function findTableLikeClusters(paragraphs: Paragraph[], viewport: PdfViewport): 
 
 function cropCanvasDataUrl(rect: Rect): string | null {
   // rect is in CSS pixels (matches paragraph/viewport coords); the canvas
-  // backing store is now at devicePixelRatio, so scale source coords up.
+  // backing store may be scaled by devicePixelRatio * renderScale multiplier.
+  const cssWidth = parseFloat(canvas.style.width) || canvas.clientWidth;
+  const cssHeight = parseFloat(canvas.style.height) || canvas.clientHeight;
   const dpr = window.devicePixelRatio || 1;
-  const sx = Math.max(0, Math.floor(rect.x * dpr));
-  const sy = Math.max(0, Math.floor(rect.y * dpr));
-  const sw = Math.max(1, Math.ceil(rect.width * dpr));
-  const sh = Math.max(1, Math.ceil(rect.height * dpr));
+  const scaleX = cssWidth > 0 ? canvas.width / cssWidth : dpr;
+  const scaleY = cssHeight > 0 ? canvas.height / cssHeight : dpr;
+  const sx = Math.max(0, Math.floor(rect.x * scaleX));
+  const sy = Math.max(0, Math.floor(rect.y * scaleY));
+  const sw = Math.max(1, Math.ceil(rect.width * scaleX));
+  const sh = Math.max(1, Math.ceil(rect.height * scaleY));
   if (sx >= canvas.width || sy >= canvas.height) return null;
   const cw = Math.min(sw, canvas.width - sx);
   const ch = Math.min(sh, canvas.height - sy);
@@ -1605,64 +1633,167 @@ function cropCanvasDataUrl(rect: Rect): string | null {
   return tmp.toDataURL('image/png');
 }
 
-function injectTableImageFallback(paragraphs: Paragraph[], viewport: PdfViewport): void {
-  const clusters = findTableLikeClusters(paragraphs, viewport);
-  if (clusters.length === 0) return;
-  let best = clusters[0];
-  let bestScore = -1;
-  for (const cluster of clusters) {
-    const paras = cluster.indices.map(i => paragraphs[i]);
-    const minY = Math.min(...paras.map(p => p.y));
-    const maxY = Math.max(...paras.map(p => p.y + p.height));
-    const cues = paras.reduce((sum, p) => {
-      const cleanText = p.text.replace(/<[^>]+>/g, '');
-      const lower = cleanText.toLowerCase();
-      let s = 0;
-      if (/^table\s*\d*/i.test(cleanText)) s += 4;
-      if (lower.includes('alias in circbase') || lower.includes('gene symbol')) s += 3;
-      if (/\[[0-9,\-–]+\]/.test(cleanText)) s += 1;
-      return sum + s;
-    }, 0);
-    const score = cues + paras.length * 0.4 - minY * 0.002 - (maxY - minY) * 0.001;
-    if (score > bestScore) {
-      bestScore = score;
-      best = cluster;
+function rectOverlapRatio(inner: Rect, outer: Rect): number {
+  const x1 = Math.max(inner.x, outer.x);
+  const y1 = Math.max(inner.y, outer.y);
+  const x2 = Math.min(inner.x + inner.width, outer.x + outer.width);
+  const y2 = Math.min(inner.y + inner.height, outer.y + outer.height);
+  if (x2 <= x1 || y2 <= y1) return 0;
+  const innerArea = Math.max(1, inner.width * inner.height);
+  return ((x2 - x1) * (y2 - y1)) / innerArea;
+}
+
+function injectFigureImageSnapshots(
+  paragraphs: Paragraph[],
+  viewport: PdfViewport,
+  imageRects: ImageRect[]
+): void {
+  if (!imageRects || imageRects.length === 0) return;
+
+  const captionRegex = /^(?:fig(?:ure)?\.?|extended\s+data\s+fig(?:ure)?\.?|supplementary\s+fig(?:ure)?\.?|table|图|表)\s*[sS]?\d+/i;
+  const sortedRects = [...imageRects].sort((a, b) => a.y - b.y || a.x - b.x);
+  const inserted: Array<{ insertBeforeY: number; para: Paragraph }> = [];
+
+  for (let i = 0; i < sortedRects.length; i++) {
+    const raw = sortedRects[i];
+    const pad = 4;
+    const x1 = Math.max(0, raw.x - pad);
+    const y1 = Math.max(0, raw.y - pad);
+    const x2 = Math.min(viewport.width, raw.x + raw.width + pad);
+    const y2 = Math.min(viewport.height, raw.y + raw.height + pad);
+    const rect: Rect = { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+    if (rect.width < viewport.width * 0.16 || rect.height < viewport.height * 0.06) continue;
+
+    const dataUrl = cropCanvasDataUrl(rect);
+    if (!dataUrl) continue;
+
+    // Suppress stray axis labels / legend fragments that sit inside the figure bitmap
+    for (const p of paragraphs) {
+      if (p.skipped || p.lineMarker) continue;
+      const clean = p.text.replace(/<[^>]+>/g, '').trim();
+      if (!clean || captionRegex.test(clean)) continue;
+      const overlap = rectOverlapRatio({ x: p.x, y: p.y, width: p.width, height: p.height }, rect);
+      if (overlap >= 0.65) {
+        p.skipped = true;
+        p.skipReason = 'figure-image-replaced';
+      }
+    }
+
+    inserted.push({
+      insertBeforeY: rect.y,
+      para: {
+        id: `figure-image-${currentPage}-${Math.round(rect.y)}-${i}`,
+        text: '',
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        fontSize: 12,
+        section: 'full',
+        blockType: 'figure',
+        skipped: false,
+        lineMarker: 'figure-image',
+        imageDataUrl: dataUrl,
+        imageAlt: `Figure snapshot page ${currentPage}`
+      }
+    });
+  }
+
+  // Insert from bottom to top so earlier indices remain valid
+  for (let k = inserted.length - 1; k >= 0; k--) {
+    const { insertBeforeY, para } = inserted[k];
+    const idx = paragraphs.findIndex(p => !p.skipped && p.y >= insertBeforeY);
+    if (idx >= 0) {
+      paragraphs.splice(idx, 0, para);
+    } else {
+      paragraphs.push(para);
     }
   }
+}
 
-  const targetParas = best.indices.map(i => paragraphs[i]);
-  const x1 = Math.max(0, Math.min(...targetParas.map(p => p.x)) - 12);
-  const y1 = Math.max(0, Math.min(...targetParas.map(p => p.y)) - 14);
-  const x2 = Math.min(viewport.width, Math.max(...targetParas.map(p => p.x + p.width)) + 12);
-  const y2 = Math.min(viewport.height, Math.max(...targetParas.map(p => p.y + p.height)) + 14);
-  const rect: Rect = { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
-  if (rect.width < viewport.width * 0.45 || rect.height < viewport.height * 0.08) return;
+function injectTableImageFallback(
+  paragraphs: Paragraph[],
+  viewport: PdfViewport,
+  horizontalRules: HorizontalRule[] = []
+): void {
+  const clusters = findTableLikeClusters(paragraphs, viewport);
+  if (clusters.length === 0) return;
 
-  const dataUrl = cropCanvasDataUrl(rect);
-  if (!dataUrl) return;
+  const existingImages: Rect[] = paragraphs
+    .filter(p => p.lineMarker === 'figure-image' || p.lineMarker === 'table-image')
+    .map(p => ({ x: p.x, y: p.y, width: p.width, height: p.height }));
 
-  for (const idx of best.indices) {
-    paragraphs[idx].skipped = true;
-    paragraphs[idx].skipReason = 'table-image-replaced';
+  const captionRegex = /^table\s*[sS]?\d*/i;
+  const pendingInsertions: Array<{ firstIdx: number; para: Paragraph }> = [];
+
+  for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
+    const cluster = clusters[cIdx];
+    const targetParas = cluster.indices.map(i => paragraphs[i]).filter(p => !p.skipped);
+    if (targetParas.length < 4) continue;
+
+    let x1 = Math.max(0, Math.min(...targetParas.map(p => p.x)) - 12);
+    let y1 = Math.max(0, Math.min(...targetParas.map(p => p.y)) - 14);
+    let x2 = Math.min(viewport.width, Math.max(...targetParas.map(p => p.x + p.width)) + 12);
+    let y2 = Math.min(viewport.height, Math.max(...targetParas.map(p => p.y + p.height)) + 14);
+
+    // Snap top/bottom to nearby academic 3-line table horizontal rules when present
+    for (const rule of horizontalRules) {
+      const ruleOverlapsX = rule.x2 >= x1 && rule.x1 <= x2;
+      if (!ruleOverlapsX) continue;
+      if (rule.y <= y1 + 14 && rule.y >= y1 - 24) {
+        y1 = Math.max(0, Math.min(y1, rule.y - 4));
+        x1 = Math.max(0, Math.min(x1, rule.x1 - 4));
+        x2 = Math.min(viewport.width, Math.max(x2, rule.x2 + 4));
+      }
+      if (rule.y >= y2 - 14 && rule.y <= y2 + 24) {
+        y2 = Math.min(viewport.height, Math.max(y2, rule.y + 4));
+        x1 = Math.max(0, Math.min(x1, rule.x1 - 4));
+        x2 = Math.min(viewport.width, Math.max(x2, rule.x2 + 4));
+      }
+    }
+
+    const rect: Rect = { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+    if (rect.width < viewport.width * 0.42 || rect.height < viewport.height * 0.06) continue;
+    if (existingImages.some(img => rectOverlapRatio(rect, img) >= 0.4 || rectOverlapRatio(img, rect) >= 0.4)) {
+      continue;
+    }
+
+    const dataUrl = cropCanvasDataUrl(rect);
+    if (!dataUrl) continue;
+
+    for (const idx of cluster.indices) {
+      const clean = paragraphs[idx].text.replace(/<[^>]+>/g, '').trim();
+      // Keep Table N caption translatable outside the image snapshot
+      if (captionRegex.test(clean)) continue;
+      paragraphs[idx].skipped = true;
+      paragraphs[idx].skipReason = 'table-image-replaced';
+    }
+
+    existingImages.push(rect);
+    pendingInsertions.push({
+      firstIdx: Math.min(...cluster.indices),
+      para: {
+        id: `table-image-${currentPage}-${Math.round(rect.y)}-${cIdx}`,
+        text: '',
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        fontSize: Math.max(10, targetParas[0]?.fontSize || 12),
+        section: 'full',
+        blockType: 'table',
+        skipped: false,
+        lineMarker: 'table-image',
+        imageDataUrl: dataUrl,
+        imageAlt: `Table snapshot page ${currentPage}`
+      }
+    });
   }
 
-  const firstIdx = Math.min(...best.indices);
-  const imagePara: Paragraph = {
-    id: `table-image-${currentPage}-${Math.round(rect.y)}`,
-    text: '',
-    x: rect.x,
-    y: rect.y,
-    width: rect.width,
-    height: rect.height,
-    fontSize: Math.max(10, targetParas[0]?.fontSize || 12),
-    section: 'full',
-    blockType: 'table',
-    skipped: false,
-    lineMarker: 'table-image',
-    imageDataUrl: dataUrl,
-    imageAlt: `Table snapshot page ${currentPage}`,
-  };
-  paragraphs.splice(firstIdx, 0, imagePara);
+  pendingInsertions.sort((a, b) => b.firstIdx - a.firstIdx);
+  for (const item of pendingInsertions) {
+    paragraphs.splice(item.firstIdx, 0, item.para);
+  }
 }
 
 // Receive messages from extension host
@@ -1709,10 +1840,14 @@ window.addEventListener('message', event => {
     }
     case 'layout-config': {
       const next = normalizeLayoutConfig(message.config);
-      const changed = !isLayoutConfigEqual(layoutConfig, next);
+      const needsRerender =
+        layoutConfig.useModel !== next.useModel ||
+        layoutConfig.modelEndpoint !== next.modelEndpoint ||
+        layoutConfig.timeoutMs !== next.timeoutMs ||
+        layoutConfig.renderScale !== next.renderScale;
       layoutConfig = next;
       applyTheme(layoutConfig.theme);
-      if (changed) {
+      if (needsRerender) {
         renderCurrentPage();
       }
       break;
@@ -1723,7 +1858,8 @@ window.addEventListener('message', event => {
         highlightPdfParagraph(message.id);
         // 悬停只同步高亮，仅点击触发（scroll === true）才滚动定位，避免鼠标滑过时页面乱跳
         if (message.scroll === true) {
-          const firstSpan = textLayer.querySelector(`span[data-paragraph-id="${message.id}"]`);
+          const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(message.id) : message.id.replace(/"/g, '\\"');
+          const firstSpan = textLayer.querySelector(`span[data-paragraph-id="${escapedId}"]`);
           if (firstSpan) {
             firstSpan.scrollIntoView({ behavior: 'smooth', block: 'center' });
           }
@@ -1746,6 +1882,7 @@ window.addEventListener('message', event => {
     }
     case 'get-pdf-pages-text': {
       const requestId = typeof message.requestId === 'number' ? message.requestId : undefined;
+      if (requestId === undefined) break;
       (async () => {
         if (!pdfDoc) {
           vscode.postMessage({
@@ -1819,6 +1956,9 @@ window.addEventListener('message', event => {
       break;
     }
     case 'citation-llm-result': {
+      if (pdfCitationPopoverState && message.key && pdfCitationPopoverState.key !== message.key) {
+        break;
+      }
       pdfCitationLlmPending = false;
       if (message.ok) {
         pdfCitationLlmNotice = null;
@@ -2082,7 +2222,7 @@ async function extractBibliography(extended = false) {
       const cleanText = p.text.replace(/<[^>]+>/g, '').trim();
       if (!cleanText) continue;
 
-      if (/^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes)\b/i.test(cleanText) && cleanText.length < 50) {
+      if (/^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes|参考文献)\b/i.test(cleanText) && cleanText.length < 50) {
         hasHeading = true;
         break;
       }
@@ -2103,7 +2243,8 @@ async function extractBibliography(extended = false) {
   const actualStartPage = refStartPage !== -1 ? refStartPage : Math.max(1, totalPages - 4);
   console.log(`[PDF Viewer] Extracting bibliography starting from page ${actualStartPage}`);
 
-  for (let pageNum = actualStartPage; pageNum <= totalPages; pageNum++) {
+  let reachedPostRefSection = false;
+  for (let pageNum = actualStartPage; pageNum <= totalPages && !reachedPostRefSection; pageNum++) {
     let items = pageRichContentCache.get(pageNum);
     if (!items) {
       try {
@@ -2124,11 +2265,25 @@ async function extractBibliography(extended = false) {
 
     for (const p of paragraphs) {
       if (p.skipped) continue;
-      const cleanText = p.text.replace(/<[^>]+>/g, '').trim();
+      const cleanText = p.text
+        .replace(/<[^>]+>/g, '')
+        .replace(/(https?:\/\/[^\s]*?)\s+(\.[a-z0-9/._-]+)/gi, '$1$2')
+        .trim();
       if (!cleanText) continue;
 
+      // Stop bibliography scan once a post-reference section begins (e.g. Supplemental material, Appendix)
+      if (
+        foundReferencesHeading &&
+        bibEntries.length > 0 &&
+        cleanText.length < 60 &&
+        /^(?:supplemental\s+material|supplementary\s+(?:material|information|data|figures?|tables?)|supporting\s+information|appendix\b|extended\s+data\b|acknowledg(?:e)?ments?\b|附录|致谢)/i.test(cleanText)
+      ) {
+        reachedPostRefSection = true;
+        break;
+      }
+
       // Check if this is references section heading
-      if (/^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes)\b/i.test(cleanText) && cleanText.length < 50) {
+      if (/^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes|参考文献)\b/i.test(cleanText) && cleanText.length < 50) {
         foundReferencesHeading = true;
         continue;
       }
@@ -2160,18 +2315,18 @@ async function extractBibliography(extended = false) {
       } else {
         // Match citation start (author-date Harvard format):
         // Split by the start of each bibliography entry if it is merged.
-        // Even if not merged, it will find matches.
-        const refStartRegex = /\b([A-Z][a-zA-Z\u00C0-\u017F-]+),\s+([A-Z]\.(?:\s*[A-Z]\.)*)/g;
+        const refStartRegex = /\b((?:(?:de|del|della|van|von|der|den|la|le|da|di|du)\s+)*[A-Z][a-zA-Z\u00C0-\u017F'-]+),\s+([A-Z]\.(?:\s*[A-Z]\.)*)/g;
         const matches: Array<{ index: number; author: string; initials: string }> = [];
         let match;
         while ((match = refStartRegex.exec(cleanText)) !== null) {
           const matchIndex = match.index;
           const prefix = cleanText.substring(0, matchIndex).trim();
           
-          // Co-author check: prefix ends with initials or "and"
-          const isCoAuthor = /[A-Z]\.?\s*$/i.test(prefix) || 
-                             /[A-Z]\.[A-Z]\.?\s*$/i.test(prefix) || 
-                             /\band\s*$/i.test(prefix);
+          // Co-author check: only treat as co-author if prefix ends with an uppercase initial (e.g. "A.,"), comma, "&", or "and"
+          const isCoAuthor =
+            prefix.length > 0 &&
+            (/(?:^|[\s,])(?:[A-Z]\.)+[,]?\s*$/.test(prefix) ||
+              /(?:,|&|\band)\s*$/i.test(prefix));
           
           if (!isCoAuthor) {
             matches.push({
@@ -2211,7 +2366,9 @@ async function extractBibliography(extended = false) {
             activeEntry.text = `${pendingRefPrefix} ${activeEntry.text}`.trim();
             pendingRefPrefix = '';
           }
-          activeEntry.text += ' ' + cleanText;
+          // Avoid inserting a space inside a line-broken URL/DOI (e.g. "https://doi" + ".org/...")
+          const sep = /https?:\/\/[^\s]*$/i.test(activeEntry.text) && /^\.[a-z0-9/]/i.test(cleanText) ? '' : ' ';
+          activeEntry.text += sep + cleanText;
         }
       }
     }

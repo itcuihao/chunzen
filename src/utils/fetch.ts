@@ -323,7 +323,12 @@ async function fetchWithManualRedirects(
     if (next.host !== initialHost) {
       throw new Error('Refusing cross-host redirect for sensitive request');
     }
-    for (const secret of collectQuerySecrets(next.toString())) mutableSecrets.add(secret);
+    for (const secret of collectQuerySecrets(next.toString())) {
+      if (!mutableSecrets.has(secret)) {
+        mutableSecrets.add(secret);
+        secrets.push(secret);
+      }
+    }
 
     if (redirects === MAX_REDIRECTS) {
       throw new Error('Too many redirects for sensitive request');
@@ -332,10 +337,20 @@ async function fetchWithManualRedirects(
     const method = String(currentInit.method || 'GET').toUpperCase();
     if (resp.status === 303 || ((resp.status === 301 || resp.status === 302) && method !== 'GET' && method !== 'HEAD')) {
       currentInit = { ...currentInit, method: 'GET', body: undefined };
-      if (currentInit.headers && typeof currentInit.headers === 'object' && !Array.isArray(currentInit.headers)) {
+      if (currentInit.headers) {
         const nextHeaders: Record<string, string> = {};
-        for (const [k, v] of Object.entries(currentInit.headers as Record<string, string>)) {
-          if (k.toLowerCase() !== 'content-length' && k.toLowerCase() !== 'content-type') nextHeaders[k] = v;
+        if (typeof (currentInit.headers as Headers).forEach === 'function') {
+          (currentInit.headers as Headers).forEach((v, k) => {
+            if (k.toLowerCase() !== 'content-length' && k.toLowerCase() !== 'content-type') nextHeaders[k] = v;
+          });
+        } else if (Array.isArray(currentInit.headers)) {
+          for (const [k, v] of currentInit.headers) {
+            if (String(k).toLowerCase() !== 'content-length' && String(k).toLowerCase() !== 'content-type') nextHeaders[String(k)] = String(v);
+          }
+        } else if (typeof currentInit.headers === 'object') {
+          for (const [k, v] of Object.entries(currentInit.headers as Record<string, string>)) {
+            if (k.toLowerCase() !== 'content-length' && k.toLowerCase() !== 'content-type') nextHeaders[k] = v;
+          }
         }
         currentInit.headers = nextHeaders;
       }
@@ -396,7 +411,7 @@ export async function customFetch(url: string, init?: any): Promise<Response> {
     } catch (err: any) {
       lastError = err;
       // 被 AbortSignal 取消是调用方的意图，不要掩盖也不要重试
-      if (err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+      if (requestInit?.signal?.aborted || err?.name === 'AbortError' || err?.name === 'TimeoutError') {
         if (sensitive) throw sanitizeErrorObject(err, secrets);
         throw err;
       }

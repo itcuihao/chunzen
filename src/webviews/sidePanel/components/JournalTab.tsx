@@ -44,7 +44,7 @@ const JournalInfoView: FunctionComponent = () => {
           {isWarning ? (
             <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-error/20 border border-error/40 text-error shadow-warningGlow animate-pulse">
               <AlertTriangle className="w-3 h-3" />
-              {info.warning}
+              {info.warning === '预警' ? t('journal.warning') : info.warning}
             </div>
           ) : (
             info.warning === '正常' && (
@@ -241,7 +241,7 @@ const JournalInfoView: FunctionComponent = () => {
       )}
 
       {/* Deep Metrics Section */}
-      {(info.selfCitationRate || info.publicationPeriod || info.reviewSpeed || info.acceptanceRate || info.publisher || info.submissionUrl) && (
+      {(info.selfCitationRate || info.publicationPeriod || info.reviewSpeed || info.acceptanceRate || (isChineseUi && info.publisher) || info.submissionUrl) && (
         <section className="glass-panel rounded-lg overflow-hidden border border-border bg-card/10 animate-in fade-in duration-300">
           <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-card">
             <TrendingUp className="w-3.5 h-3.5 text-secondary-foreground" />

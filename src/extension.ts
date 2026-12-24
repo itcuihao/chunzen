@@ -11,6 +11,7 @@ import { DocumentSessionStore } from './services/documentSessionStore';
 import { initLogger } from './utils/logger';
 
 let activeJournalService: JournalService | undefined;
+let activeTranslationService: TranslationService | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
   const outputChannel = vscode.window.createOutputChannel('春蝉 ChunZen');
@@ -22,6 +23,7 @@ export function activate(context: vscode.ExtensionContext) {
   // 初始化服务
   const glossaryService = new GlossaryService(context);
   const translationService = new TranslationService(context, glossaryService);
+  activeTranslationService = translationService;
   const journalService = new JournalService(context);
   activeJournalService = journalService;
   const historyService = new HistoryService(context);
@@ -236,7 +238,10 @@ export function activate(context: vscode.ExtensionContext) {
   }
 }
 
-export function deactivate(): Promise<void> | undefined {
+export async function deactivate(): Promise<void> {
   console.log('春蝉插件已停用');
-  return activeJournalService?.flush();
+  await Promise.all([
+    activeJournalService?.flush(),
+    activeTranslationService?.flushCache()
+  ]);
 }

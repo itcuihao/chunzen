@@ -69,6 +69,8 @@ export function normalizeText(str: string): string {
   // Parenthesized Small Letters U+249C - U+24B5 (⒜ - ⒵) -> (a) - (z)
   str = str.replace(/[\u249C-\u24B5]/g, (m) => `(${String.fromCharCode(m.charCodeAt(0) - 0x249C + 97)})`);
   str = str.replace(BULLET_REGEX, (m) => BULLET_MAP[m] || m);
+  // Strip unmapped Private Use Area icon glyphs (e.g. ORCID U+E840 rendering as □)
+  str = str.replace(/[\uE000-\uF8FF]/g, '');
   str = str.replace(/^(\s*)[·⋅](\s+)/, '$1•$2');
   return str;
 }

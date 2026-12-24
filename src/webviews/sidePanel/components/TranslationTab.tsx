@@ -131,7 +131,7 @@ export const TranslationTab: FunctionComponent = () => {
   const [aiGlossarySaved, setAiGlossarySaved] = useState(false);
   const [glossarySource, setGlossarySource] = useState('');
   const [glossaryTarget, setGlossaryTarget] = useState('');
-  const [glossaryCategory, setGlossaryCategory] = useState('学术词汇');
+  const [glossaryCategory, setGlossaryCategory] = useState('通用学术');
 
   // Local state for highlights, notes, and AI explanation
   const [aiExplanation, setAiExplanation] = useState<{
@@ -422,14 +422,23 @@ export const TranslationTab: FunctionComponent = () => {
   );
 
   // Auto-translate on page turn if remembered mode is translation or bilingual.
+  // 记录同一文档/页码/语言下已自动触发过整页翻译的 key，避免全失败时无限自动重试
+  const lastAutoTranslateKeyRef = useRef<string | null>(null);
   // 流式进行中不重触发：首批结果到达前 pageHasTranslations 仍为 false。
   useEffect(() => {
+    if (layoutMode === 'original') {
+      lastAutoTranslateKeyRef.current = null;
+      return;
+    }
     if (!currentPageText) return;
-    if (suppressAutoTranslate) return;
+    if (suppressAutoTranslate || error) return;
     if ((layoutMode === 'translation' || layoutMode === 'bilingual') && !pageHasTranslations && !loading && !isStreamingThisPage) {
+      const attemptKey = `${activePdfUri ?? ''}|${currentPageText.pageNumber}|${targetLanguage}|${languageResetToken}`;
+      if (lastAutoTranslateKeyRef.current === attemptKey) return;
+      lastAutoTranslateKeyRef.current = attemptKey;
       handleTranslatePage();
     }
-  }, [currentPageText?.pageNumber, layoutMode, pageHasTranslations, isStreamingThisPage, suppressAutoTranslate]);
+  }, [activePdfUri, currentPageText?.pageNumber, layoutMode, pageHasTranslations, isStreamingThisPage, suppressAutoTranslate, error, targetLanguage, languageResetToken]);
 
   // ── 字符级打字机流式 ──
   // 后端按块/段翻译；前端把流式期间到达的译文按字符逐步放出（占位符整体放出）。
@@ -684,7 +693,7 @@ export const TranslationTab: FunctionComponent = () => {
     if (!translation) return '';
 
     // If translation has CZ placeholders, use renderTextWithPlaceholders
-    const hasPlaceholders = /\[\[CZ(NUM|FIG|CZNAR|CZPAR|CZSUP)_\d+\]\]/.test(translation);
+    const hasPlaceholders = /\[\[(?:CZNUM|CZFIG|CZNAR|CZPAR|CZHTML|CZURL|CZDOI|CZSUP)_\d+\]\]/.test(translation);
     if (hasPlaceholders) {
       return renderTextWithPlaceholders(translation, para, bibliography, t);
     }
@@ -706,8 +715,6 @@ export const TranslationTab: FunctionComponent = () => {
 
   const handleTranslatePage = () => {
     if (!currentPageText) return;
-    // 用户主动触发翻译：解除语言切换后的自动翻译抑制
-    useStore.setState({ isTranslating: true, suppressAutoTranslate: false });
 
     const isMineruActive = mineruConfig.enable && mineruStatus === 'done' && mineruMarkdown && mineruViewActive && mineruParas.length > 0;
 
@@ -722,6 +729,11 @@ export const TranslationTab: FunctionComponent = () => {
             const protectedText = protectTextWithPlaceholders(para.text);
             return { id: para.id, text: protectedText };
           });
+
+    if (translatableParagraphs.length === 0) return;
+
+    // 用户主动触发翻译：解除语言切换后的自动翻译抑制
+    useStore.setState({ isTranslating: true, suppressAutoTranslate: false, translationError: '' });
 
     postMessage({
       type: 'translate-page',
@@ -1401,7 +1413,7 @@ export const TranslationTab: FunctionComponent = () => {
 
         {/* Main Document Content */}
         <div className="flex-1 flex flex-col justify-start">
-          {loading && !isStreamingThisPage ? (
+          {loading && !isStreamingThisPage && !pageHasTranslations ? (
             <div className="flex-grow flex flex-col items-center justify-center py-16 text-center animate-in fade-in duration-300">
               <div className="relative mb-6">
                 {/* Spinning Outer Ring */}

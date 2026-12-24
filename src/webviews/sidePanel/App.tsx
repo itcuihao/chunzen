@@ -221,22 +221,34 @@ export const App: FunctionComponent = () => {
             transRecord[item.id] = item.translatedText;
           }
         }
+        const prevState = useStore.getState();
+        const preserveStreaming =
+          prevState.pageTranslateStreaming !== null &&
+          prevState.pageTranslateStreaming.pageNumber === msg.pageNumber;
         setCurrentPageText({
           pageNumber: msg.pageNumber,
           paragraphs: msg.paragraphs,
           columnsCount: msg.columnsCount,
-          translations: msg.translations ? transRecord : undefined
+          translations: msg.translations ? transRecord : (preserveStreaming ? prevState.currentPageText?.translations : undefined)
         });
-        useStore.setState({ activeParagraphId: null, pageTranslateStreaming: null });
-        setIsTranslating(false);
-        setTranslationError('');
+        useStore.setState({
+          activeParagraphId: null,
+          ...(preserveStreaming ? {} : { pageTranslateStreaming: null })
+        });
+        if (!preserveStreaming) {
+          setIsTranslating(false);
+          setTranslationError('');
+        }
         break;
       }
       case 'pdf-hover': {
         console.log('[Side Panel Webview] received pdf-hover with id:', msg.id);
         useStore.setState({ activeParagraphId: msg.id || null });
-        // 仅带滚动请求时才滚动侧边栏，纯悬停只同步高亮
+        // 仅带滚动请求时才滚动侧边栏，纯悬停只同步高亮；点击 PDF 段落时若停在其他 Tab 则切回翻译页
         if (msg.scroll === true && msg.id) {
+          if (useStore.getState().activeTab !== 'translation') {
+            useStore.getState().setActiveTab('translation');
+          }
           useStore.getState().requestParagraphScroll(msg.id);
         }
         break;
@@ -283,6 +295,7 @@ export const App: FunctionComponent = () => {
       case 'set-active-pdf': {
         useStore.setState({
           activePdfUri: msg.pdfUri,
+          exportProgress: null,
           mineruMarkdown: null,
           mineruStatus: 'idle',
           mineruProgress: 0,

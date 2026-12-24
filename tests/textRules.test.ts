@@ -86,3 +86,8 @@ test('computeParagraphMetrics: 单个 item', () => {
     { x: 5, y: 6, width: 7, height: 8, fontSize: 8 }
   );
 });
+
+test('normalizeText 剥离未映射的私用区图标字形并保留常见项目符号', () => {
+  assert.equal(normalizeText('Shan-Shan Wang \uE840, Jia Yuan'), 'Shan-Shan Wang , Jia Yuan');
+  assert.equal(normalizeText('\uF0B7 item'), '• item');
+});

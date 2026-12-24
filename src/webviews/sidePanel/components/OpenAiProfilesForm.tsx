@@ -654,7 +654,13 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                         <XCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-error" />
                       )}
                       <div className="flex-1 flex flex-col gap-1 min-w-0">
-                        <div className="break-all font-mono">{profileTestResult.message}</div>
+                        <div className="break-all font-mono">
+                          {profileTestResult.translatedText !== undefined
+                            ? t('settings.test.success', { detail: profileTestResult.translatedText })
+                            : profileTestResult.modelsCount !== undefined && profileTestResult.modelsCount > 0
+                              ? `${profileTestResult.message}${t('settings.test.modelsCountSuffix', { count: profileTestResult.modelsCount })}`
+                              : profileTestResult.message}
+                        </div>
                         {profileTestResult.hint && (
                           <div className="text-[10px] font-sans opacity-90">
                             {profileTestResult.hint}

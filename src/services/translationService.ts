@@ -225,6 +225,10 @@ export class TranslationService {
     this.cache.trimToMaxSize();
   }
 
+  flushCache(): Promise<void> {
+    return this.cache.flushToDisk();
+  }
+
   getConfiguredEngines(): string[] {
     const disabled = getDisabledEngineSet();
     return [...this.engines.values()]

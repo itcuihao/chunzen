@@ -68,8 +68,11 @@ test('escapeBibTeX 与 generateBibTeX 转义特殊字符并输出字段', () => 
   assert.match(bib, /title = \{A \\& B: 100\\% Study\}/);
   assert.match(bib, /journal = \{Journal of Tests\}/);
   assert.match(bib, /year = \{2020\}/);
-  assert.match(bib, /doi = \{10\.1000\/test\\_1\}/);
+  assert.match(bib, /doi = \{10\.1000\/test_1\}/);
   assert.match(bib, /url = \{https:\/\/example\.org\/paper\.pdf\}/);
+  const conf = generateBibTeX(work({ venue: 'Proceedings of CVPR', title: 'Vision Study' }));
+  assert.match(conf, /^@inproceedings\{/);
+  assert.match(conf, /booktitle = \{Proceedings of CVPR\}/);
   const misc = generateBibTeX(work({ venue: undefined, title: 'Only Title' }));
   assert.match(misc, /^@misc\{/);
 });
@@ -84,6 +87,7 @@ test('sanitizeHttpsPdfUrl 只接受公开 HTTPS 地址', () => {
   assert.equal(sanitizeHttpsPdfUrl('https://localhost/paper.pdf'), undefined);
   assert.equal(sanitizeHttpsPdfUrl('https://127.0.0.1/paper.pdf'), undefined);
   assert.equal(sanitizeHttpsPdfUrl('https://192.168.1.10/paper.pdf'), undefined);
+  assert.equal(sanitizeHttpsPdfUrl('https://[::ffff:127.0.0.1]/paper.pdf'), undefined);
   assert.equal(sanitizeHttpsPdfUrl('https://example.org/a b.pdf'), undefined);
   assert.equal(sanitizeHttpsPdfUrl('not a url'), undefined);
 });

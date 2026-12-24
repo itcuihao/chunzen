@@ -122,7 +122,7 @@ function extractArxivFromUrls(raw: any): string | undefined {
   }
   for (const candidate of candidates) {
     if (typeof candidate !== 'string' || !candidate) continue;
-    const id = DoiExtractor.extractArxivId(candidate);
+    const id = DoiExtractor.extractExplicitArxivId(candidate);
     if (id) return id;
   }
   return undefined;
@@ -397,10 +397,10 @@ export class CitationService {
     const items: CitationWork[] = [];
     let pagesFetched = 0;
     let truncated = false;
+    // Keep perPage fixed across pages so 1-indexed page numbers never overlap or skip items.
+    const perPage = Math.max(1, Math.min(this.pageSize, maxItems));
     for (let page = 1; page <= this.maxPagesPerDirection; page++) {
-      const remaining = maxItems - items.length;
-      if (remaining <= 0) { truncated = true; break; }
-      const perPage = Math.max(1, Math.min(this.pageSize, remaining));
+      if (items.length >= maxItems) { truncated = true; break; }
       const url = this.openAlexUrl('/works', {
         filter,
         'per-page': perPage,
@@ -417,13 +417,21 @@ export class CitationService {
         if (parsed) items.push(parsed);
       }
       const metaCount = result.data?.meta?.count;
-      if (results.length < perPage) break;
-      if (typeof metaCount === 'number' && page * perPage >= metaCount) break;
-      if (items.length >= maxItems) { truncated = true; break; }
+      const reachedEndByMeta = typeof metaCount === 'number' && page * perPage >= metaCount;
+      if (results.length < perPage || reachedEndByMeta) {
+        if (items.length > maxItems) truncated = true;
+        break;
+      }
+      if (items.length >= maxItems) {
+        truncated = typeof metaCount === 'number' ? metaCount > maxItems : true;
+        break;
+      }
       if (page === this.maxPagesPerDirection) truncated = true;
     }
-    if (items.length > maxItems) items.length = maxItems;
-    if (items.length >= maxItems) truncated = true;
+    if (items.length > maxItems) {
+      items.length = maxItems;
+      truncated = true;
+    }
     return { status: 'ok', items: dedupeCitationWorks(items), pagesFetched, truncated };
   }
 
@@ -453,9 +461,10 @@ export class CitationService {
   private async lookupSemanticScholar(query: CitationQuery): Promise<RequestResult & { paperId?: string }> {
     if (!this.semanticScholarApiKey) return { status: 'not-found' };
     const doi = DoiExtractor.normalizeDoi(query.doi);
+    const arxivBase = query.arxivId?.trim().replace(/^arxiv\s*:\s*/i, '').replace(/v\d+$/i, '');
     let identifier = '';
     if (doi) identifier = `DOI:${encodeURIComponent(doi)}`;
-    else if (query.arxivId?.trim()) identifier = `ARXIV:${encodeURIComponent(query.arxivId.trim())}`;
+    else if (arxivBase) identifier = `ARXIV:${encodeURIComponent(arxivBase)}`;
     else if (query.title?.trim()) identifier = `search:${query.title.trim()}`;
     if (!identifier) return { status: 'not-found' };
 
@@ -498,11 +507,11 @@ export class CitationService {
 
     const endpoint = direction === 'references' ? 'references' : 'citations';
     const nestedKey = direction === 'references' ? 'citedPaper' : 'citingPaper';
+    let offset = 0;
     for (let page = 0; page < this.maxPagesPerDirection; page++) {
       const remaining = maxItems - items.length;
       if (remaining <= 0) { truncated = true; break; }
       const limit = Math.max(1, Math.min(this.pageSize, remaining));
-      const offset = page * limit;
       const url = `${S2_BASE}/paper/${encodeURIComponent(paperId)}/${endpoint}?fields=${S2_PAPER_FIELDS}&limit=${limit}&offset=${offset}`;
       const result = await this.requestJson(url, { 'x-api-key': this.semanticScholarApiKey });
       pagesFetched += 1;
@@ -510,12 +519,16 @@ export class CitationService {
         return { status: result.status, items: dedupeCitationWorks(items), pagesFetched, truncated };
       }
       const list = Array.isArray(result.data?.data) ? result.data.data : [];
+      offset += list.length;
       for (const row of list) {
         const parsed = parseSemanticScholarPaper(row?.[nestedKey]);
         if (parsed) items.push(parsed);
       }
       if (list.length < limit) break;
-      if (items.length >= maxItems) { truncated = true; break; }
+      if (items.length >= maxItems || page === this.maxPagesPerDirection - 1) {
+        truncated = true;
+        break;
+      }
     }
     return { status: 'ok', items: dedupeCitationWorks(items).slice(0, maxItems), pagesFetched, truncated };
   }

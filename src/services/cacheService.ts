@@ -43,6 +43,8 @@ export class CacheService {
   /** clear 代次：加载期间发生 clear 时丢弃整份磁盘快照 */
   private clearVersion = 0;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private loadPromise: Promise<void>;
+  private writeChain: Promise<void> = Promise.resolve();
 
   constructor(context: vscode.ExtensionContext) {
     this.storageDir = context.globalStorageUri;
@@ -50,7 +52,7 @@ export class CacheService {
       context.globalStorageUri,
       'translation-cache.json'
     );
-    void this.loadFromDisk();
+    this.loadPromise = this.loadFromDisk();
   }
 
   get maxCacheSize(): number {
@@ -211,16 +213,23 @@ export class CacheService {
   }
 
   private async writeSnapshot(): Promise<void> {
-    try {
-      await vscode.workspace.fs.createDirectory(this.storageDir);
-      const json = this.serialize();
-      await vscode.workspace.fs.writeFile(
-        this.persistPath,
-        Buffer.from(json, 'utf-8')
-      );
-    } catch {
-      // 写入失败忽略
-    }
+    const run = async () => {
+      try {
+        if (this.clearVersion === 0) {
+          await this.loadPromise;
+        }
+        await vscode.workspace.fs.createDirectory(this.storageDir);
+        const json = this.serialize();
+        await vscode.workspace.fs.writeFile(
+          this.persistPath,
+          Buffer.from(json, 'utf-8')
+        );
+      } catch (err) {
+        console.warn('[ChunZen] 翻译缓存写入磁盘失败:', err);
+      }
+    };
+    this.writeChain = this.writeChain.then(run, run);
+    return this.writeChain;
   }
 
   private saveToDisk(): void {

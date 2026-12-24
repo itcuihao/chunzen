@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import type { GlossaryEntry } from '../types/models';
 import {
   glossaryMatchesTargetLanguage,
+  isTargetLanguage,
   normalizeTargetLanguage,
   resolveGlossaryTargetLanguage,
   type TargetLanguage
@@ -100,12 +101,13 @@ export class GlossaryService {
       const parsed = JSON.parse(content);
       if (Array.isArray(parsed)) {
         for (const item of parsed) {
+          if (terms.length >= MAX_TERMS) break;
           if (item && typeof item === 'object' && item.source && item.target) {
             const src = String(item.source).trim();
             const tgt = String(item.target).trim();
             const cat = item.category ? String(item.category).trim() : (defaultCategory || '其他');
-            const itemLang = item.targetLang !== undefined
-              ? normalizeTargetLanguage(item.targetLang)
+            const itemLang = isTargetLanguage(item.targetLang)
+              ? item.targetLang
               : fallbackLang;
             if (src && tgt && !terms.some(t => t.source.toLowerCase() === src.toLowerCase() && resolveGlossaryTargetLanguage(t.targetLang) === itemLang)) {
               terms.push({

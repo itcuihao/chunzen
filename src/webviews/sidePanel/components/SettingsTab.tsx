@@ -940,7 +940,7 @@ const AcademicDataSettings: FunctionComponent = () => {
               type="button"
               onClick={() => setShowOpenalex((v) => !v)}
               className="absolute right-2 text-secondary-foreground/50 hover:text-foreground p-1 rounded"
-              title={showOpenalex ? 'Hide' : 'Show'}
+              title={showOpenalex ? t('common.hide') : t('common.show')}
             >
               {showOpenalex ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
@@ -966,7 +966,7 @@ const AcademicDataSettings: FunctionComponent = () => {
               type="button"
               onClick={() => setShowSemanticScholar((v) => !v)}
               className="absolute right-2 text-secondary-foreground/50 hover:text-foreground p-1 rounded"
-              title={showSemanticScholar ? 'Hide' : 'Show'}
+              title={showSemanticScholar ? t('common.hide') : t('common.show')}
             >
               {showSemanticScholar ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>

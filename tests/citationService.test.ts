@@ -261,3 +261,68 @@ test('parseSemanticScholarPaper 映射外部 ID 与安全 PDF', () => {
   assert.equal(work.pdfUrl, 'https://arxiv.org/pdf/2401.00001');
   assert.equal(work.isRetracted, undefined);
 });
+
+test('parseOpenAlexWork 不把 DOI 中的数字误判为 arXiv 并覆盖有效 OA PDF', () => {
+  const work = parseOpenAlexWork({
+    id: 'https://openalex.org/W999',
+    title: 'CVPR Paper',
+    primary_location: {
+      landing_page_url: 'https://doi.org/10.1109/CVPR.2012.12345',
+      pdf_url: 'https://openaccess.thecvf.com/content/paper.pdf'
+    },
+    best_oa_location: {
+      pdf_url: 'https://openaccess.thecvf.com/content/paper.pdf'
+    }
+  })!;
+  assert.equal(work.arxivId, undefined);
+  assert.equal(work.pdfUrl, 'https://openaccess.thecvf.com/content/paper.pdf');
+});
+
+test('OpenAlex 分页固定 per-page，尾页不重复拉取也不误报截断', async () => {
+  const seenUrls: string[] = [];
+  const fetchMock: CitationFetch = async (url) => {
+    seenUrls.push(url);
+    if (url.includes('/works/https://doi.org/')) {
+      return jsonResponse({
+        id: 'https://openalex.org/W1',
+        title: 'Root',
+        referenced_works: [],
+        related_works: []
+      });
+    }
+    if (url.includes('filter=cites:W1')) {
+      const parsed = new URL(url);
+      const page = Number(parsed.searchParams.get('page'));
+      const perPage = Number(parsed.searchParams.get('per-page'));
+      assert.equal(perPage, 2, '每页 per-page 必须固定为 pageSize，避免尾页偏移重叠');
+      if (page === 1) {
+        return jsonResponse({
+          meta: { count: 3 },
+          results: [
+            { id: 'https://openalex.org/W10', title: 'C1', publication_year: 2021 },
+            { id: 'https://openalex.org/W11', title: 'C2', publication_year: 2022 }
+          ]
+        });
+      }
+      return jsonResponse({
+        meta: { count: 3 },
+        results: [{ id: 'https://openalex.org/W12', title: 'C3', publication_year: 2023 }]
+      });
+    }
+    return jsonResponse({}, 404);
+  };
+  const service = new CitationService({
+    fetch: fetchMock,
+    pageSize: 2,
+    maxCitedBy: 3
+  });
+  const result = await service.lookupPaper({ doi: '10.1000/page-test' });
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.citedBy.items.map((w) => w.id), [
+    'https://openalex.org/W10',
+    'https://openalex.org/W11',
+    'https://openalex.org/W12'
+  ]);
+  assert.equal(result.citedBy.truncated, false);
+  assert.equal(seenUrls.filter((u) => u.includes('filter=cites:W1')).length, 2);
+});
