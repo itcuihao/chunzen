@@ -1,11 +1,21 @@
 // Pure module: per-document session state isolation (no vscode dependency)
 
-import type { CitationDocumentState, CitationWork, JournalInfo } from '../types/models';
+import type {
+  CitationDocumentState,
+  CitationWork,
+  JournalInfo,
+  PaperSkimSource,
+  PaperTriageRecord,
+  TriageCaption,
+  TriageDecision,
+  TriageScanState,
+} from '../types/models';
 import type { TargetLanguage } from '../types/config';
 import type {
   ExportDocMessage,
   SyncBibliographyMessage,
   SyncPageTextMessage,
+  TriageCaptionTranslationState,
 } from '../types/messages';
 import {
   protectMathAndCitations,
@@ -27,6 +37,13 @@ export interface PendingExportResult {
   content: string;
 }
 
+export interface TriagePendingPatch {
+  decision?: TriageDecision | null;
+  comment?: string;
+  decisionSeq?: number;
+  commentSeq?: number;
+}
+
 export interface DocumentSession {
   lastPageText: SessionPageText | null;
   lastJournalInfo: JournalInfo | null;
@@ -42,6 +59,19 @@ export interface DocumentSession {
   citationQuery?: { doi?: string; arxivId?: string; title?: string };
   citationOnlineReferences?: CitationWork[];
   citationLocalLlm?: Record<string, CitationWork>;
+  // ── Paper triage / skim ──
+  triageIdentityResolved: boolean;
+  triageScan: TriageScanState | null;
+  triageCaptions: TriageCaption[];
+  triageSkimSource: PaperSkimSource | null;
+  triageRecord: PaperTriageRecord | null;
+  triageGenerating: boolean;
+  triageSkimRunId: number;
+  triageCaptionRunId: number;
+  triageCaptionRuns: Record<string, number>;
+  triageCaptionTranslations: Record<string, TriageCaptionTranslationState>;
+  triageFieldSeq: { decision: number; comment: number };
+  triagePendingPatch: TriagePendingPatch | null;
 }
 
 function isSameLanguageContext(
@@ -157,6 +187,18 @@ function createEmptySession(): DocumentSession {
     citationQuery: undefined,
     citationOnlineReferences: undefined,
     citationLocalLlm: undefined,
+    triageIdentityResolved: false,
+    triageScan: null,
+    triageCaptions: [],
+    triageSkimSource: null,
+    triageRecord: null,
+    triageGenerating: false,
+    triageSkimRunId: 0,
+    triageCaptionRunId: 0,
+    triageCaptionRuns: {},
+    triageCaptionTranslations: {},
+    triageFieldSeq: { decision: 0, comment: 0 },
+    triagePendingPatch: null,
   };
 }
 
@@ -212,6 +254,32 @@ export class DocumentSessionStore {
     return session !== undefined && session.citationRunId === runId;
   }
 
+  /** Paper triage skim generation run id per document. */
+  nextTriageSkimRunId(uri: string): number {
+    const session = this.getOrCreate(uri);
+    session.triageSkimRunId += 1;
+    return session.triageSkimRunId;
+  }
+
+  isCurrentTriageSkimRun(uri: string, runId: number): boolean {
+    const session = this.sessions.get(uri);
+    return session !== undefined && session.triageSkimRunId === runId;
+  }
+
+  /** Per-caption translation run id (isolated per caption within a document session). */
+  nextTriageCaptionRunId(uri: string, captionId: string): number {
+    const session = this.getOrCreate(uri);
+    session.triageCaptionRunId += 1;
+    const runId = session.triageCaptionRunId;
+    session.triageCaptionRuns[captionId] = runId;
+    return runId;
+  }
+
+  isCurrentTriageCaptionRun(uri: string, captionId: string, runId: number): boolean {
+    const session = this.sessions.get(uri);
+    return session !== undefined && session.triageCaptionRuns[captionId] === runId;
+  }
+
   /**
    * 目标语言切换：清空所有已打开文档会话的译文并推进 pageTranslateRunId，
    * 防止切回另一个已打开 PDF 时回放旧语言译文，或旧语言的流式回包写入新会话。
@@ -230,6 +298,19 @@ export class DocumentSessionStore {
           languageEpoch
         };
       }
+      // Invalidate in-flight triage caption translations and skim generation.
+      session.triageSkimRunId += 1;
+      session.triageGenerating = false;
+      session.triageCaptionRunId += 1;
+      session.triageCaptionRuns = {};
+      session.triageCaptionTranslations = {};
+    }
+  }
+
+  /** Panel webview reconnected: reset per-session field sequence baselines. */
+  resetTriageFieldSeqs(): void {
+    for (const session of this.sessions.values()) {
+      session.triageFieldSeq = { decision: 0, comment: 0 };
     }
   }
 

@@ -1,9 +1,15 @@
 import { create } from 'zustand';
-import { TranslationHistoryEntry, JournalInfo, GlossaryEntry, SelectionHighlight, CitationDocumentState, LocalBibliographyEntry } from '../../types/models';
+import { TranslationHistoryEntry, JournalInfo, GlossaryEntry, SelectionHighlight, CitationDocumentState, LocalBibliographyEntry, PaperTriageRecord, TriageCaption, TriageErrorCode, TriageScanState } from '../../types/models';
 import { AcademicDataConfig, JournalSource, LayoutConfig, MineruConfig, TargetLanguage, UiLanguage, ResolvedUiLanguage } from '../../types/config';
 import { normalizeTargetLanguage } from '../../services/engines/targetLanguages';
 import { normalizeUiLanguage } from '../../services/uiLanguage';
-import type { TargetLanguageResultMessage, UiLanguageResultMessage } from '../../types/messages';
+import type {
+  TargetLanguageResultMessage,
+  UiLanguageResultMessage,
+  TriageStateMessage,
+  TriageOperationResultMessage,
+  TriageCaptionTranslationState,
+} from '../../types/messages';
 export type TabId = 'translation' | 'journal' | 'glossary' | 'settings';
 
 /** 目标语言切换提示：保存为结构化数据，由界面按当前界面语言渲染 */
@@ -16,6 +22,15 @@ export type TargetLanguageNotice =
 export type UiLanguageNotice =
   | { kind: 'save-failed'; detail?: string }
   | { kind: 'overridden' };
+
+export type TriageNoticeCode = TriageErrorCode | 'generic';
+
+export interface TriageNotice {
+  scope: 'generate' | 'update' | 'caption' | 'jump';
+  code: TriageNoticeCode;
+  captionId?: string;
+  requestId?: string;
+}
 
 export type EngineStatus = {
   name: string;
@@ -200,6 +215,19 @@ interface PanelState {
   setActivePdfUri: (uri: string | null) => void;
   highlights: SelectionHighlight[];
   setHighlights: (highlights: SelectionHighlight[]) => void;
+  // ── Paper triage & skim ──
+  triagePdfUri: string | null;
+  triageIdentityResolved: boolean;
+  triageScan: TriageScanState | null;
+  triageCaptions: TriageCaption[];
+  triageRecord: PaperTriageRecord | null;
+  triageCaptionTranslations: Record<string, TriageCaptionTranslationState>;
+  triageGenerating: boolean;
+  triageNotice: TriageNotice | null;
+  applyTriageState: (msg: TriageStateMessage) => void;
+  applyTriageOperationResult: (msg: TriageOperationResultMessage) => void;
+  clearTriageState: () => void;
+  clearTriageLanguageState: () => void;
   aiExplainResult: {
     text: string;
     translation?: string;
@@ -232,6 +260,9 @@ function clearTranslationState(state: PanelState): Partial<PanelState> {
     isTranslating: false,
     pageTranslateStreaming: null,
     aiExplainResult: null,
+    triageCaptionTranslations: {},
+    triageGenerating: false,
+    triageNotice: null,
     currentPageText: state.currentPageText
       ? { ...state.currentPageText, translations: undefined }
       : null,
@@ -492,6 +523,108 @@ export const useStore = create<PanelState>((set) => ({
   setActivePdfUri: (activePdfUri) => set({ activePdfUri }),
   highlights: [],
   setHighlights: (highlights) => set({ highlights }),
+  triagePdfUri: null,
+  triageIdentityResolved: false,
+  triageScan: null,
+  triageCaptions: [],
+  triageRecord: null,
+  triageCaptionTranslations: {},
+  triageGenerating: false,
+  triageNotice: null,
+  applyTriageState: (msg) => set((state) => {
+    if (state.activePdfUri !== msg.pdfUri) return state;
+    return {
+      triagePdfUri: msg.pdfUri,
+      triageIdentityResolved: msg.identityResolved,
+      triageScan: msg.scan,
+      triageCaptions: msg.captions,
+      triageRecord: msg.record,
+      triageCaptionTranslations: msg.captionTranslations || {},
+      triageGenerating: msg.generating,
+    };
+  }),
+  applyTriageOperationResult: (msg) => set((state) => {
+    if (state.activePdfUri !== msg.pdfUri) return state;
+    const next: Partial<PanelState> = {};
+    if (msg.record) next.triageRecord = msg.record;
+    if (msg.operation === 'generate') {
+      next.triageGenerating = false;
+      if (msg.ok && msg.skim && msg.targetLanguage && !next.triageRecord) {
+        const base = state.triageRecord ?? {
+          pdfUri: msg.pdfUri,
+          decision: null,
+          comment: '',
+          skims: {},
+          updatedAt: Date.now(),
+        };
+        next.triageRecord = {
+          ...base,
+          skims: { ...base.skims, [msg.targetLanguage]: msg.skim },
+          updatedAt: Date.now(),
+        };
+      }
+      if (msg.ok && msg.skim && msg.targetLanguage) {
+        const base = (next.triageRecord ?? state.triageRecord)!;
+        next.triageRecord = {
+          ...base,
+          skims: { ...base.skims, [msg.targetLanguage]: msg.skim },
+          updatedAt: Date.now(),
+        };
+      }
+      if (!msg.ok) {
+        next.triageNotice = { scope: 'generate', code: msg.errorCode ?? 'generic', requestId: msg.requestId };
+      } else if (state.triageNotice?.scope === 'generate') {
+        next.triageNotice = null;
+      }
+    } else if (msg.operation === 'update') {
+      if (!msg.ok) {
+        next.triageNotice = { scope: 'update', code: msg.errorCode ?? 'generic', requestId: msg.requestId };
+      } else if (state.triageNotice?.scope === 'update') {
+        next.triageNotice = null;
+      }
+    } else if (msg.operation === 'translate-caption' && msg.captionId) {
+      if (!msg.ok) {
+        next.triageNotice = { scope: 'caption', code: msg.errorCode ?? 'generic', captionId: msg.captionId, requestId: msg.requestId };
+      } else {
+        const prev = state.triageCaptionTranslations[msg.captionId];
+        if (msg.translatedText !== undefined && prev) {
+          next.triageCaptionTranslations = {
+            ...state.triageCaptionTranslations,
+            [msg.captionId]: {
+              ...prev,
+              status: 'done',
+              text: msg.translatedText,
+            },
+          };
+        }
+        if (state.triageNotice?.scope === 'caption' && state.triageNotice.captionId === msg.captionId) {
+          next.triageNotice = null;
+        }
+      }
+    } else if (msg.operation === 'jump') {
+      if (!msg.ok) {
+        next.triageNotice = { scope: 'jump', code: msg.errorCode ?? 'generic', requestId: msg.requestId };
+      } else if (state.triageNotice?.scope === 'jump') {
+        next.triageNotice = null;
+      }
+    }
+    return next;
+  }),
+  clearTriageState: () => set({
+    triagePdfUri: null,
+    triageIdentityResolved: false,
+    triageScan: null,
+    triageCaptions: [],
+    triageRecord: null,
+    triageCaptionTranslations: {},
+    triageGenerating: false,
+    triageNotice: null,
+  }),
+  clearTriageLanguageState: () => set({
+    triageCaptionTranslations: {},
+    triageGenerating: false,
+    triageNotice: null,
+  }),
   aiExplainResult: null,
   setAiExplainResult: (aiExplainResult) => set({ aiExplainResult }),
   mineruConfig: {

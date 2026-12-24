@@ -1,6 +1,20 @@
 // All message types for webview ↔ extension host communication
 
-import type { GlossaryEntry, JournalInfo, TranslationHistoryEntry, SelectionHighlight, CitationDocumentState } from './models';
+import type {
+  GlossaryEntry,
+  JournalInfo,
+  TranslationHistoryEntry,
+  SelectionHighlight,
+  CitationDocumentState,
+  PaperSkim,
+  PaperTriageRecord,
+  PaperSkimSource,
+  TriageCaption,
+  TriageCaptionBBox,
+  TriageDecision,
+  TriageErrorCode,
+  TriageScanState,
+} from './models';
 import type { AcademicDataConfig, GeneralSettings, JournalSource, LayoutConfig, MineruConfig, TargetLanguage, UiLanguage, ResolvedUiLanguage, UiLanguageState } from './config';
 
 // ── PDF Viewer → Extension ──
@@ -97,11 +111,39 @@ export interface PdfBibliographyExtractedMessage {
   extended?: boolean;
 }
 
+export interface TriageIdentityResolvedMessage {
+  type: 'triage-identity-resolved';
+  fingerprint?: string;
+}
+
+export interface TriageScanStateMessage {
+  type: 'triage-scan-state';
+  scanId: string;
+  status: TriageScanState['status'];
+  scannedPages: number;
+  totalPages: number;
+  failedPages: number[];
+}
+
+export interface TriageScanResultMessage {
+  type: 'triage-scan-result';
+  scanId: string;
+  status: 'complete' | 'partial';
+  captions: TriageCaption[];
+  skimSource: PaperSkimSource;
+  failedPages: number[];
+  scannedPages: number;
+  totalPages: number;
+}
+
 export type PdfViewerToExtMessage =
   | ReadyMessage
   /** PDF webview 初始化完成（不依赖 PDF 加载成功）：宿主回发当前界面语言 */
   | { type: 'ui-ready' }
   | PdfFingerprintMessage
+  | TriageIdentityResolvedMessage
+  | TriageScanStateMessage
+  | TriageScanResultMessage
   | DoiFoundMessage
   | TranslatePageParagraphsMessage
   | PageTextLoadedMessage
@@ -183,6 +225,17 @@ export interface SyncPanelHoverMessage {
   scroll?: boolean;
 }
 
+export interface TriageJumpCaptionToViewerMessage {
+  type: 'triage-jump-caption';
+  scanId: string;
+  captionId: string;
+  pageNumber: number;
+  label: string;
+  normalizedPrefix: string;
+  occurrence: number;
+  bbox?: TriageCaptionBBox;
+}
+
 /** 宿主 → PDF 阅读器消息联合类型 */
 export type ExtToPdfMessage =
   | UiLanguageChangedMessage
@@ -204,6 +257,8 @@ export type ExtToPdfMessage =
   | { type: 'trigger-page-text-extract'; layoutConfig?: unknown }
   | { type: 'jump-to-page'; pageNumber: number; citationKey?: string; citationText?: string }
   | { type: 'find-and-jump-to-caption'; query: string }
+  | TriageJumpCaptionToViewerMessage
+  | { type: 'triage-rescan' }
   | { type: 'capture-figure-screenshot' }
   | { type: 'get-pdf-pages-text'; requestId?: number; scope?: 'read' | 'all' | 'custom'; customRange?: string };
 
@@ -404,6 +459,44 @@ export interface UiLanguageResultMessage {
   errorCode?: 'save-failed' | 'overridden';
 }
 
+export interface TriageCaptionTranslationState {
+  status: 'loading' | 'done' | 'error';
+  text?: string;
+  errorCode?: TriageErrorCode;
+  targetLanguage: TargetLanguage;
+  languageEpoch: number;
+}
+
+export interface TriageStateMessage {
+  type: 'triage-state';
+  pdfUri: string;
+  identityResolved: boolean;
+  fingerprint?: string;
+  scan: TriageScanState | null;
+  captions: TriageCaption[];
+  record: PaperTriageRecord | null;
+  captionTranslations: Record<string, TriageCaptionTranslationState>;
+  generating: boolean;
+  targetLanguage: TargetLanguage;
+  languageEpoch: number;
+}
+
+export interface TriageOperationResultMessage {
+  type: 'triage-operation-result';
+  pdfUri: string;
+  requestId?: string;
+  operation: 'update' | 'translate-caption' | 'generate' | 'jump' | 'rescan';
+  ok: boolean;
+  errorCode?: TriageErrorCode;
+  targetLanguage?: TargetLanguage;
+  languageEpoch?: number;
+  captionId?: string;
+  translatedText?: string;
+  skim?: PaperSkim;
+  cached?: boolean;
+  record?: PaperTriageRecord;
+}
+
 export type ExtToPanelMessage =
   | TranslateResultMessage
   | TranslateErrorMessage
@@ -428,6 +521,8 @@ export type ExtToPanelMessage =
   | UiLanguageChangedMessage
   | UiLanguageResultMessage
   | BreadcrumbsChangedMessage
+  | TriageStateMessage
+  | TriageOperationResultMessage
   | { type: 'mineru-status'; status: 'idle' | 'parsing' | 'done' | 'failed'; progress?: number; message?: string; error?: string }
   | { type: 'mineru-complete'; markdown: string }
   | { type: 'cache-size-sync'; size: number }
@@ -572,6 +667,48 @@ export interface ExportDocMessage {
   documentName?: string;
 }
 
+export interface TriageUpdateMessage {
+  type: 'triage-update';
+  pdfUri: string;
+  requestId: string;
+  patch: {
+    decision?: TriageDecision | null;
+    comment?: string;
+  };
+  fieldSeq?: {
+    decision?: number;
+    comment?: number;
+  };
+}
+
+export interface TriageTranslateCaptionMessage {
+  type: 'triage-translate-caption';
+  pdfUri: string;
+  scanId: string;
+  captionId: string;
+  requestId: string;
+}
+
+export interface TriageGenerateMessage {
+  type: 'triage-generate';
+  pdfUri: string;
+  requestId: string;
+  force?: boolean;
+}
+
+export interface TriageJumpCaptionRequestMessage {
+  type: 'triage-jump-caption';
+  pdfUri: string;
+  scanId: string;
+  captionId: string;
+  requestId: string;
+}
+
+export interface TriageRescanRequestMessage {
+  type: 'triage-rescan';
+  pdfUri: string;
+}
+
 export type PanelToExtMessage =
   | SetTargetLanguageMessage
   | SetUiLanguageMessage
@@ -600,6 +737,11 @@ export type PanelToExtMessage =
   | DeleteHighlightMessage
   | UpdateHighlightNoteMessage
   | AiExplainMessage
+  | TriageUpdateMessage
+  | TriageTranslateCaptionMessage
+  | TriageGenerateMessage
+  | TriageJumpCaptionRequestMessage
+  | TriageRescanRequestMessage
   | { type: 'clear-cache' }
   | { type: 'clear-history' }
   | { type: 'request-state' }

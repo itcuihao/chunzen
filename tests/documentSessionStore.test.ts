@@ -620,3 +620,110 @@ test('切换目标语言不清空引文状态', () => {
   assert.equal(session.lastCitationState?.paper?.title, 'Paper');
   assert.equal(session.lastCitationState?.paper?.isRetracted, true);
 });
+
+test('triage 状态在文档会话间独立初始化，不共享可变引用', () => {
+  const store = new DocumentSessionStore();
+  const a = store.getOrCreate('file:///triage-a.pdf');
+  const b = store.getOrCreate('file:///triage-b.pdf');
+
+  assert.equal(a.triageIdentityResolved, false);
+  assert.equal(a.triageScan, null);
+  assert.deepEqual(a.triageCaptions, []);
+  assert.equal(a.triageSkimSource, null);
+  assert.equal(a.triageRecord, null);
+  assert.equal(a.triageGenerating, false);
+  assert.equal(a.triageSkimRunId, 0);
+  assert.equal(a.triageCaptionRunId, 0);
+  assert.deepEqual(a.triageCaptionTranslations, {});
+
+  a.triageCaptions.push({
+    id: 'c1',
+    kind: 'figure',
+    label: 'Figure 1',
+    text: 'Caption A',
+    pageNumber: 1,
+    anchor: { normalizedPrefix: 'figure 1', occurrence: 1 },
+  });
+  a.triageCaptionTranslations['c1'] = {
+    status: 'done',
+    text: 'A',
+    targetLanguage: 'zh-CN',
+    languageEpoch: 0,
+  };
+  a.triageScan = { scanId: 's-a', status: 'complete', scannedPages: 2, totalPages: 2, failedPages: [] };
+
+  assert.equal(b.triageCaptions.length, 0);
+  assert.deepEqual(b.triageCaptionTranslations, {});
+  assert.equal(b.triageScan, null);
+});
+
+test('triage 泛读运行号与单条图例运行号按文档/图例隔离', () => {
+  const store = new DocumentSessionStore();
+  const uriA = 'file:///triage-a.pdf';
+  const uriB = 'file:///triage-b.pdf';
+
+  const skimA1 = store.nextTriageSkimRunId(uriA);
+  const skimA2 = store.nextTriageSkimRunId(uriA);
+  const skimB1 = store.nextTriageSkimRunId(uriB);
+  assert.equal(skimA1, 1);
+  assert.equal(skimA2, 2);
+  assert.equal(skimB1, 1);
+  assert.equal(store.isCurrentTriageSkimRun(uriA, skimA2), true);
+  assert.equal(store.isCurrentTriageSkimRun(uriA, skimA1), false);
+  assert.equal(store.isCurrentTriageSkimRun(uriB, skimB1), true);
+  assert.equal(store.isCurrentTriageSkimRun('file:///missing.pdf', 1), false);
+
+  const capA1 = store.nextTriageCaptionRunId(uriA, 'caption-1');
+  const capA2 = store.nextTriageCaptionRunId(uriA, 'caption-1');
+  const capAOther = store.nextTriageCaptionRunId(uriA, 'caption-2');
+  assert.equal(capA1, 1);
+  assert.equal(capA2, 2);
+  assert.equal(capAOther, 3);
+  assert.equal(store.isCurrentTriageCaptionRun(uriA, 'caption-1', capA2), true);
+  assert.equal(store.isCurrentTriageCaptionRun(uriA, 'caption-1', capA1), false);
+  assert.equal(store.isCurrentTriageCaptionRun(uriA, 'caption-2', capAOther), true);
+  assert.equal(store.isCurrentTriageCaptionRun(uriA, 'caption-2', capA2), false);
+  assert.equal(store.isCurrentTriageCaptionRun(uriB, 'caption-1', capA2), false);
+});
+
+test('目标语言切换使所有会话的泛读与图例翻译飞行任务失效并清空图例译文', () => {
+  const store = new DocumentSessionStore();
+  const uriA = 'file:///triage-a.pdf';
+  const uriB = 'file:///triage-b.pdf';
+  const a = store.getOrCreate(uriA);
+  const b = store.getOrCreate(uriB);
+
+  const skimRunA = store.nextTriageSkimRunId(uriA);
+  const skimRunB = store.nextTriageSkimRunId(uriB);
+  const capRunA = store.nextTriageCaptionRunId(uriA, 'c1');
+  a.triageGenerating = true;
+  b.triageGenerating = true;
+  a.triageCaptionTranslations['c1'] = {
+    status: 'loading',
+    targetLanguage: 'zh-CN',
+    languageEpoch: 0,
+  };
+  a.triageRecord = {
+    pdfUri: uriA,
+    decision: 'skim',
+    comment: 'keep me',
+    skims: {
+      'zh-CN': { problem: 'p', method: 'm', results: 'r', limitations: 'l' },
+    },
+    updatedAt: 1,
+  };
+
+  store.clearAllTranslationsForLanguageSwitch('en', 1);
+
+  assert.equal(store.isCurrentTriageSkimRun(uriA, skimRunA), false);
+  assert.equal(store.isCurrentTriageSkimRun(uriB, skimRunB), false);
+  assert.equal(store.isCurrentTriageCaptionRun(uriA, 'c1', capRunA), false);
+  assert.equal(a.triageGenerating, false);
+  assert.equal(b.triageGenerating, false);
+  assert.deepEqual(a.triageCaptionTranslations, {});
+  assert.deepEqual(a.triageCaptionRuns, {});
+  // Persistent triage record and per-language skims survive language switch
+  assert.equal(a.triageRecord?.decision, 'skim');
+  assert.equal(a.triageRecord?.comment, 'keep me');
+  assert.equal(a.triageRecord?.skims['zh-CN']?.problem, 'p');
+});

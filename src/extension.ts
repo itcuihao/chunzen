@@ -8,6 +8,7 @@ import { GlossaryService } from './services/glossaryService';
 import { HistoryService } from './services/historyService';
 import { ConfigService } from './services/configService';
 import { DocumentSessionStore } from './services/documentSessionStore';
+import { PaperTriageService } from './services/paperTriageService';
 import { initLogger } from './utils/logger';
 
 let activeJournalService: JournalService | undefined;
@@ -29,13 +30,15 @@ export function activate(context: vscode.ExtensionContext) {
   const historyService = new HistoryService(context);
   const configService = new ConfigService();
   const sessionStore = new DocumentSessionStore();
+  const paperTriageService = new PaperTriageService(context.globalState);
   const sidePanel = new SidePanelProvider(
     context,
     translationService,
     glossaryService,
     historyService,
     configService,
-    sessionStore
+    sessionStore,
+    paperTriageService
   );
 
   // 注册 PDF 自定义编辑器
@@ -82,6 +85,12 @@ export function activate(context: vscode.ExtensionContext) {
   };
   sidePanel.onCitationLlmResult = (uri, result) => {
     pdfProvider.syncCitationLlmResultToViewer(uri, result);
+  };
+  sidePanel.onTriageJumpCaptionRequested = (uri, payload) => {
+    return pdfProvider.jumpToCaptionInViewer(uri, payload);
+  };
+  sidePanel.onTriageRescanRequested = (uri) => {
+    pdfProvider.requestTriageRescan(uri);
   };
 
   context.subscriptions.push(

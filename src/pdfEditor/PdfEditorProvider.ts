@@ -155,6 +155,18 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
             this.sidePanel.setDocumentFingerprint(key, msg.fingerprint);
             break;
 
+          case 'triage-identity-resolved':
+            this.sidePanel.setTriageIdentityResolved(key, msg.fingerprint);
+            break;
+
+          case 'triage-scan-state':
+            this.sidePanel.updateTriageScanState(key, msg);
+            break;
+
+          case 'triage-scan-result':
+            this.sidePanel.updateTriageScanResult(key, msg);
+            break;
+
           case 'pdf-hover':
             if (this.sessionStore.isActive(key)) {
               console.log('[Extension] PdfEditorProvider received pdf-hover from webview, forwarding to sidePanel with id:', msg.id);
@@ -663,6 +675,40 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         panel.webview.postMessage({ type: 'sync-citations', state });
       }
     }
+  }
+
+  /** 向指定 URI 的 PDF 阅读器发送图例定位高亮（按 URI 定向，不依赖当前活跃面板） */
+  public jumpToCaptionInViewer(
+    uri: string,
+    payload: {
+      scanId: string;
+      captionId: string;
+      pageNumber: number;
+      label: string;
+      normalizedPrefix: string;
+      occurrence: number;
+      bbox?: { x: number; y: number; width: number; height: number };
+    }
+  ): boolean {
+    let sent = false;
+    for (const [panel, panelUri] of this.panelUris.entries()) {
+      if (panelUri.toString() === uri) {
+        panel.webview.postMessage({ type: 'triage-jump-caption', ...payload });
+        sent = true;
+      }
+    }
+    return sent;
+  }
+
+  public requestTriageRescan(uri: string): boolean {
+    let sent = false;
+    for (const [panel, panelUri] of this.panelUris.entries()) {
+      if (panelUri.toString() === uri) {
+        panel.webview.postMessage({ type: 'triage-rescan' });
+        sent = true;
+      }
+    }
+    return sent;
   }
 
   public syncCitationLlmResultToViewer(

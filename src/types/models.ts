@@ -180,3 +180,120 @@ export interface CitationDocumentState {
   error?: string;
   updatedAt?: number;
 }
+
+// ── Paper triage & skim ──
+
+export type TriageDecision = 'skip' | 'skim' | 'read-later';
+
+export interface PaperSkim {
+  problem: string;
+  method: string;
+  results: string;
+  limitations: string;
+}
+
+export interface PaperTriageRecord {
+  pdfUri: string;
+  pdfFingerprint?: string;
+  decision: TriageDecision | null;
+  /** Whether decision was explicitly set by the user (distinguishes explicit clear from untouched). */
+  decisionExplicit?: boolean;
+  comment: string;
+  /** Whether comment was explicitly set by the user (distinguishes explicit clear from untouched). */
+  commentExplicit?: boolean;
+  skims: Partial<Record<TargetLanguage, PaperSkim>>;
+  updatedAt: number;
+}
+
+export type TriageCaptionKind = 'figure' | 'table';
+
+export interface TriageCaptionBBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface TriageCaptionAnchor {
+  paragraphId?: string;
+  normalizedPrefix: string;
+  occurrence: number;
+  bbox?: TriageCaptionBBox;
+}
+
+export interface TriageCaption {
+  id: string;
+  kind: TriageCaptionKind;
+  label: string;
+  text: string;
+  pageNumber: number;
+  anchor: TriageCaptionAnchor;
+  continuationPages?: number[];
+}
+
+export interface TriageParagraph {
+  pageNumber: number;
+  id: string;
+  text: string;
+  blockType?: string;
+  skipped?: boolean;
+  skipReason?: string;
+  section?: string;
+  columnIndex?: number;
+  lineMarker?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  /** Normalized (0..1) page bbox used as a last-resort highlight locator. */
+  bbox?: TriageCaptionBBox;
+}
+
+export interface SkimCaptionSource {
+  kind: TriageCaptionKind;
+  label: string;
+  text: string;
+}
+
+export interface PaperSkimSource {
+  abstract: string;
+  introFirst: string;
+  introLast: string;
+  conclusion: string;
+  discussion: string;
+  limitations: string;
+  captions: SkimCaptionSource[];
+  /** Total character count of all readable body paragraphs (used to detect whole-text fallback). */
+  totalBodyChars: number;
+  quality: 'ok' | 'limited';
+}
+
+export type TriageScanStatus = 'idle' | 'scanning' | 'paused' | 'complete' | 'partial' | 'failed';
+
+export interface TriageScanState {
+  scanId: string;
+  status: TriageScanStatus;
+  scannedPages: number;
+  totalPages: number;
+  failedPages: number[];
+}
+
+export interface TriageScanResult {
+  scanId: string;
+  status: 'complete' | 'partial';
+  captions: TriageCaption[];
+  skimSource: PaperSkimSource;
+  failedPages: number[];
+  scannedPages: number;
+  totalPages: number;
+}
+
+export type TriageErrorCode =
+  | 'no-llm'
+  | 'llm-failed'
+  | 'parse-failed'
+  | 'insufficient-source'
+  | 'translate-failed'
+  | 'not-found'
+  | 'save-failed'
+  | 'stale';

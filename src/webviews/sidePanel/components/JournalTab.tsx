@@ -1,7 +1,8 @@
 import { FunctionComponent, useState } from 'react';
 import { useStore } from '../store';
 import { useI18n } from '../i18n';
-import { Award, AlertTriangle, TrendingUp, BookOpen, ExternalLink, Hash, ShieldCheck, Compass, Percent, Clock, Building, Send, Calendar, User, UserCheck, Unlock, Lock, Quote, FileText } from 'lucide-react';
+import { Award, AlertTriangle, TrendingUp, BookOpen, ExternalLink, Hash, ShieldCheck, Compass, Percent, Clock, Building, Send, Calendar, User, UserCheck, Unlock, Lock, Quote, FileText, Layers } from 'lucide-react';
+import { PaperTriagePanel } from './PaperTriagePanel';
 import { CitationPanel } from './CitationPanel';
 
 const JournalInfoView: FunctionComponent = () => {
@@ -367,12 +368,12 @@ const JournalInfoView: FunctionComponent = () => {
   );
 };
 
-// ── Top-level "Paper & Citations" tab: retraction warning + two subviews ──
+// ── Top-level "Paper & Citations" tab: retraction warning + three subviews ──
 
 export const JournalTab: FunctionComponent = () => {
   const { t } = useI18n();
   const citationState = useStore((state) => state.citationState);
-  const [subview, setSubview] = useState<'journal' | 'citations'>('journal');
+  const [subview, setSubview] = useState<'triage' | 'journal' | 'citations'>('triage');
 
   // 仅当 OpenAlex 明确返回 is_retracted === true 时展示撤稿警示；未知或查询失败绝不显示“未撤稿”
   const isRetracted = citationState?.paper?.isRetracted === true;
@@ -395,6 +396,20 @@ export const JournalTab: FunctionComponent = () => {
       <div className="flex gap-1.5 p-1 rounded-lg border border-border bg-secondary/30">
         <button
           type="button"
+          aria-pressed={subview === 'triage'}
+          onClick={() => setSubview('triage')}
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-semibold transition-colors ${
+            subview === 'triage'
+              ? 'bg-background text-foreground shadow-sm border border-border/60'
+              : 'text-secondary-foreground hover:text-foreground'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          {t('journal.subview.triage')}
+        </button>
+        <button
+          type="button"
+          aria-pressed={subview === 'journal'}
           onClick={() => setSubview('journal')}
           className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-semibold transition-colors ${
             subview === 'journal'
@@ -407,6 +422,7 @@ export const JournalTab: FunctionComponent = () => {
         </button>
         <button
           type="button"
+          aria-pressed={subview === 'citations'}
           onClick={() => setSubview('citations')}
           className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-semibold transition-colors ${
             subview === 'citations'
@@ -419,7 +435,7 @@ export const JournalTab: FunctionComponent = () => {
         </button>
       </div>
 
-      {subview === 'journal' ? <JournalInfoView /> : <CitationPanel />}
+      {subview === 'triage' ? <PaperTriagePanel /> : subview === 'journal' ? <JournalInfoView /> : <CitationPanel />}
     </div>
   );
 };

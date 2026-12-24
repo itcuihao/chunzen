@@ -7,7 +7,8 @@ import { DoiExtractor } from '../../services/doiExtractor';
 import { parseAuthorYearCitations, parseCitationKeys } from '../../utils/academicHelper';
 import { generateBibTeX, sanitizeHttpsPdfUrl, safeDoiUrl } from '../../services/citationHelpers';
 import { extractStandaloneReferenceNumber } from './textRules';
-import type { CitationDocumentState, CitationWork, LocalBibliographyEntry } from '../../types/models';
+import type { CitationDocumentState, CitationWork, LocalBibliographyEntry, TriageParagraph } from '../../types/models';
+import { extractPaperTriage, normalizeCaptionMatchText } from '../../services/paperTriageExtractor';
 
 
 declare function acquireVsCodeApi(): { postMessage(msg: unknown): void };
@@ -157,6 +158,10 @@ async function loadPdfDocument() {
     if (fingerprint) {
       vscode.postMessage({ type: 'pdf-fingerprint', fingerprint });
     }
+    vscode.postMessage({
+      type: 'triage-identity-resolved',
+      ...(fingerprint ? { fingerprint } : {}),
+    });
     vscode.postMessage({ type: 'ready' });
 
     // 元数据与目录树不阻塞首屏渲染，改为后台并发读取
@@ -355,33 +360,44 @@ function isRepeatNoiseCandidate(para: Paragraph, viewportWidth: number, viewport
   return looksTemplateLine;
 }
 
-function addRepeatSignature(pageNumber: number, signature: string): void {
-  let pages = repeatSignaturePages.get(signature);
+interface RepeatNoiseState {
+  candidatesByPage: Map<number, Set<string>>;
+  signaturePages: Map<string, Set<number>>;
+}
+
+const globalRepeatNoiseState: RepeatNoiseState = {
+  candidatesByPage: repeatCandidateSignaturesByPage,
+  signaturePages: repeatSignaturePages,
+};
+
+function addRepeatSignature(state: RepeatNoiseState, pageNumber: number, signature: string): void {
+  let pages = state.signaturePages.get(signature);
   if (!pages) {
     pages = new Set<number>();
-    repeatSignaturePages.set(signature, pages);
+    state.signaturePages.set(signature, pages);
   }
   pages.add(pageNumber);
 }
 
-function removePageRepeatSignatures(pageNumber: number): void {
-  const prev = repeatCandidateSignaturesByPage.get(pageNumber);
+function removePageRepeatSignatures(state: RepeatNoiseState, pageNumber: number): void {
+  const prev = state.candidatesByPage.get(pageNumber);
   if (!prev) return;
   for (const sig of prev) {
-    const pages = repeatSignaturePages.get(sig);
+    const pages = state.signaturePages.get(sig);
     if (!pages) continue;
     pages.delete(pageNumber);
-    if (pages.size === 0) repeatSignaturePages.delete(sig);
+    if (pages.size === 0) state.signaturePages.delete(sig);
   }
 }
 
-function applyRepeatedNoiseSkips(
+function applyRepeatedNoiseSkipsWithState(
+  state: RepeatNoiseState,
   pageNumber: number,
   paragraphs: Paragraph[],
   viewportWidth: number,
   viewportHeight: number
 ): void {
-  removePageRepeatSignatures(pageNumber);
+  removePageRepeatSignatures(state, pageNumber);
 
   const signatures = new Set<string>();
   for (const para of paragraphs) {
@@ -391,8 +407,8 @@ function applyRepeatedNoiseSkips(
     signatures.add(sig);
   }
 
-  repeatCandidateSignaturesByPage.set(pageNumber, signatures);
-  for (const sig of signatures) addRepeatSignature(pageNumber, sig);
+  state.candidatesByPage.set(pageNumber, signatures);
+  for (const sig of signatures) addRepeatSignature(state, pageNumber, sig);
 
   for (const para of paragraphs) {
     if (para.skipped || para.lineMarker === 'horizontal-rule') continue;
@@ -404,12 +420,27 @@ function applyRepeatedNoiseSkips(
     if (topBodyLike) continue;
     if (!isRepeatNoiseCandidate(para, viewportWidth, viewportHeight)) continue;
     const sig = normalizeRepeatSignature(para.text);
-    const pages = repeatSignaturePages.get(sig);
+    const pages = state.signaturePages.get(sig);
     if (pages && pages.size >= 2) {
       para.skipped = true;
       para.skipReason = 'repeated-noise';
     }
   }
+}
+
+function applyRepeatedNoiseSkips(
+  pageNumber: number,
+  paragraphs: Paragraph[],
+  viewportWidth: number,
+  viewportHeight: number
+): void {
+  applyRepeatedNoiseSkipsWithState(
+    globalRepeatNoiseState,
+    pageNumber,
+    paragraphs,
+    viewportWidth,
+    viewportHeight
+  );
 }
 
 function isValidLayoutHints(data: unknown): data is LayoutHints {
@@ -1796,6 +1827,116 @@ function injectTableImageFallback(
   }
 }
 
+let triageMarkerEl: HTMLElement | null = null;
+let triageNoticeTimer: number | null = null;
+
+function showViewerNotice(text: string): void {
+  let el = document.getElementById('triage-viewer-notice');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'triage-viewer-notice';
+    el.style.position = 'fixed';
+    el.style.left = '50%';
+    el.style.bottom = '24px';
+    el.style.transform = 'translateX(-50%)';
+    el.style.padding = '6px 12px';
+    el.style.borderRadius = '6px';
+    el.style.background = 'rgba(30, 41, 59, 0.92)';
+    el.style.color = '#fff';
+    el.style.fontSize = '12px';
+    el.style.zIndex = '9999';
+    el.style.pointerEvents = 'none';
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.style.display = 'block';
+  if (triageNoticeTimer !== null) window.clearTimeout(triageNoticeTimer);
+  triageNoticeTimer = window.setTimeout(() => {
+    const target = document.getElementById('triage-viewer-notice');
+    if (target) target.style.display = 'none';
+  }, 2400);
+}
+
+function clearTriageMarker(): void {
+  if (triageMarkerEl) {
+    triageMarkerEl.remove();
+    triageMarkerEl = null;
+  }
+}
+
+async function handleTriageJumpCaption(message: {
+  pageNumber: number;
+  label: string;
+  normalizedPrefix: string;
+  occurrence: number;
+  bbox?: { x: number; y: number; width: number; height: number };
+}): Promise<void> {
+  if (!pdfDoc) return;
+  const targetPage = Math.max(1, Math.min(totalPages, message.pageNumber));
+  if (currentPage !== targetPage) {
+    await goToPage(targetPage);
+  }
+  const epoch = renderEpoch;
+  await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+  if (epoch !== renderEpoch) return;
+
+  const labelNorm = normalizeCaptionMatchText(message.label);
+  const prefixNorm = normalizeCaptionMatchText(message.normalizedPrefix || '');
+  const normalize = (text: string) => text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const visible = currentParagraphs.filter(p => !p.skipped && p.text.trim());
+  const matchesLabel = (text: string) => {
+    const norm = normalize(text);
+    if (!norm) return false;
+    return (labelNorm.length > 0 && norm.startsWith(labelNorm)) ||
+      (prefixNorm.length >= 8 && norm.startsWith(prefixNorm.slice(0, 80)));
+  };
+  const candidates = visible.filter(p => matchesLabel(p.text));
+  const occurrence = Math.max(1, message.occurrence || 1);
+  let target = candidates.length > 0
+    ? candidates[Math.min(occurrence - 1, candidates.length - 1)]
+    : undefined;
+  if (!target && prefixNorm.length >= 8) {
+    const shorter = prefixNorm.slice(0, 60);
+    target = visible.find(p => normalize(p.text).includes(shorter));
+  }
+  if (target) {
+    applyCitationJumpHighlight(target.id);
+    return;
+  }
+
+  const spans = Array.from(textLayer.querySelectorAll<HTMLElement>('span'));
+  const span = spans.find(el => matchesLabel(el.textContent || ''));
+  if (span) {
+    applyCitationJumpHighlight(span.dataset.paragraphId, [span]);
+    return;
+  }
+
+  if (message.bbox && wrapper.clientWidth > 0 && wrapper.clientHeight > 0) {
+    clearTriageMarker();
+    const marker = document.createElement('div');
+    marker.className = 'triage-caption-marker';
+    marker.style.position = 'absolute';
+    marker.style.left = `${Math.max(0, message.bbox.x) * wrapper.clientWidth}px`;
+    marker.style.top = `${Math.max(0, message.bbox.y) * wrapper.clientHeight}px`;
+    marker.style.width = `${Math.max(12, message.bbox.width * wrapper.clientWidth)}px`;
+    marker.style.height = `${Math.max(12, message.bbox.height * wrapper.clientHeight)}px`;
+    marker.style.border = '2px solid var(--accent, #3b82f6)';
+    marker.style.background = 'rgba(59, 130, 246, 0.18)';
+    marker.style.borderRadius = '4px';
+    marker.style.pointerEvents = 'none';
+    marker.style.zIndex = '20';
+    wrapper.appendChild(marker);
+    marker.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    triageMarkerEl = marker;
+    window.setTimeout(() => {
+      if (triageMarkerEl === marker) clearTriageMarker();
+    }, 1800);
+    return;
+  }
+
+  showViewerNotice(translate('triage.jump.notFound'));
+}
+
 // Receive messages from extension host
 window.addEventListener('message', event => {
   const message = event.data;
@@ -1977,6 +2118,20 @@ window.addEventListener('message', event => {
           text: typeof message.citationText === 'string' ? message.citationText : undefined
         });
       }
+      break;
+    }
+    case 'triage-jump-caption': {
+      void handleTriageJumpCaption({
+        pageNumber: Number(message.pageNumber) || 1,
+        label: typeof message.label === 'string' ? message.label : '',
+        normalizedPrefix: typeof message.normalizedPrefix === 'string' ? message.normalizedPrefix : '',
+        occurrence: Number(message.occurrence) || 1,
+        bbox: message.bbox && typeof message.bbox === 'object' ? message.bbox : undefined,
+      });
+      break;
+    }
+    case 'triage-rescan': {
+      void runTriageScan();
       break;
     }
     case 'find-and-jump-to-caption': {
@@ -2188,6 +2343,139 @@ async function startBackgroundScan() {
   }
 
   console.log('[PDF Viewer] Background scan completed. All pages cached.');
+  await runTriageScan();
+}
+
+let triageScanSeq = 0;
+let triageScanRunning = false;
+
+function postTriageScanState(
+  scanId: string,
+  status: 'idle' | 'scanning' | 'paused' | 'complete' | 'partial' | 'failed',
+  scannedPages: number,
+  totalPages: number,
+  failedPages: number[]
+): void {
+  vscode.postMessage({
+    type: 'triage-scan-state',
+    scanId,
+    status,
+    scannedPages,
+    totalPages,
+    failedPages,
+  });
+}
+
+async function runTriageScan(): Promise<void> {
+  if (!pdfDoc || totalPages === 0 || triageScanRunning) return;
+  triageScanRunning = true;
+  const scanId = `s${Date.now().toString(36)}-${++triageScanSeq}`;
+  const failedPages: number[] = [];
+  try {
+    postTriageScanState(scanId, 'scanning', 0, totalPages, []);
+    const pageParagraphs = new Map<number, Paragraph[]>();
+    const pageViewports = new Map<number, { width: number; height: number }>();
+    let scanned = 0;
+
+    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+      if (document.hidden) {
+        postTriageScanState(scanId, 'paused', scanned, totalPages, failedPages);
+        await waitWhileHidden();
+        postTriageScanState(scanId, 'scanning', scanned, totalPages, failedPages);
+      }
+      try {
+        const page = await pdfDoc.getPage(pageNum);
+        let items = pageRichContentCache.get(pageNum);
+        if (!items) {
+          items = await getPageText(page, undefined, { skipRules: true });
+          pageRichContentCache.set(pageNum, items);
+        }
+        const viewport = page.getViewport({ scale: 1.0 });
+        const dummyDiv = document.createElement('div');
+        const { paragraphs } = buildTextLayer(dummyDiv, items, viewport, {
+          pageNumber: pageNum,
+        });
+        pageParagraphs.set(pageNum, paragraphs);
+        pageViewports.set(pageNum, { width: viewport.width, height: viewport.height });
+        scanned += 1;
+      } catch {
+        failedPages.push(pageNum);
+      }
+      postTriageScanState(scanId, 'scanning', scanned, totalPages, failedPages);
+    }
+
+    if (scanned === 0) {
+      postTriageScanState(scanId, 'failed', 0, totalPages, failedPages);
+      return;
+    }
+
+    // Two-pass cross-page repeated-noise filtering with an isolated scan-local state,
+    // so concurrent foreground rendering never pollutes the shared signature map.
+    const noiseState: RepeatNoiseState = {
+      candidatesByPage: new Map(),
+      signaturePages: new Map(),
+    };
+    const orderedPages = Array.from(pageParagraphs.keys()).sort((a, b) => a - b);
+    for (const pageNum of orderedPages) {
+      const paragraphs = pageParagraphs.get(pageNum)!;
+      const viewport = pageViewports.get(pageNum)!;
+      applyRepeatedNoiseSkipsWithState(noiseState, pageNum, paragraphs, viewport.width, viewport.height);
+    }
+    for (const pageNum of orderedPages) {
+      const paragraphs = pageParagraphs.get(pageNum)!;
+      const viewport = pageViewports.get(pageNum)!;
+      applyRepeatedNoiseSkipsWithState(noiseState, pageNum, paragraphs, viewport.width, viewport.height);
+    }
+
+    const triageParagraphs: TriageParagraph[] = [];
+    for (const pageNum of orderedPages) {
+      const paragraphs = pageParagraphs.get(pageNum)!;
+      const viewport = pageViewports.get(pageNum)!;
+      for (const p of paragraphs) {
+        triageParagraphs.push({
+          pageNumber: pageNum,
+          id: p.id,
+          text: p.text,
+          blockType: p.blockType,
+          skipped: p.skipped,
+          skipReason: p.skipReason,
+          section: p.section,
+          columnIndex: p.columnIndex,
+          lineMarker: p.lineMarker,
+          x: p.x,
+          y: p.y,
+          width: p.width,
+          height: p.height,
+          ...(viewport.width > 0 && viewport.height > 0
+            ? {
+                bbox: {
+                  x: p.x / viewport.width,
+                  y: p.y / viewport.height,
+                  width: p.width / viewport.width,
+                  height: p.height / viewport.height,
+                },
+              }
+            : {}),
+        });
+      }
+    }
+
+    const { captions, skimSource } = extractPaperTriage(triageParagraphs, scanId);
+    const status: 'complete' | 'partial' = failedPages.length > 0 ? 'partial' : 'complete';
+    postTriageScanState(scanId, status, scanned, totalPages, failedPages);
+    vscode.postMessage({
+      type: 'triage-scan-result',
+      scanId,
+      status,
+      captions,
+      skimSource,
+      failedPages,
+      scannedPages: scanned,
+      totalPages,
+    });
+  } finally {
+    triageScanRunning = false;
+  }
 }
 
 async function extractBibliography(extended = false) {

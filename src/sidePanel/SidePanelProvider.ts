@@ -1,6 +1,13 @@
 import * as vscode from 'vscode';
 import { ExtToPanelMessage, PanelToExtMessage } from '../types/messages';
-import { CitationDocumentState, CitationWork, JournalInfo } from '../types/models';
+import {
+  CitationDocumentState,
+  CitationWork,
+  JournalInfo,
+  PaperSkimSource,
+  TriageCaption,
+  TriageDecision,
+} from '../types/models';
 import { getNonce } from '../utils/nonce';
 import { TranslationService } from '../services/translationService';
 import { GlossaryService } from '../services/glossaryService';
@@ -20,7 +27,21 @@ import {
   normalizeTargetLanguage,
   type TargetLanguage
 } from '../services/engines/targetLanguages';
-import type { AiExplainResultMessage, TargetLanguageResultMessage, UiLanguageResultMessage } from '../types/messages';
+import type {
+  AiExplainResultMessage,
+  TargetLanguageResultMessage,
+  TriageCaptionTranslationState,
+  TriageOperationResultMessage,
+  TriageScanResultMessage,
+  TriageScanStateMessage,
+  TriageStateMessage,
+  TriageUpdateMessage,
+  TriageTranslateCaptionMessage,
+  TriageGenerateMessage,
+  TriageJumpCaptionRequestMessage,
+  TriageRescanRequestMessage,
+  UiLanguageResultMessage,
+} from '../types/messages';
 import {
   type DocumentSession,
   DocumentSessionStore,
@@ -29,6 +50,12 @@ import {
   SessionBibliography,
   SessionPageText,
 } from '../services/documentSessionStore';
+import { PaperTriageService, type TriageIdentity } from '../services/paperTriageService';
+import {
+  buildSkimRequest,
+  normalizeTriageComment,
+  parseSkimResponse,
+} from '../services/paperTriageExtractor';
 
 type AiExplainPayload = Pick<
   AiExplainResultMessage,
@@ -93,6 +120,8 @@ export class SidePanelProvider {
   private configService: ConfigService;
   private highlightService: HighlightService;
   private sessionStore: DocumentSessionStore;
+  private paperTriageService: PaperTriageService;
+  private triageSkimCoordinator = new Map<string, number>();
   private layoutTerminal: vscode.Terminal | undefined;
   private mineru: MineruCoordinator;
 
@@ -114,6 +143,21 @@ export class SidePanelProvider {
     uri: string,
     result: { ok: boolean; key: string; index?: number; error?: string; errorCode?: 'no-llm' | 'llm-failed' }
   ) => void;
+  /** 点击图例卡片时向对应 PDF 阅读器发送定向高亮跳转 */
+  public onTriageJumpCaptionRequested?: (
+    uri: string,
+    payload: {
+      scanId: string;
+      captionId: string;
+      pageNumber: number;
+      label: string;
+      normalizedPrefix: string;
+      occurrence: number;
+      bbox?: { x: number; y: number; width: number; height: number };
+    }
+  ) => boolean;
+  /** 重试全篇图表扫描 */
+  public onTriageRescanRequested?: (uri: string) => void;
 
   private targetLanguage: TargetLanguage;
   private languageEpoch = 0;
@@ -126,7 +170,8 @@ export class SidePanelProvider {
     glossaryService: GlossaryService,
     historyService: HistoryService,
     configService: ConfigService,
-    sessionStore: DocumentSessionStore = new DocumentSessionStore()
+    sessionStore: DocumentSessionStore = new DocumentSessionStore(),
+    paperTriageService?: PaperTriageService
   ) {
     this.context = context;
     this.translationService = translationService;
@@ -134,6 +179,7 @@ export class SidePanelProvider {
     this.historyService = historyService;
     this.configService = configService;
     this.sessionStore = sessionStore;
+    this.paperTriageService = paperTriageService ?? new PaperTriageService(context.globalState);
     this.targetLanguage = configService.getTranslationConfig().targetLanguage;
     this.highlightService = new HighlightService(context);
     this.mineru = new MineruCoordinator(
@@ -319,6 +365,7 @@ export class SidePanelProvider {
           languageEpoch: this.languageEpoch
         });
       }
+      this.syncTriageState();
     }
   }
 
@@ -390,6 +437,517 @@ export class SidePanelProvider {
     }
   }
 
+  /** Viewer 明确报告文档身份解析完成（有/无指纹） */
+  setTriageIdentityResolved(uri: string, fingerprint?: string): void {
+    const session = this.sessionStore.getOrCreate(uri);
+    const fp = fingerprint?.trim() || undefined;
+    session.triageIdentityResolved = true;
+    if (fp) {
+      session.fingerprint = fp;
+      if (this.sessionStore.isActive(uri)) {
+        this.syncHighlights(uri);
+      }
+    }
+    void this.resolveTriageIdentity(uri, session, fp);
+  }
+
+  private async resolveTriageIdentity(
+    uri: string,
+    session: DocumentSession,
+    fp: string | undefined
+  ): Promise<void> {
+    if (fp) {
+      const result = await this.paperTriageService.resolveFingerprint(uri, fp);
+      if (this.sessionStore.get(uri) !== session) return;
+      if (result.record) session.triageRecord = result.record;
+      else session.triageRecord = this.paperTriageService.get(uri, fp) ?? null;
+    } else {
+      session.triageRecord = this.paperTriageService.get(uri) ?? null;
+    }
+
+    const pending = session.triagePendingPatch;
+    session.triagePendingPatch = null;
+    if (pending && (('decision' in pending) || ('comment' in pending))) {
+      const patch: { decision?: TriageDecision | null; comment?: string } = {};
+      if ('decision' in pending) patch.decision = pending.decision;
+      if ('comment' in pending) patch.comment = pending.comment;
+      const saved = await this.paperTriageService.updateTriage({ pdfUri: uri, fingerprint: fp }, patch);
+      if (this.sessionStore.get(uri) !== session) return;
+      if (saved.record) session.triageRecord = saved.record;
+      if (!saved.ok && this.sessionStore.isActive(uri)) {
+        this.postMessage({
+          type: 'triage-operation-result',
+          pdfUri: uri,
+          operation: 'update',
+          ok: false,
+          errorCode: 'save-failed',
+          record: session.triageRecord ?? undefined,
+        });
+      }
+    }
+    if (this.sessionStore.isActive(uri)) {
+      this.syncTriageState(uri);
+    }
+  }
+
+  updateTriageScanState(uri: string, msg: TriageScanStateMessage): void {
+    const session = this.sessionStore.getOrCreate(uri);
+    const prevScanId = session.triageScan?.scanId;
+    if (prevScanId !== msg.scanId) {
+      session.triageCaptions = [];
+      session.triageSkimSource = null;
+      session.triageCaptionRuns = {};
+      session.triageCaptionTranslations = {};
+      session.triageCaptionRunId += 1;
+    }
+    session.triageScan = {
+      scanId: msg.scanId,
+      status: msg.status,
+      scannedPages: msg.scannedPages,
+      totalPages: msg.totalPages,
+      failedPages: [...msg.failedPages],
+    };
+    if (this.sessionStore.isActive(uri)) {
+      this.syncTriageState(uri);
+    }
+  }
+
+  updateTriageScanResult(uri: string, msg: TriageScanResultMessage): void {
+    const session = this.sessionStore.getOrCreate(uri);
+    if (session.triageScan && session.triageScan.scanId !== msg.scanId) {
+      return;
+    }
+    const prevScanId = session.triageScan?.scanId;
+    if (prevScanId && prevScanId !== msg.scanId) {
+      session.triageCaptionRuns = {};
+      session.triageCaptionTranslations = {};
+      session.triageCaptionRunId += 1;
+    }
+    session.triageScan = {
+      scanId: msg.scanId,
+      status: msg.status,
+      scannedPages: msg.scannedPages,
+      totalPages: msg.totalPages,
+      failedPages: [...msg.failedPages],
+    };
+    session.triageCaptions = msg.captions;
+    session.triageSkimSource = msg.skimSource;
+    if (this.sessionStore.isActive(uri)) {
+      this.syncTriageState(uri);
+    }
+  }
+
+  syncTriageState(uri?: string): void {
+    const activeUri = this.sessionStore.getActivePdf();
+    const targetUri = uri ?? activeUri;
+    if (uri && activeUri && uri !== activeUri) return;
+    const session = targetUri ? this.sessionStore.get(targetUri) : undefined;
+    const snapshot = this.getLanguageSnapshot();
+    const msg: TriageStateMessage = {
+      type: 'triage-state',
+      pdfUri: targetUri ?? '',
+      identityResolved: session?.triageIdentityResolved ?? false,
+      ...(session?.fingerprint ? { fingerprint: session.fingerprint } : {}),
+      scan: session?.triageScan ?? null,
+      captions: session?.triageCaptions ?? [],
+      record: session?.triageRecord ?? null,
+      captionTranslations: session?.triageCaptionTranslations ?? {},
+      generating: session?.triageGenerating ?? false,
+      targetLanguage: snapshot.targetLanguage,
+      languageEpoch: snapshot.languageEpoch,
+    };
+    this.postMessage(msg);
+  }
+
+  private triageIdentityFor(uri: string, session: DocumentSession): TriageIdentity {
+    return {
+      pdfUri: uri,
+      fingerprint: session.triageIdentityResolved ? session.fingerprint : undefined,
+    };
+  }
+
+  private async handleTriageUpdate(msg: TriageUpdateMessage): Promise<void> {
+    const active = this.sessionStore.getActivePdf();
+    const session = this.sessionStore.get(msg.pdfUri);
+    if (!active || active !== msg.pdfUri || !session) {
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'update',
+        ok: false,
+        errorCode: 'stale',
+      });
+      return;
+    }
+    if (msg.fieldSeq?.decision !== undefined) {
+      if (msg.fieldSeq.decision <= session.triageFieldSeq.decision) return;
+      session.triageFieldSeq.decision = msg.fieldSeq.decision;
+    }
+    if (msg.fieldSeq?.comment !== undefined) {
+      if (msg.fieldSeq.comment <= session.triageFieldSeq.comment) return;
+      session.triageFieldSeq.comment = msg.fieldSeq.comment;
+    }
+
+    const patch: { decision?: TriageDecision | null; comment?: string } = {};
+    if ('decision' in msg.patch) patch.decision = msg.patch.decision ?? null;
+    if ('comment' in msg.patch) patch.comment = normalizeTriageComment(msg.patch.comment ?? '');
+
+    if (!session.triageIdentityResolved) {
+      const pending = session.triagePendingPatch || {};
+      if ('decision' in patch && (msg.fieldSeq?.decision === undefined || msg.fieldSeq.decision >= (pending.decisionSeq ?? 0))) {
+        pending.decision = patch.decision;
+        pending.decisionSeq = msg.fieldSeq?.decision;
+      }
+      if ('comment' in patch && (msg.fieldSeq?.comment === undefined || msg.fieldSeq.comment >= (pending.commentSeq ?? 0))) {
+        pending.comment = patch.comment;
+        pending.commentSeq = msg.fieldSeq?.comment;
+      }
+      session.triagePendingPatch = pending;
+      const base = session.triageRecord ?? {
+        pdfUri: msg.pdfUri,
+        decision: null,
+        comment: '',
+        skims: {},
+        updatedAt: Date.now(),
+      };
+      session.triageRecord = {
+        ...base,
+        ...('decision' in patch ? { decision: patch.decision ?? null, decisionExplicit: true } : {}),
+        ...('comment' in patch ? { comment: patch.comment ?? '', commentExplicit: true } : {}),
+        updatedAt: Date.now(),
+      };
+      if (this.sessionStore.isActive(msg.pdfUri)) {
+        this.syncTriageState(msg.pdfUri);
+      }
+      return;
+    }
+
+    const saved = await this.paperTriageService.updateTriage(
+      this.triageIdentityFor(msg.pdfUri, session),
+      patch
+    );
+    if (this.sessionStore.get(msg.pdfUri) !== session) return;
+    if (saved.record) session.triageRecord = saved.record;
+    if (!this.sessionStore.isActive(msg.pdfUri)) return;
+    this.syncTriageState(msg.pdfUri);
+    this.postMessage({
+      type: 'triage-operation-result',
+      pdfUri: msg.pdfUri,
+      requestId: msg.requestId,
+      operation: 'update',
+      ok: saved.ok,
+      ...(saved.ok ? {} : { errorCode: 'save-failed' as const }),
+      record: session.triageRecord ?? undefined,
+    });
+  }
+
+  private async handleTriageTranslateCaption(msg: TriageTranslateCaptionMessage): Promise<void> {
+    const active = this.sessionStore.getActivePdf();
+    const session = this.sessionStore.get(msg.pdfUri);
+    if (!active || active !== msg.pdfUri || !session) {
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'translate-caption',
+        ok: false,
+        errorCode: 'stale',
+        captionId: msg.captionId,
+      });
+      return;
+    }
+    if (!session.triageScan || session.triageScan.scanId !== msg.scanId) {
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'translate-caption',
+        ok: false,
+        errorCode: 'stale',
+        captionId: msg.captionId,
+      });
+      return;
+    }
+    const caption = session.triageCaptions.find(c => c.id === msg.captionId);
+    if (!caption) {
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'translate-caption',
+        ok: false,
+        errorCode: 'not-found',
+        captionId: msg.captionId,
+      });
+      return;
+    }
+
+    const snapshot = this.getLanguageSnapshot();
+    const runId = this.sessionStore.nextTriageCaptionRunId(msg.pdfUri, msg.captionId);
+    const setState = (state: TriageCaptionTranslationState) => {
+      session.triageCaptionTranslations = {
+        ...session.triageCaptionTranslations,
+        [msg.captionId]: state,
+      };
+    };
+    setState({ status: 'loading', targetLanguage: snapshot.targetLanguage, languageEpoch: snapshot.languageEpoch });
+    if (this.sessionStore.isActive(msg.pdfUri)) this.syncTriageState(msg.pdfUri);
+
+    const isValid = () =>
+      this.sessionStore.get(msg.pdfUri) === session &&
+      session.triageScan?.scanId === msg.scanId &&
+      this.sessionStore.isCurrentTriageCaptionRun(msg.pdfUri, msg.captionId, runId) &&
+      this.isLanguageSnapshotCurrent(snapshot);
+
+    try {
+      const result = await this.translationService.translate(caption.text, snapshot.targetLanguage);
+      if (!isValid()) return;
+      setState({
+        status: 'done',
+        text: result.text,
+        targetLanguage: snapshot.targetLanguage,
+        languageEpoch: snapshot.languageEpoch,
+      });
+      if (!this.sessionStore.isActive(msg.pdfUri)) return;
+      this.syncTriageState(msg.pdfUri);
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'translate-caption',
+        ok: true,
+        captionId: msg.captionId,
+        translatedText: result.text,
+        targetLanguage: snapshot.targetLanguage,
+        languageEpoch: snapshot.languageEpoch,
+      });
+    } catch {
+      if (!isValid()) return;
+      setState({
+        status: 'error',
+        errorCode: 'translate-failed',
+        targetLanguage: snapshot.targetLanguage,
+        languageEpoch: snapshot.languageEpoch,
+      });
+      if (!this.sessionStore.isActive(msg.pdfUri)) return;
+      this.syncTriageState(msg.pdfUri);
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'translate-caption',
+        ok: false,
+        errorCode: 'translate-failed',
+        captionId: msg.captionId,
+        targetLanguage: snapshot.targetLanguage,
+        languageEpoch: snapshot.languageEpoch,
+      });
+    }
+  }
+
+  private async handleTriageGenerate(msg: TriageGenerateMessage): Promise<void> {
+    const active = this.sessionStore.getActivePdf();
+    const session = this.sessionStore.get(msg.pdfUri);
+    if (!active || active !== msg.pdfUri || !session) {
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'generate',
+        ok: false,
+        errorCode: 'stale',
+      });
+      return;
+    }
+    const scan = session.triageScan;
+    const source: PaperSkimSource | null = session.triageSkimSource;
+    if (!scan || !source) {
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'generate',
+        ok: false,
+        errorCode: 'insufficient-source',
+      });
+      return;
+    }
+
+    const snapshot = this.getLanguageSnapshot();
+    const identity = this.triageIdentityFor(msg.pdfUri, session);
+
+    if (!msg.force) {
+      const record = session.triageIdentityResolved
+        ? this.paperTriageService.get(msg.pdfUri, identity.fingerprint)
+        : session.triageRecord;
+      const cached = record?.skims?.[snapshot.targetLanguage];
+      if (cached) {
+        if (record) session.triageRecord = record;
+        if (this.sessionStore.isActive(msg.pdfUri)) {
+          this.syncTriageState(msg.pdfUri);
+          this.postMessage({
+            type: 'triage-operation-result',
+            pdfUri: msg.pdfUri,
+            requestId: msg.requestId,
+            operation: 'generate',
+            ok: true,
+            skim: cached,
+            cached: true,
+            targetLanguage: snapshot.targetLanguage,
+            languageEpoch: snapshot.languageEpoch,
+            record: session.triageRecord ?? undefined,
+          });
+        }
+        return;
+      }
+    }
+
+    const request = buildSkimRequest(source, snapshot.targetLanguage);
+    if (!request.ok) {
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'generate',
+        ok: false,
+        errorCode: 'insufficient-source',
+        targetLanguage: snapshot.targetLanguage,
+        languageEpoch: snapshot.languageEpoch,
+      });
+      return;
+    }
+
+    const runId = this.sessionStore.nextTriageSkimRunId(msg.pdfUri);
+    const coordKey = `${identity.fingerprint ?? msg.pdfUri}::${snapshot.targetLanguage}`;
+    const coordToken = (this.triageSkimCoordinator.get(coordKey) ?? 0) + 1;
+    this.triageSkimCoordinator.set(coordKey, coordToken);
+
+    session.triageGenerating = true;
+    if (this.sessionStore.isActive(msg.pdfUri)) this.syncTriageState(msg.pdfUri);
+
+    const isValid = () =>
+      this.sessionStore.get(msg.pdfUri) === session &&
+      this.sessionStore.isCurrentTriageSkimRun(msg.pdfUri, runId) &&
+      session.triageScan?.scanId === scan.scanId &&
+      this.isLanguageSnapshotCurrent(snapshot) &&
+      this.triageSkimCoordinator.get(coordKey) === coordToken;
+
+    const fail = (errorCode: TriageOperationResultMessage['errorCode']) => {
+      if (!isValid()) return;
+      session.triageGenerating = false;
+      if (!this.sessionStore.isActive(msg.pdfUri)) return;
+      this.syncTriageState(msg.pdfUri);
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'generate',
+        ok: false,
+        errorCode,
+        targetLanguage: snapshot.targetLanguage,
+        languageEpoch: snapshot.languageEpoch,
+      });
+    };
+
+    let raw: string | undefined;
+    try {
+      raw = await this.translationService.completeWithLlm(request.systemPrompt, request.userText);
+    } catch {
+      fail('llm-failed');
+      return;
+    }
+    if (!isValid()) return;
+    if (raw === undefined) {
+      fail('no-llm');
+      return;
+    }
+    const parsed = parseSkimResponse(raw);
+    if (!parsed.ok) {
+      fail('parse-failed');
+      return;
+    }
+    const saved = await this.paperTriageService.putSkim(identity, snapshot.targetLanguage, parsed.value);
+    if (!isValid()) return;
+    if (saved.record) session.triageRecord = saved.record;
+    session.triageGenerating = false;
+    if (!this.sessionStore.isActive(msg.pdfUri)) return;
+    this.syncTriageState(msg.pdfUri);
+    this.postMessage({
+      type: 'triage-operation-result',
+      pdfUri: msg.pdfUri,
+      requestId: msg.requestId,
+      operation: 'generate',
+      ok: saved.ok,
+      ...(saved.ok ? { skim: parsed.value } : { errorCode: 'save-failed' as const }),
+      cached: false,
+      targetLanguage: snapshot.targetLanguage,
+      languageEpoch: snapshot.languageEpoch,
+      record: session.triageRecord ?? undefined,
+    });
+  }
+
+  private handleTriageJumpCaption(msg: TriageJumpCaptionRequestMessage): void {
+    const active = this.sessionStore.getActivePdf();
+    const session = this.sessionStore.get(msg.pdfUri);
+    if (!active || active !== msg.pdfUri || !session) {
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'jump',
+        ok: false,
+        errorCode: 'stale',
+      });
+      return;
+    }
+    if (!session.triageScan || session.triageScan.scanId !== msg.scanId) {
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'jump',
+        ok: false,
+        errorCode: 'stale',
+      });
+      return;
+    }
+    const caption: TriageCaption | undefined = session.triageCaptions.find(c => c.id === msg.captionId);
+    if (!caption) {
+      this.postMessage({
+        type: 'triage-operation-result',
+        pdfUri: msg.pdfUri,
+        requestId: msg.requestId,
+        operation: 'jump',
+        ok: false,
+        errorCode: 'not-found',
+      });
+      return;
+    }
+    const sent = this.onTriageJumpCaptionRequested?.(msg.pdfUri, {
+      scanId: msg.scanId,
+      captionId: caption.id,
+      pageNumber: caption.pageNumber,
+      label: caption.label,
+      normalizedPrefix: caption.anchor.normalizedPrefix,
+      occurrence: caption.anchor.occurrence,
+      ...(caption.anchor.bbox ? { bbox: caption.anchor.bbox } : {}),
+    }) ?? false;
+    this.postMessage({
+      type: 'triage-operation-result',
+      pdfUri: msg.pdfUri,
+      requestId: msg.requestId,
+      operation: 'jump',
+      ok: sent,
+      ...(sent ? {} : { errorCode: 'not-found' as const }),
+    });
+  }
+
+  private handleTriageRescan(msg: TriageRescanRequestMessage): void {
+    if (this.sessionStore.getActivePdf() !== msg.pdfUri) return;
+    this.onTriageRescanRequested?.(msg.pdfUri);
+  }
+
   syncDocumentState(uri?: string): void {
     const targetUri = uri || undefined;
     const session = targetUri ? this.sessionStore.get(targetUri) : undefined;
@@ -424,6 +982,8 @@ export class SidePanelProvider {
       type: 'sync-citations',
       state: session?.lastCitationState ?? null
     });
+
+    this.syncTriageState(targetUri);
 
     this.syncHighlights(targetUri);
 
@@ -499,6 +1059,21 @@ export class SidePanelProvider {
         break;
       case 'request-state':
         this.sendInitState();
+        break;
+      case 'triage-update':
+        await this.handleTriageUpdate(msg);
+        break;
+      case 'triage-translate-caption':
+        await this.handleTriageTranslateCaption(msg);
+        break;
+      case 'triage-generate':
+        await this.handleTriageGenerate(msg);
+        break;
+      case 'triage-jump-caption':
+        this.handleTriageJumpCaption(msg);
+        break;
+      case 'triage-rescan':
+        this.handleTriageRescan(msg);
         break;
       case 'add-term':
         this.glossaryService.add(msg.source, msg.target, msg.category, msg.targetLang ?? this.targetLanguage);
@@ -1182,6 +1757,7 @@ export class SidePanelProvider {
   }
 
   sendInitState(): void {
+    this.sessionStore.resetTriageFieldSeqs();
     this.syncSettingsState();
     this.syncDocumentState(this.sessionStore.getActivePdf());
   }

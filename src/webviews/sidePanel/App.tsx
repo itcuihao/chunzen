@@ -306,6 +306,26 @@ export const App: FunctionComponent = () => {
           bibliographyEntries: [],
           bibliography: {}
         });
+        useStore.getState().clearTriageState();
+        break;
+      }
+      case 'triage-state': {
+        const state = useStore.getState();
+        if (state.activePdfUri !== msg.pdfUri) break;
+        if (msg.languageEpoch !== undefined && msg.languageEpoch < state.languageEpoch) break;
+        if (
+          msg.targetLanguage &&
+          msg.targetLanguage !== state.targetLanguage &&
+          (msg.languageEpoch === undefined || msg.languageEpoch === state.languageEpoch)
+        ) break;
+        state.applyTriageState(msg);
+        break;
+      }
+      case 'triage-operation-result': {
+        const state = useStore.getState();
+        if (state.activePdfUri !== msg.pdfUri) break;
+        if ((msg.operation === 'generate' || msg.operation === 'translate-caption') && isStaleLanguageMessage(msg)) break;
+        state.applyTriageOperationResult(msg);
         break;
       }
       case 'mineru-status': {
