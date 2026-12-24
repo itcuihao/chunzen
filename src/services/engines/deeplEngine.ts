@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import type { TranslationEngine, GlossaryEntry } from '../../types';
 import { getTargetLanguageDefinition, normalizeTargetLanguage } from './targetLanguages';
+import { SECRET_KEYS, secretStore } from '../secretStore';
 
 /**
  * DeepL 翻译引擎
@@ -12,13 +13,14 @@ export class DeepLEngine implements TranslationEngine {
 
   isConfigured(): boolean {
     const cfg = vscode.workspace.getConfiguration('chunzen.translation.deepl');
-    const apiKey = (cfg.get<string>('apiKey') || '').trim();
+    const apiKey = secretStore.getCached(SECRET_KEYS.DEEPL_API_KEY) || (cfg.get<string>('apiKey') || '').trim();
     return !!apiKey;
   }
 
   async translate(text: string, sourceLang?: string, targetLang?: string, glossary?: GlossaryEntry[], configOverride?: Record<string, any>): Promise<string> {
     const cfg = vscode.workspace.getConfiguration('chunzen.translation.deepl');
-    const apiKey = (configOverride?.apiKey ?? cfg.get<string>('apiKey', '')).trim();
+    const fallbackKey = secretStore.getCached(SECRET_KEYS.DEEPL_API_KEY) || cfg.get<string>('apiKey', '');
+    const apiKey = (configOverride?.apiKey ?? fallbackKey).trim();
     const freeApi = configOverride && configOverride.freeApi !== undefined
       ? configOverride.freeApi === 'true' || configOverride.freeApi === true
       : cfg.get<boolean>('freeApi', true);

@@ -9,15 +9,29 @@ import { HistoryService } from './services/historyService';
 import { ConfigService } from './services/configService';
 import { DocumentSessionStore } from './services/documentSessionStore';
 import { PaperTriageService } from './services/paperTriageService';
+import { parseOpenAiProfiles } from './services/engines/openaiProfiles';
+import { migrateLegacyPlaintextSecrets, secretStore } from './services/secretStore';
 import { initLogger } from './utils/logger';
 
 let activeJournalService: JournalService | undefined;
 let activeTranslationService: TranslationService | undefined;
 
-export function activate(context: vscode.ExtensionContext) {
+export async function activate(context: vscode.ExtensionContext) {
   const outputChannel = vscode.window.createOutputChannel('春蝉 ChunZen');
   initLogger(outputChannel);
   context.subscriptions.push(outputChannel);
+
+  // 初始化加密凭据存储并幂等迁移旧版 settings.json 明文 API Key
+  const rawProfiles = vscode.workspace.getConfiguration('chunzen.translation').get('openai.profiles');
+  const profileIds = parseOpenAiProfiles(rawProfiles).map((p) => p.id);
+  const secretSub = await secretStore.init(context.secrets, ['default', ...profileIds]);
+  context.subscriptions.push(secretSub);
+  const migration = await migrateLegacyPlaintextSecrets(secretStore);
+  if (migration.migratedCount > 0) {
+    vscode.window.showInformationMessage(
+      `春蝉：已自动将 ${migration.migratedCount} 项 API Key 迁移至 VS Code 加密凭据存储（SecretStorage），并清理原 settings.json 中的明文配置。`
+    );
+  }
 
   console.log('春蝉插件已激活');
 
@@ -208,14 +222,11 @@ export function activate(context: vscode.ExtensionContext) {
       const engines = translationService.getConfiguredEngines();
       if (engines.length === 0) {
         vscode.window.showWarningMessage(
-          '春蝉：尚未配置任何翻译引擎。请在设置中填入翻译 API Key。',
-          '打开设置'
+          '春蝉：尚未配置任何翻译引擎。请在春蝉侧边栏设置页安全配置 API Key（加密存储于 SecretStorage）。',
+          '打开春蝉面板'
         ).then(choice => {
-          if (choice === '打开设置') {
-            vscode.commands.executeCommand(
-              'workbench.action.openSettings',
-              'chunzen.translation'
-            );
+          if (choice === '打开春蝉面板') {
+            sidePanel.show();
           }
         });
       } else {
@@ -237,14 +248,11 @@ export function activate(context: vscode.ExtensionContext) {
   const engines = translationService.getConfiguredEngines();
   if (engines.length === 0) {
     vscode.window.showInformationMessage(
-      '春蝉已就绪！请配置翻译 API Key 以启用翻译功能。',
-      '配置翻译引擎'
+      '春蝉已就绪！请在侧边栏设置页配置翻译 API Key（支持加密安全存储）以启用翻译功能。',
+      '打开春蝉面板'
     ).then(choice => {
-      if (choice === '配置翻译引擎') {
-        vscode.commands.executeCommand(
-          'workbench.action.openSettings',
-          'chunzen.translation'
-        );
+      if (choice === '打开春蝉面板') {
+        sidePanel.show();
       }
     });
   }

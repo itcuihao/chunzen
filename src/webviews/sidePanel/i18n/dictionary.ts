@@ -52,8 +52,12 @@ export const zhCN = {
 
   // ── Journal ──
   'journal.empty': '打开 PDF 后自动显示期刊信息',
-  'journal.verified': '正常收录',
-  'journal.warning': '预警期刊',
+  'journal.verified': '当前源无异常记录',
+  'journal.warning': '监测提示',
+  'journal.warningNotice': '据 {source}（查询于 {date}）：原始状态为「{status}」。',
+  'journal.warningDisclaimer': '期刊监测状态不否定单篇论文学术价值，请以所在单位认定口径为准。',
+  'journal.officialNoticeLink': '查看官方页面',
+  'journal.reportIssueLink': '数据纠错',
   'journal.impactFactor': '影响因子',
   'journal.citations': '被引次数',
   'journal.jcr': 'JCR 分区',
@@ -80,9 +84,9 @@ export const zhCN = {
   'journal.metadata': '元数据',
   'journal.subview.journal': '期刊信息',
   'journal.subview.citations': '引文',
-  'journal.retractedWarning': '该论文已被撤稿（Retracted）',
-  'journal.retractedHint': '请谨慎引用该论文的内容与结论',
-  'journal.retractedBadge': '已撤稿',
+  'journal.retractedWarning': '据 OpenAlex 元数据（查询于 {date}）：该文献标记为撤稿状态（is_retracted = true）',
+  'journal.retractedHint': '第三方索引可能存在误标或滞后，请以出版商官方声明为准。',
+  'journal.retractedBadge': '撤稿记录',
 
   // ── Citations / reference hub ──
   'citation.empty': '打开 PDF 后自动加载引文信息',
@@ -580,8 +584,12 @@ export const en = {
 
   // ── Journal ──
   'journal.empty': 'Journal information appears automatically after opening a PDF',
-  'journal.verified': 'Verified Indexing',
-  'journal.warning': 'Warning Journal',
+  'journal.verified': 'No Alert in Source',
+  'journal.warning': 'Monitoring Notice',
+  'journal.warningNotice': 'Per {source} (queried {date}): raw status "{status}".',
+  'journal.warningDisclaimer': 'Journal monitoring status does not negate the scholarly value of an individual paper; refer to your institution\'s policy.',
+  'journal.officialNoticeLink': 'Official Record',
+  'journal.reportIssueLink': 'Report Issue',
   'journal.impactFactor': 'Impact Factor',
   'journal.citations': 'Citations',
   'journal.jcr': 'JCR Quartile',
@@ -608,9 +616,9 @@ export const en = {
   'journal.metadata': 'Metadata',
   'journal.subview.journal': 'Journal Info',
   'journal.subview.citations': 'Citations',
-  'journal.retractedWarning': 'This paper has been retracted',
-  'journal.retractedHint': 'Please interpret and cite this paper with caution',
-  'journal.retractedBadge': 'Retracted',
+  'journal.retractedWarning': 'Per OpenAlex metadata (queried {date}): flagged as retracted (is_retracted = true)',
+  'journal.retractedHint': 'Third-party indexes may have errors or delays; please verify with the official publisher notice.',
+  'journal.retractedBadge': 'Retraction Record',
 
   // ── Citations / reference hub ──
   'citation.empty': 'Citation data appears automatically after opening a PDF',

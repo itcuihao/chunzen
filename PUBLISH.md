@@ -57,7 +57,24 @@ git push github main && git push github --tags
 
 ---
 
-## 三、常见排错与注意事项
+## 三、同步发布到 Open VSX（覆盖 Cursor / Devin Desktop / VSCodium / 海外版 Trae / Antigravity）
+
+1. 在 [Open VSX Registry](https://open-vsx.org/) 使用 GitHub 登录并认领命名空间 **`HaoC`**，创建 Access Token。
+2. 本地执行（或配置在 GitHub Actions Secret `OVSX_PAT` 中）：
+```bash
+npx ovsx publish chunzen-<版本号>.vsix -p "$OVSX_PAT"
+```
+
+---
+
+## 四、微软 Verified Publisher 蓝标认证（异步进行，不阻塞发版）
+
+1. 在 [Visual Studio Marketplace Manage](https://marketplace.visualstudio.com/manage) → Publisher `HaoC` → **Details** 中填入自有域名 `chunzen.haocit.com`（与 `docs/CNAME` 一致）。
+2. 按页面指引在域名 DNS 解析中添加微软生成的 `TXT` 验证记录并点击 **Verify**，通常约 5 个工作日完成蓝标认证。
+
+---
+
+## 五、常见排错与注意事项
 
 1. **版本号必须递增**：
    - 微软商店不允许覆盖同名同版本号文件。如果上传报错提示版本已存在，请确认 `package.json` 中的 `version` 大于商店当前版本。

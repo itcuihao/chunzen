@@ -4,6 +4,25 @@
 
 ---
 
+## [0.2.0] - 2026-12-24
+
+### 安全与合规升级 (Security & Compliance)
+- **API Key 全面迁入 `SecretStorage` 加密存储**：
+  - 将百度翻译、DeepL、OpenAI 兼容接口（含多 Profile 密钥）、自定义引擎请求头以及 OpenAlex / Semantic Scholar BYOK 密钥统一迁入 VS Code `context.secrets`，不再明文落盘至 `settings.json`。
+  - 升级后首次启动自动执行幂等迁移并清理旧版明文配置，避免 Settings Sync 云端留存明文凭据；删除 OpenAI Profile 时同步清理对应密钥。
+- **学术诚信与期刊监测文案四元组中性化**：
+  - 撤稿记录与期刊监测提示升级为「数据来源 + 原始状态词 + 查询日期 + 官方原链 / 数据纠错入口」规范展示，去除红警闪烁与过度背书标签，并补充“期刊监测状态不否定单篇论文学术价值”隔离声明。
+- **DeepSeek 默认显式关闭思考模式（`thinking`）**：
+  - 对 DeepSeek 非推理对话模型默认注入 `thinking: { type: "disabled" }`，防止翻译与速览误触长推理链导致延迟与成本翻倍；若第三方中转站返回 400/422 不支持该字段，自动剥离并缓存降级重试。
+
+### 新增与优化 (Features & Enhancements)
+- **Paper Hub 0-Token 图表初筛与低 Token 速览**：新增论文速览视图，无需消耗大模型额度即可提取图表结构与目录脉络，支持低 Token 精简摘要。
+- **引文与双向定位增强**：支持三向引文查看、PDF 图表提取增强与正文-侧边栏双向悬停/跳转对齐。
+- **多语言与国际化**：支持独立切换中英文界面语言（`auto` / `zh-CN` / `en`）、多目标翻译语言（含 `pt-BR`）与国际通用期刊指标展示。
+- **商店发现优化**：补齐 5 大扩展分类与 30 个中英文检索关键词，支持 VS Code Marketplace 与 Open VSX 双端同步发布。
+
+---
+
 ## [0.1.8] - 2026-12-10
 
 ### 新增与优化 (Features & Enhancements)

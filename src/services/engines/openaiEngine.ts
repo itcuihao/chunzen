@@ -5,6 +5,7 @@ import { getByPath, renderBodyTemplate } from '../../utils/engineHelpers';
 import { resolveOpenAiBaseUrl, resolveOpenAiModel, resolveOpenAiTimeout } from './defaults';
 import { buildGlossaryPrompt, resolveTranslationSystemPrompt } from './llmPrompt';
 import { getOrderedConfiguredProfiles, resolveOpenAiProfiles } from './openaiProfiles';
+import { SECRET_KEYS, openAiProfileSecretKey, parseSecretHeaders, secretStore } from '../secretStore';
 import { getTargetLanguageDefinition, glossaryMatchesTargetLanguage, normalizeTargetLanguage, type TargetLanguage } from './targetLanguages';
 import {
   OpenAiRequestError,
@@ -13,13 +14,16 @@ import {
   extractAssistantContent,
   extractModelIds,
   httpFailureHint,
+  isUnsupportedThinkingError,
   looksLikeModelError,
   modelListCandidates,
   parseJson,
-  previewText
+  previewText,
+  shouldDisableDeepSeekThinking
 } from './openaiCompat';
 
 const SCOPE = 'chunzen.translation.openai';
+const unsupportedThinkingTargets = new Set<string>();
 
 /** 401/403/404/400 等确定性错误不重试；只有网络抖动和 429/5xx 才值得重试 */
 function isRetryableStatus(status: number): boolean {
@@ -183,13 +187,18 @@ export class OpenAIEngine implements TranslationEngine {
     targetLanguage: TargetLanguage = 'zh-CN'
   ): Array<OpenAiSettings & { configured: boolean; systemPrompt: string }> {
     const cfg = vscode.workspace.getConfiguration(SCOPE);
-    const profiles = resolveOpenAiProfiles(override.profiles ?? cfg.get('profiles'), {
-      apiKey: cfg.get('apiKey'),
+    const legacyApiKey = secretStore.getCached(SECRET_KEYS.OPENAI_LEGACY_API_KEY) || cfg.get('apiKey');
+    const resolved = resolveOpenAiProfiles(override.profiles ?? cfg.get('profiles'), {
+      apiKey: legacyApiKey,
       baseUrl: cfg.get('baseUrl'),
       model: cfg.get('model'),
       systemPrompt: cfg.get('systemPrompt'),
       timeoutMs: cfg.get('timeoutMs')
     });
+    const profiles = resolved.map((p) => ({
+      ...p,
+      apiKey: p.apiKey.trim() || secretStore.getCached(openAiProfileSecretKey(p.id))
+    }));
     const preferredId = typeof override.profileId === 'string' && override.profileId.trim()
       ? override.profileId.trim()
       : undefined;
@@ -242,7 +251,7 @@ export class OpenAIEngine implements TranslationEngine {
       return cfg.get(key);
     };
 
-    const apiKey = String(pick('apiKey') ?? '').trim();
+    const apiKey = String(pick('apiKey') || secretStore.getCached(SECRET_KEYS.OPENAI_LEGACY_API_KEY) || '').trim();
     const baseUrl = resolveOpenAiBaseUrl(pick('baseUrl'));
     const model = resolveOpenAiModel(pick('model'));
     const timeoutMs = resolveOpenAiTimeout(pick('timeoutMs'));
@@ -275,13 +284,23 @@ export class OpenAIEngine implements TranslationEngine {
       );
     }
 
-    // 参数分级：部分服务商（如 DeepSeek 推理模型、某些中转）会拒绝 temperature/max_tokens，
+    // 参数分级：部分服务商（如 DeepSeek 推理模型、某些中转）会拒绝 thinking/temperature/max_tokens，
     // 被拒时逐级降级重试，而不是直接让用户看到 400。
-    const payloadLevels: Array<Record<string, unknown>> = [
-      { temperature: 0.3, max_tokens: 2048, stream: false },
-      { max_tokens: 2048, stream: false },
-      {}
-    ];
+    const thinkingTargetKey = `${baseUrl}::${model}`.toLowerCase();
+    const disableThinking =
+      shouldDisableDeepSeekThinking(baseUrl, model) && !unsupportedThinkingTargets.has(thinkingTargetKey);
+    const payloadLevels: Array<Record<string, unknown>> = disableThinking
+      ? [
+          { temperature: 0.3, max_tokens: 2048, stream: false, thinking: { type: 'disabled' } },
+          { temperature: 0.3, max_tokens: 2048, stream: false },
+          { max_tokens: 2048, stream: false },
+          {}
+        ]
+      : [
+          { temperature: 0.3, max_tokens: 2048, stream: false },
+          { max_tokens: 2048, stream: false },
+          {}
+        ];
 
     const candidates = chatCompletionsCandidates(baseUrl);
     const failures: string[] = [];
@@ -332,6 +351,9 @@ export class OpenAIEngine implements TranslationEngine {
             }
             // 400/422 且还有更宽松的参数组合：降级参数后重试同一地址
             const isParamRejection = resp.status === 400 || resp.status === 422;
+            if (isParamRejection && disableThinking && level === 0 && isUnsupportedThinkingError(resp.status, detail)) {
+              unsupportedThinkingTargets.add(thinkingTargetKey);
+            }
             if (isParamRejection && level < payloadLevels.length - 1) {
               level += 1; // 降级参数后立即重试，不消耗重试次数
               continue;
@@ -419,7 +441,9 @@ export class CustomHttpEngine implements TranslationEngine {
     const url = (configOverride?.url ?? cfg.get<string>('url', '')).trim();
     
     let headers: Record<string, string> = {};
-    const rawHeaders = configOverride?.headers ?? cfg.get<any>('headers', {});
+    const secretHeadersRaw = secretStore.getCached(SECRET_KEYS.CUSTOM_HEADERS);
+    const fallbackHeaders = secretHeadersRaw ? parseSecretHeaders(secretHeadersRaw) : cfg.get<any>('headers', {});
+    const rawHeaders = configOverride?.headers ?? fallbackHeaders;
     if (typeof rawHeaders === 'string') {
       try {
         headers = JSON.parse(rawHeaders);

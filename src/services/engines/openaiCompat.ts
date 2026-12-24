@@ -19,6 +19,29 @@ export function detectPreset(baseUrl: unknown): (typeof OPENAI_PRESETS)[number] 
   return OPENAI_PRESETS.find((p) => p.baseUrl !== '' && p.baseUrl === normalized);
 }
 
+/**
+ * DeepSeek 对话模型默认显式关闭思考模式（thinking），避免翻译/速览场景默认触发
+ * 长推理链导致延迟与成本暴涨 2.5 倍。若用户显式选择了 reasoner / r1 推理模型则尊重选择。
+ */
+export function shouldDisableDeepSeekThinking(baseUrl: unknown, model: unknown): boolean {
+  const normalizedModel = typeof model === 'string' ? model.trim().toLowerCase() : '';
+  const normalizedBase = typeof baseUrl === 'string' ? baseUrl.trim().toLowerCase() : '';
+  if (!normalizedModel) return false;
+  if (/(?:^|[-_/])(reasoner|r1)(?:$|[-_/0-9])/i.test(normalizedModel)) {
+    return false;
+  }
+  const isDeepSeekModel = /(?:^|\/)deepseek/i.test(normalizedModel);
+  const isDeepSeekHost = /deepseek\.com/i.test(normalizedBase);
+  return isDeepSeekModel || isDeepSeekHost;
+}
+
+/** 判断 400/422 错误是否由网关不支持 thinking 字段引起，便于自动降级重试 */
+export function isUnsupportedThinkingError(status: number | undefined, detail: string | undefined): boolean {
+  if (status !== 400 && status !== 422) return false;
+  if (!detail) return false;
+  return /thinking/i.test(detail) && /(unknown|unrecognized|invalid|unsupported|extra|not allowed|unexpected|forbidden|parameter|field)/i.test(detail);
+}
+
 // ── 地址候选 ──
 
 /**

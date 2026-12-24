@@ -1,7 +1,7 @@
 import { FunctionComponent, useState } from 'react';
 import { useStore } from '../store';
 import { useI18n } from '../i18n';
-import { Award, AlertTriangle, TrendingUp, BookOpen, ExternalLink, Hash, ShieldCheck, Compass, Percent, Clock, Building, Send, Calendar, User, UserCheck, Unlock, Lock, Quote, FileText, Layers } from 'lucide-react';
+import { Award, AlertTriangle, TrendingUp, BookOpen, ExternalLink, Hash, Compass, Percent, Clock, Building, Send, Calendar, User, UserCheck, Unlock, Lock, Quote, FileText, Layers } from 'lucide-react';
 import { PaperTriagePanel } from './PaperTriagePanel';
 import { CitationPanel } from './CitationPanel';
 
@@ -21,7 +21,10 @@ const JournalInfoView: FunctionComponent = () => {
     );
   }
 
-  const isWarning = info.warning && info.warning !== '正常';
+  const isWarning = Boolean(info.warning && info.warning !== '正常');
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const warningSourceName = info.journalSource === 'letpub' ? 'LetPub' : t('journal.source.ablesci');
+  const reportIssueUrl = `https://github.com/itcuihao/chunzen/issues/new?title=${encodeURIComponent(`[数据纠错] ${info.name}`)}`;
 
   const getCasColorClass = (rank: string) => {
     if (rank.includes('一')) return 'bg-success/10 border-success/30 text-success shadow-[0_0_8px_rgba(72,187,120,0.1)]';
@@ -34,28 +37,55 @@ const JournalInfoView: FunctionComponent = () => {
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
       {/* Journal Title & Details Card */}
       <section className={`glass-panel rounded-lg overflow-hidden border p-5 transition-all duration-300 hover:shadow-md ${
-        isWarning 
-          ? 'border-error/40 bg-error/5 warning-card-pulse' 
+        isWarning
+          ? 'border-amber-500/40 bg-amber-500/5'
           : 'border-border bg-card/20'
       }`}>
         <div className="flex items-start justify-between gap-4">
           <h3 className="font-sans font-bold text-base leading-snug tracking-tight text-foreground select-text">
             {info.name}
           </h3>
-          {isWarning ? (
-            <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-error/20 border border-error/40 text-error shadow-warningGlow animate-pulse">
+          {isWarning && (
+            <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 shrink-0">
               <AlertTriangle className="w-3 h-3" />
-              {info.warning === '预警' ? t('journal.warning') : info.warning}
+              {t('journal.warning')}
             </div>
-          ) : (
-            info.warning === '正常' && (
-              <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-success/10 border border-success/30 text-success">
-                <ShieldCheck className="w-3 h-3" />
-                {t('journal.verified')}
-              </div>
-            )
           )}
         </div>
+
+        {isWarning && (
+          <div className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
+            <div>
+              {t('journal.warningNotice', {
+                source: warningSourceName,
+                date: todayIso,
+                status: info.warning || ''
+              })}
+            </div>
+            <div className="mt-1 opacity-85">{t('journal.warningDisclaimer')}</div>
+            <div className="mt-1.5 flex items-center gap-3 text-[10px]">
+              {info.url && (
+                <a
+                  href={info.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 underline hover:opacity-80"
+                >
+                  {t('journal.officialNoticeLink')}
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              )}
+              <a
+                href={reportIssueUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 underline opacity-80 hover:opacity-100"
+              >
+                {t('journal.reportIssueLink')}
+              </a>
+            </div>
+          </div>
+        )}
 
         {/* Metrics Grid */}
         <div className="grid grid-cols-2 gap-3 mt-5">
@@ -375,20 +405,52 @@ export const JournalTab: FunctionComponent = () => {
   const citationState = useStore((state) => state.citationState);
   const [subview, setSubview] = useState<'triage' | 'journal' | 'citations'>('triage');
 
-  // 仅当 OpenAlex 明确返回 is_retracted === true 时展示撤稿警示；未知或查询失败绝不显示“未撤稿”
+  // 仅当 OpenAlex 明确返回 is_retracted === true 时展示四元组撤稿记录；未知或查询失败绝不显示“未撤稿”
   const isRetracted = citationState?.paper?.isRetracted === true;
+  const rawPaperDoi = citationState?.paper?.doi?.trim();
+  const normalizedPaperDoi = rawPaperDoi?.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '');
+  const paperQueryDate = new Date().toISOString().slice(0, 10);
+  const officialRecordUrl = normalizedPaperDoi
+    ? `https://doi.org/${normalizedPaperDoi.split('/').map(encodeURIComponent).join('/')}`
+    : citationState?.paper?.openAlexId;
+  const retractionReportUrl = `https://github.com/itcuihao/chunzen/issues/new?title=${encodeURIComponent(
+    `[撤稿数据纠错] ${normalizedPaperDoi || citationState?.paper?.title || ''}`
+  )}`;
 
   return (
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
       {isRetracted && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-lg border border-red-500/50 bg-red-500/10 p-3 text-red-700 dark:text-red-400"
+          className="flex items-start gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-amber-900 dark:text-amber-200"
         >
-          <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-          <div className="flex flex-col gap-0.5">
-            <span className="text-xs font-bold">{t('journal.retractedWarning')}</span>
+          <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-semibold leading-snug">
+              {t('journal.retractedWarning', { date: paperQueryDate })}
+            </span>
             <span className="text-[10px] opacity-85">{t('journal.retractedHint')}</span>
+            <div className="flex items-center gap-3 text-[10px] mt-0.5">
+              {officialRecordUrl && (
+                <a
+                  href={officialRecordUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 underline hover:opacity-80"
+                >
+                  {t('journal.officialNoticeLink')}
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              )}
+              <a
+                href={retractionReportUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 underline opacity-80 hover:opacity-100"
+              >
+                {t('journal.reportIssueLink')}
+              </a>
+            </div>
           </div>
         </div>
       )}

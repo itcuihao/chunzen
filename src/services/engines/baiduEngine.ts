@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import type { TranslationEngine, GlossaryEntry } from '../../types';
 import { getTargetLanguageDefinition, normalizeTargetLanguage } from './targetLanguages';
+import { SECRET_KEYS, secretStore } from '../secretStore';
 
 /**
  * 百度翻译引擎
@@ -14,14 +15,15 @@ export class BaiduEngine implements TranslationEngine {
   isConfigured(): boolean {
     const cfg = vscode.workspace.getConfiguration('chunzen.translation.baidu');
     const appId = (cfg.get<string>('appId') || '').trim();
-    const secretKey = (cfg.get<string>('secretKey') || '').trim();
+    const secretKey = secretStore.getCached(SECRET_KEYS.BAIDU_SECRET_KEY) || (cfg.get<string>('secretKey') || '').trim();
     return !!(appId && secretKey);
   }
 
   async translate(text: string, _sourceLang = 'en', targetLang?: string, glossary?: GlossaryEntry[], configOverride?: Record<string, any>): Promise<string> {
     const cfg = vscode.workspace.getConfiguration('chunzen.translation.baidu');
     const appId = (configOverride?.appId ?? cfg.get<string>('appId', '')).trim();
-    const secretKey = (configOverride?.secretKey ?? cfg.get<string>('secretKey', '')).trim();
+    const fallbackSecret = secretStore.getCached(SECRET_KEYS.BAIDU_SECRET_KEY) || cfg.get<string>('secretKey', '');
+    const secretKey = (configOverride?.secretKey ?? fallbackSecret).trim();
 
     if (!appId || !secretKey) {
       throw new Error('百度翻译未配置');

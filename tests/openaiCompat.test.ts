@@ -11,10 +11,12 @@ import {
   findPreset,
   httpFailureHint,
   isConcretePreset,
+  isUnsupportedThinkingError,
   looksLikeModelError,
   modelListCandidates,
   parseJson,
   previewText,
+  shouldDisableDeepSeekThinking,
   OpenAiRequestError
 } from '../src/services/engines/openaiCompat.ts';
 import { resolveOpenAiTimeout } from '../src/services/engines/defaults.ts';
@@ -270,4 +272,21 @@ test('OpenAI 多平台设置表单常驻展示「拉取模型」入口，且未�
   assert.match(dict, /'openai\.model\.fetch': '拉取模型'/, '中文词典应包含「拉取模型」');
   assert.match(ui, /\(!profileModels \|\| !profileModels\.message\)/, '应处理「还没拉过列表」的引导状态');
   assert.match(dict, /筛选模型/, '拉取模型后应支持关键词筛选');
+});
+
+test('shouldDisableDeepSeekThinking: 对 DeepSeek 对话模型默认关闭思考，尊重显式 reasoner/r1', () => {
+  assert.equal(shouldDisableDeepSeekThinking('https://api.deepseek.com/v1', 'deepseek-chat'), true);
+  assert.equal(shouldDisableDeepSeekThinking('https://api.deepseek.com/v1', 'deepseek-v4-flash'), true);
+  assert.equal(shouldDisableDeepSeekThinking('https://api.siliconflow.cn/v1', 'deepseek-ai/DeepSeek-V3'), true);
+  assert.equal(shouldDisableDeepSeekThinking('https://api.deepseek.com/v1', 'deepseek-reasoner'), false);
+  assert.equal(shouldDisableDeepSeekThinking('https://api.siliconflow.cn/v1', 'deepseek-ai/DeepSeek-R1'), false);
+  assert.equal(shouldDisableDeepSeekThinking('https://open.bigmodel.cn/api/paas/v4', 'glm-5.3-flash'), false);
+  assert.equal(shouldDisableDeepSeekThinking('https://api.openai.com/v1', 'gpt-4o-mini'), false);
+});
+
+test('isUnsupportedThinkingError: 准确识别 400/422 的 thinking 字段拒收错误', () => {
+  assert.equal(isUnsupportedThinkingError(400, 'Unknown field: thinking'), true);
+  assert.equal(isUnsupportedThinkingError(422, 'Extra inputs are not allowed: thinking'), true);
+  assert.equal(isUnsupportedThinkingError(400, 'model not found'), false);
+  assert.equal(isUnsupportedThinkingError(401, 'Invalid thinking api key'), false);
 });

@@ -2,7 +2,7 @@
   "name": "chunzen",
   "displayName": "%chunzen.displayName%",
   "description": "%chunzen.description%",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "publisher": "HaoC",
   "repository": {
     "type": "git",
@@ -13,17 +13,42 @@
   },
   "categories": [
     "Education",
+    "Machine Learning",
+    "Data Science",
     "Visualization",
     "Other"
   ],
   "keywords": [
-    "pdf",
-    "academic",
-    "translation",
-    "research",
-    "paper",
-    "translation-helper",
-    "论文"
+    "academic pdf",
+    "paper reader",
+    "pdf translate",
+    "arxiv",
+    "bilingual",
+    "latex pdf",
+    "zotero",
+    "obsidian",
+    "deepseek",
+    "research paper",
+    "citation graph",
+    "retraction",
+    "pdf summary",
+    "openai",
+    "ollama",
+    "scientific paper",
+    "literature review",
+    "scholar",
+    "markdown export",
+    "claude code",
+    "codex",
+    "semantic scholar",
+    "openalex",
+    "reading workflow",
+    "论文阅读",
+    "文献翻译",
+    "双语阅读",
+    "科研工具",
+    "学术论文",
+    "引文追踪"
   ],
   "homepage": "https://github.com/itcuihao/chunzen#readme",
   "bugs": {
@@ -168,11 +193,13 @@
         "chunzen.translation.baidu.secretKey": {
           "type": "string",
           "default": "",
+          "deprecationMessage": "已迁移至 VS Code 加密凭据存储（SecretStorage），请通过春蝉侧边栏设置页配置密钥，切勿在此明文填写。",
           "description": "%chunzen.config.translation_baidu_secretKey.description%"
         },
         "chunzen.translation.deepl.apiKey": {
           "type": "string",
           "default": "",
+          "deprecationMessage": "已迁移至 VS Code 加密凭据存储（SecretStorage），请通过春蝉侧边栏设置页配置密钥，切勿在此明文填写。",
           "description": "%chunzen.config.translation_deepl_apiKey.description%"
         },
         "chunzen.translation.deepl.freeApi": {
@@ -183,6 +210,7 @@
         "chunzen.translation.openai.apiKey": {
           "type": "string",
           "default": "",
+          "deprecationMessage": "已迁移至 VS Code 加密凭据存储（SecretStorage），请通过春蝉侧边栏设置页配置密钥，切勿在此明文填写。",
           "description": "%chunzen.config.translation_openai_apiKey.description%"
         },
         "chunzen.translation.openai.baseUrl": {
@@ -225,6 +253,7 @@
         "chunzen.translation.custom.headers": {
           "type": "object",
           "default": {},
+          "deprecationMessage": "已迁移至 VS Code 加密凭据存储（SecretStorage），请通过春蝉侧边栏设置页配置自定义请求头，避免明文密钥泄漏。",
           "description": "%chunzen.config.translation_custom_headers.description%"
         },
         "chunzen.translation.custom.bodyTemplate": {
@@ -261,11 +290,13 @@
         "chunzen.academicData.openalex.apiKey": {
           "type": "string",
           "default": "",
+          "deprecationMessage": "已迁移至 VS Code 加密凭据存储（SecretStorage），请通过春蝉侧边栏设置页配置 OpenAlex API Key。",
           "description": "%chunzen.config.academicData_openalex_apiKey.description%"
         },
         "chunzen.academicData.semanticScholar.apiKey": {
           "type": "string",
           "default": "",
+          "deprecationMessage": "已迁移至 VS Code 加密凭据存储（SecretStorage），请通过春蝉侧边栏设置页配置 Semantic Scholar API Key。",
           "description": "%chunzen.config.academicData_semanticScholar_apiKey.description%"
         },
         "chunzen.layout.useModel": {

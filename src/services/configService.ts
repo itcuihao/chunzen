@@ -4,6 +4,13 @@ import { normalizeUiLanguage, resolveUiLanguage } from './uiLanguage';
 import { getDisabledEngineSet, getEngineNames, getEngines, getTranslationPriority } from './engines/registry';
 import { normalizeDisabledEngines, normalizePriority } from './enginePriority';
 import { parseOpenAiProfiles, resolveOpenAiProfiles } from './engines/openaiProfiles';
+import {
+  SECRET_KEYS,
+  openAiProfileSecretKey,
+  parseSecretHeaders,
+  secretStore,
+  stripOpenAiProfileSecrets
+} from './secretStore';
 import { normalizeTargetLanguage, resolveTargetLanguageFromLocale, type TargetLanguage } from './engines/targetLanguages';
 import { CACHE_MAX_SIZE, DEFAULT_LAYOUT_ENDPOINT, LAYOUT_TIMEOUT_MS, OPENAI_TIMEOUT_MS, clampNumber, oneOf } from './settingsNormalize';
 
@@ -41,36 +48,47 @@ export class ConfigService {
 
   getTranslationConfig() {
     const cfg = vscode.workspace.getConfiguration('chunzen.translation');
+    const baiduSecretKey = secretStore.getCached(SECRET_KEYS.BAIDU_SECRET_KEY) || cfg.get<string>('baidu.secretKey', '').trim();
+    const deeplApiKey = secretStore.getCached(SECRET_KEYS.DEEPL_API_KEY) || cfg.get<string>('deepl.apiKey', '').trim();
+    const secretHeadersRaw = secretStore.getCached(SECRET_KEYS.CUSTOM_HEADERS);
+    const customHeaders = secretHeadersRaw
+      ? parseSecretHeaders(secretHeadersRaw)
+      : cfg.get<Record<string, string>>('custom.headers', {});
+
     return {
       priority: getTranslationPriority(),
       targetLanguage: this.resolveEffectiveTargetLanguage(cfg),
       baidu: {
         appId: cfg.get<string>('baidu.appId', '').trim(),
-        secretKey: cfg.get<string>('baidu.secretKey', '').trim()
+        secretKey: baiduSecretKey
       },
       deepl: {
-        apiKey: cfg.get<string>('deepl.apiKey', '').trim(),
+        apiKey: deeplApiKey,
         freeApi: cfg.get<boolean>('deepl.freeApi', true)
       },
       openai: (() => {
-        const apiKey = cfg.get<string>('openai.apiKey', '').trim();
+        const apiKey = secretStore.getCached(SECRET_KEYS.OPENAI_LEGACY_API_KEY) || cfg.get<string>('openai.apiKey', '').trim();
         const baseUrl = cfg.get<string>('openai.baseUrl', '').trim();
         const model = cfg.get<string>('openai.model', '').trim();
         const systemPrompt = cfg.get<string>('openai.systemPrompt', '').trim();
         const timeoutMs = clampNumber(cfg.get<number>('openai.timeoutMs'), OPENAI_TIMEOUT_MS);
-        const profiles = resolveOpenAiProfiles(cfg.get('openai.profiles'), {
+        const resolvedProfiles = resolveOpenAiProfiles(cfg.get('openai.profiles'), {
           apiKey,
           baseUrl,
           model,
           systemPrompt,
           timeoutMs
         });
+        const profiles = resolvedProfiles.map((p) => ({
+          ...p,
+          apiKey: secretStore.getCached(openAiProfileSecretKey(p.id)) || p.apiKey
+        }));
         const explainProfileId = cfg.get<string>('openai.explainProfileId', '').trim();
         return { apiKey, baseUrl, model, systemPrompt, timeoutMs, profiles, explainProfileId };
       })(),
       custom: {
         url: cfg.get<string>('custom.url', '').trim(),
-        headers: cfg.get<Record<string, string>>('custom.headers', {}),
+        headers: customHeaders,
         bodyTemplate: cfg.get<string>('custom.bodyTemplate', '{"text": "{{text}}", "target_lang": "{{target_lang}}"}'),
         responsePath: cfg.get<string>('custom.responsePath', 'result').trim()
       }
@@ -92,22 +110,34 @@ export class ConfigService {
     };
   }
 
-  /** 学术数据源（BYOK）：仅用于引文/撤稿查询，明文保存在全局 settings.json，不使用 SecretStorage */
+  /** 学术数据源（BYOK）：API Key 加密保存在 VS Code SecretStorage，不落盘 settings.json */
   getAcademicDataConfig(): AcademicDataConfig {
     const cfg = vscode.workspace.getConfiguration('chunzen.academicData');
     return {
-      openalexApiKey: cfg.get<string>('openalex.apiKey', '').trim(),
-      semanticScholarApiKey: cfg.get<string>('semanticScholar.apiKey', '').trim()
+      openalexApiKey: secretStore.getCached(SECRET_KEYS.OPENALEX_API_KEY) || cfg.get<string>('openalex.apiKey', '').trim(),
+      semanticScholarApiKey: secretStore.getCached(SECRET_KEYS.SEMANTIC_SCHOLAR_API_KEY) || cfg.get<string>('semanticScholar.apiKey', '').trim()
     };
   }
 
   async saveAcademicDataConfig(config: Partial<AcademicDataConfig>): Promise<void> {
     const cfg = vscode.workspace.getConfiguration('chunzen.academicData');
     if (typeof config.openalexApiKey === 'string') {
-      await cfg.update('openalex.apiKey', config.openalexApiKey.trim(), vscode.ConfigurationTarget.Global);
+      const val = config.openalexApiKey.trim();
+      if (secretStore.isInitialized()) {
+        await secretStore.set(SECRET_KEYS.OPENALEX_API_KEY, val);
+        await cfg.update('openalex.apiKey', '', vscode.ConfigurationTarget.Global);
+      } else {
+        await cfg.update('openalex.apiKey', val, vscode.ConfigurationTarget.Global);
+      }
     }
     if (typeof config.semanticScholarApiKey === 'string') {
-      await cfg.update('semanticScholar.apiKey', config.semanticScholarApiKey.trim(), vscode.ConfigurationTarget.Global);
+      const val = config.semanticScholarApiKey.trim();
+      if (secretStore.isInitialized()) {
+        await secretStore.set(SECRET_KEYS.SEMANTIC_SCHOLAR_API_KEY, val);
+        await cfg.update('semanticScholar.apiKey', '', vscode.ConfigurationTarget.Global);
+      } else {
+        await cfg.update('semanticScholar.apiKey', val, vscode.ConfigurationTarget.Global);
+      }
     }
   }
 
@@ -225,12 +255,13 @@ export class ConfigService {
   }
 
   /**
-   * Save engine config to VSCode settings.
-   * All values, including API keys, are written to the user's global settings.json
-   * in plain text (SecretStorage is not used).
+   * Save engine config.
+   * Sensitive credentials (API keys, secret keys, custom headers) are persisted
+   * in VS Code SecretStorage when initialized; settings.json only keeps non-sensitive fields.
    */
   async saveEngineConfig(engineName: string, config: Record<string, string>): Promise<void> {
     const cfg = vscode.workspace.getConfiguration('chunzen.translation');
+    const useSecrets = secretStore.isInitialized();
 
     for (const [key, value] of Object.entries(config)) {
       const fullKey = `${engineName}.${key}`;
@@ -238,13 +269,43 @@ export class ConfigService {
 
       if (key === 'freeApi') {
         await cfg.update(fullKey, trimmedValue === 'true', vscode.ConfigurationTarget.Global);
+      } else if (engineName === 'baidu' && key === 'secretKey' && useSecrets) {
+        await secretStore.set(SECRET_KEYS.BAIDU_SECRET_KEY, String(trimmedValue));
+        await cfg.update(fullKey, '', vscode.ConfigurationTarget.Global);
+      } else if (engineName === 'deepl' && key === 'apiKey' && useSecrets) {
+        await secretStore.set(SECRET_KEYS.DEEPL_API_KEY, String(trimmedValue));
+        await cfg.update(fullKey, '', vscode.ConfigurationTarget.Global);
+      } else if (engineName === 'openai' && key === 'apiKey' && useSecrets) {
+        await secretStore.set(SECRET_KEYS.OPENAI_LEGACY_API_KEY, String(trimmedValue));
+        await cfg.update(fullKey, '', vscode.ConfigurationTarget.Global);
       } else if (key === 'profiles' && engineName === 'openai') {
+        const prevProfiles = parseOpenAiProfiles(cfg.get('openai.profiles'));
         const profiles = parseOpenAiProfiles(trimmedValue);
-        await cfg.update('openai.profiles', profiles, vscode.ConfigurationTarget.Global);
+
+        if (useSecrets) {
+          const nextIds = new Set(profiles.map((p) => p.id));
+          for (const prev of prevProfiles) {
+            if (!nextIds.has(prev.id)) {
+              await secretStore.delete(openAiProfileSecretKey(prev.id));
+            }
+          }
+          for (const profile of profiles) {
+            await secretStore.set(openAiProfileSecretKey(profile.id), profile.apiKey);
+          }
+          await cfg.update('openai.profiles', stripOpenAiProfileSecrets(profiles), vscode.ConfigurationTarget.Global);
+        } else {
+          await cfg.update('openai.profiles', profiles, vscode.ConfigurationTarget.Global);
+        }
+
         const primary = profiles.find((p) => p.enabled && p.apiKey && p.baseUrl && p.model)
           ?? profiles.find((p) => p.enabled)
           ?? profiles[0];
-        await cfg.update('openai.apiKey', primary?.apiKey ?? '', vscode.ConfigurationTarget.Global);
+        if (useSecrets) {
+          await secretStore.set(SECRET_KEYS.OPENAI_LEGACY_API_KEY, primary?.apiKey ?? '');
+          await cfg.update('openai.apiKey', '', vscode.ConfigurationTarget.Global);
+        } else {
+          await cfg.update('openai.apiKey', primary?.apiKey ?? '', vscode.ConfigurationTarget.Global);
+        }
         await cfg.update('openai.baseUrl', primary?.baseUrl ?? '', vscode.ConfigurationTarget.Global);
         await cfg.update('openai.model', primary?.model ?? '', vscode.ConfigurationTarget.Global);
         if (primary?.systemPrompt !== undefined) {
@@ -258,12 +319,19 @@ export class ConfigService {
         const parsed = typeof trimmedValue === 'number' ? trimmedValue : Number(trimmedValue);
         await cfg.update(fullKey, clampNumber(parsed, OPENAI_TIMEOUT_MS), vscode.ConfigurationTarget.Global);
       } else if (key === 'headers') {
-        try {
-          const parsed = JSON.parse(trimmedValue);
-          await cfg.update(fullKey, parsed, vscode.ConfigurationTarget.Global);
-        } catch {
-          // If invalid JSON, store as-is
-          await cfg.update(fullKey, trimmedValue, vscode.ConfigurationTarget.Global);
+        if (useSecrets) {
+          const parsedHeaders = parseSecretHeaders(String(trimmedValue));
+          const serialized = Object.keys(parsedHeaders).length > 0 ? JSON.stringify(parsedHeaders) : '';
+          await secretStore.set(SECRET_KEYS.CUSTOM_HEADERS, serialized);
+          await cfg.update(fullKey, {}, vscode.ConfigurationTarget.Global);
+        } else {
+          try {
+            const parsed = JSON.parse(trimmedValue);
+            await cfg.update(fullKey, parsed, vscode.ConfigurationTarget.Global);
+          } catch {
+            // If invalid JSON, store as-is
+            await cfg.update(fullKey, trimmedValue, vscode.ConfigurationTarget.Global);
+          }
         }
       } else {
         await cfg.update(fullKey, trimmedValue, vscode.ConfigurationTarget.Global);
