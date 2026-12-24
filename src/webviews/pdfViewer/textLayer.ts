@@ -1159,7 +1159,6 @@ function isHeadingSegment(seg: LineSegment): boolean {
     if (/^[a-z]/.test(text) || /,\s*$/.test(text)) return false;
     if (/\([A-Z][a-zA-Z-]+(?:\s+et\s+al\.)?,\s*\d{4}/.test(text)) return false;
     if ((text.match(/,/g) || []).length >= 2) return false;
-    if (/<sup>|<sub>/i.test(seg.str) && seg.items.length >= 4) return false;
   }
 
   const tokens = text.split(/\s+/).filter(Boolean);
@@ -1358,10 +1357,28 @@ function detectStructuralBlocks(
       continue;
     }
 
-    // Heading
+    // Heading (absorb wrapped bold continuation lines in the same column, e.g. "and ICC progression" / "liver fibrosis or ICC")
     if (isHeadingSegment(seg)) {
-      blocks.push({ type: 'heading', segments: [seg] });
+      const headingSegs = [seg];
       i++;
+      while (i < segments.length) {
+        const next = segments[i];
+        const prev = headingSegs[headingSegs.length - 1];
+        if (!next.str.trim()) break;
+        if (next.flowBand !== seg.flowBand || next.columnIndex !== seg.columnIndex) break;
+        const yGap = next.y - prev.y;
+        const maxGap = Math.max(prev.height, next.height) * 1.9;
+        if (yGap <= 0 || yGap > maxGap) break;
+        const nextText = next.str.replace(/<[^>]+>/g, '').trim();
+        if (nextText.length > 90 || /[.!?;:。！？；：]$/.test(nextText)) break;
+        if (!isMostlyBold(next.items)) break;
+        const prevFontH = prev.items.reduce((s, it) => s + it.height, 0) / (prev.items.length || 1);
+        const nextFontH = next.items.reduce((s, it) => s + it.height, 0) / (next.items.length || 1);
+        if (prevFontH > 0 && nextFontH > 0 && Math.max(prevFontH / nextFontH, nextFontH / prevFontH) > 1.2) break;
+        headingSegs.push(next);
+        i++;
+      }
+      blocks.push({ type: 'heading', segments: headingSegs });
       continue;
     }
 
