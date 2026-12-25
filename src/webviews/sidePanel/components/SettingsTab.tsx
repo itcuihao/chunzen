@@ -1,4 +1,4 @@
-import { FunctionComponent, useEffect, useState } from 'react';
+import { FunctionComponent, useEffect, useRef, useState } from 'react';
 import { useStore, EngineConfigFields, EngineTestResult } from '../store';
 import { postMessage } from '../vscode';
 import {
@@ -873,12 +873,19 @@ const AcademicDataSettings: FunctionComponent = () => {
   const [semanticScholarKey, setSemanticScholarKey] = useState(config.semanticScholarApiKey || '');
   const [showOpenalex, setShowOpenalex] = useState(false);
   const [showSemanticScholar, setShowSemanticScholar] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(false);
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    if (dirty) return;
     setOpenalexKey(config.openalexApiKey || '');
     setSemanticScholarKey(config.semanticScholarApiKey || '');
-  }, [config.openalexApiKey, config.semanticScholarApiKey]);
+  }, [config.openalexApiKey, config.semanticScholarApiKey, dirty]);
+
+  useEffect(() => () => {
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+  }, []);
 
   const handleSave = () => {
     const next = {
@@ -887,8 +894,10 @@ const AcademicDataSettings: FunctionComponent = () => {
     };
     setAcademicDataConfig(next);
     postMessage({ type: 'save-academic-data-config', config: next });
+    setDirty(false);
     setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = setTimeout(() => setSaved(false), 2500);
   };
 
   return (
@@ -918,7 +927,7 @@ const AcademicDataSettings: FunctionComponent = () => {
               className="w-full pl-3 pr-9 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
               placeholder={t('settings.academic.openalex.placeholder')}
               value={openalexKey}
-              onChange={(e) => { setOpenalexKey(e.target.value); setSaved(false); }}
+              onChange={(e) => { setOpenalexKey(e.target.value); setDirty(true); setSaved(false); }}
               spellCheck={false}
               autoComplete="off"
             />
@@ -955,7 +964,7 @@ const AcademicDataSettings: FunctionComponent = () => {
               className="w-full pl-3 pr-9 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
               placeholder={t('settings.academic.semanticScholar.placeholder')}
               value={semanticScholarKey}
-              onChange={(e) => { setSemanticScholarKey(e.target.value); setSaved(false); }}
+              onChange={(e) => { setSemanticScholarKey(e.target.value); setDirty(true); setSaved(false); }}
               spellCheck={false}
               autoComplete="off"
             />

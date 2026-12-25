@@ -28,6 +28,18 @@ test('applyHighlightsToMineruText: 高亮文本含正则元字符时不抛错；
   assert.ok(out.includes('批注: 重点'));
 });
 
+test('applyHighlightsToMineruText: 转义批注与 id 中的 HTML 属性字符，且多高亮不破坏已注入标签', () => {
+  const hl = [
+    { id: 'h"1', pdfUri: 'u', pageNumber: 1, paragraphId: 'p', text: 'first phrase', color: 'yellow' as const, note: '"><img src=x onerror=alert(1)>', createdAt: 0 },
+    { id: 'h2', pdfUri: 'u', pageNumber: 1, paragraphId: 'p', text: 'inline', color: 'none' as const, createdAt: 1 }
+  ];
+  const out = applyHighlightsToMineruText('first phrase and inline word', 'p', hl);
+  assert.ok(!out.includes('<img src=x'), '不得注入未转义的 HTML 标签');
+  assert.ok(out.includes('data-highlight-id="h&quot;1"'));
+  assert.ok(out.includes('&quot;&gt;&lt;img src=x onerror=alert(1)&gt;'));
+  assert.equal((out.match(/data-highlight-id="h2"/g) || []).length, 1, '不得二次命中前一条 span 的 inline class');
+});
+
 test('applyJumpLinksToMineruText: 数字引用区分有无文献条目，图表引用可跳转', () => {
   const out = applyJumpLinksToMineruText('See [1,2] and Figure 3.', { '1': { text: 'ref', pageNumber: 9 } });
   assert.ok(out.includes('data-jump-citation="1"'));

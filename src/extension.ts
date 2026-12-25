@@ -21,16 +21,20 @@ export async function activate(context: vscode.ExtensionContext) {
   initLogger(outputChannel);
   context.subscriptions.push(outputChannel);
 
-  // 初始化加密凭据存储并幂等迁移旧版 settings.json 明文 API Key
-  const rawProfiles = vscode.workspace.getConfiguration('chunzen.translation').get('openai.profiles');
-  const profileIds = parseOpenAiProfiles(rawProfiles).map((p) => p.id);
-  const secretSub = await secretStore.init(context.secrets, ['default', ...profileIds]);
-  context.subscriptions.push(secretSub);
-  const migration = await migrateLegacyPlaintextSecrets(secretStore);
-  if (migration.migratedCount > 0) {
-    vscode.window.showInformationMessage(
-      `春蝉：已自动将 ${migration.migratedCount} 项 API Key 迁移至 VS Code 加密凭据存储（SecretStorage），并清理原 settings.json 中的明文配置。`
-    );
+  // 初始化加密凭据存储并幂等迁移旧版 settings.json 明文 API Key（异常隔离，避免阻断扩展激活）
+  try {
+    const rawProfiles = vscode.workspace.getConfiguration('chunzen.translation').get('openai.profiles');
+    const profileIds = parseOpenAiProfiles(rawProfiles).map((p) => p.id);
+    const secretSub = await secretStore.init(context.secrets, ['default', ...profileIds]);
+    context.subscriptions.push(secretSub);
+    const migration = await migrateLegacyPlaintextSecrets(secretStore);
+    if (migration.migratedCount > 0) {
+      vscode.window.showInformationMessage(
+        `春蝉：已自动将 ${migration.migratedCount} 项 API Key 迁移至 VS Code 加密凭据存储（SecretStorage），并清理原 settings.json 中的明文配置。`
+      );
+    }
+  } catch (err) {
+    console.error('[ChunZen] SecretStorage 初始化或迁移失败，已降级继续启动:', err);
   }
 
   console.log('春蝉插件已激活');
@@ -148,6 +152,13 @@ export async function activate(context: vscode.ExtensionContext) {
       if (e.affectsConfiguration('chunzen')) {
         sidePanel.syncSettingsState();
       }
+    })
+  );
+
+  // 跨窗口修改 SecretStorage 密钥后同步刷新侧边栏设置状态
+  context.subscriptions.push(
+    secretStore.onDidChange(() => {
+      sidePanel.syncSettingsState();
     })
   );
 

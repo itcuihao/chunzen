@@ -213,22 +213,59 @@ export const TranslationTab: FunctionComponent = () => {
 
   const handleAddNoteFromBubble = () => {
     if (!selectedText || !selectedParaId || !currentPageText) return;
-    const generatedId = Math.random().toString(36).substring(2, 9);
-    // 直接打开本地草稿态（0ms 渲染输入框，保存时再真正落盘，取消不残留空划线）；仅想法默认 color: 'none'
+    const normSel = selectedText.replace(/\s+/g, ' ').trim();
+    // 复用同段落同文本已有记录的 id/color/note，避免重复叠加导致新想法被旧记录遮挡
+    const existingSame = highlights.find(
+      (h) =>
+        h.paragraphId === selectedParaId &&
+        h.text.replace(/\s+/g, ' ').trim() === normSel
+    );
+    const targetId = existingSame ? existingSame.id : Math.random().toString(36).substring(2, 9);
+    // 直接打开本地草稿态（0ms 渲染输入框，保存时再真正落盘，取消不残留空划线）；新建仅想法默认 color: 'none'
     setNoteEditingTarget({
-      id: generatedId,
-      pdfUri: activePdfUri || '',
-      pageNumber: currentPageText.pageNumber,
+      id: targetId,
+      pdfUri: existingSame?.pdfUri || activePdfUri || '',
+      pageNumber: existingSame?.pageNumber ?? currentPageText.pageNumber,
       paragraphId: selectedParaId,
-      text: selectedText,
-      color: 'none'
+      text: existingSame?.text || selectedText,
+      color: existingSame?.color ?? 'none'
     });
-    setNoteText('');
+    setNoteText(existingSame?.note || '');
     setActiveHighlightAction(null);
     setAddingGlossaryParaId(null);
     setBubbleCoords(null);
     window.getSelection()?.removeAllRanges();
   };
+
+  // 翻页或切换 PDF 时重置局部浮窗与草稿态，防止上一页浮窗悬空误操作
+  useEffect(() => {
+    setActiveHighlightAction(null);
+    setNoteEditingTarget(null);
+    setNoteText('');
+    setAddingGlossaryParaId(null);
+    setBubbleCoords(null);
+  }, [activePdfUri, currentPageText?.pageNumber]);
+
+  // 点击外部或按 Esc 关闭高亮/想法操作浮窗
+  useEffect(() => {
+    if (!activeHighlightAction) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-highlight-action-popover="true"]')) return;
+      setActiveHighlightAction(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveHighlightAction(null);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeHighlightAction]);
 
   useEffect(() => {
     if (!noteEditingTarget) return;
@@ -1834,10 +1871,13 @@ export const TranslationTab: FunctionComponent = () => {
 
         {/* Highlight / Note Action Picker */}
         {activeHighlightAction && (() => {
+          const liveHighlight = highlights.find((h) => h.id === activeHighlightAction.highlight.id);
+          if (!liveHighlight) return null;
           const openBelow = activeHighlightAction.rect.y < 120;
           const isNoteMode = activeHighlightAction.mode === 'note';
           return (
             <div
+              data-highlight-action-popover="true"
               className="absolute z-[1010] flex flex-col bg-zinc-950 text-zinc-100 rounded-lg shadow-xl text-[10px] font-bold p-2.5 border border-zinc-800 select-none animate-in fade-in duration-100 font-sans max-w-[280px]"
               style={{
                 left: `${activeHighlightAction.rect.x}px`,
@@ -1849,9 +1889,9 @@ export const TranslationTab: FunctionComponent = () => {
               }}
               onClick={(e) => e.stopPropagation()}
             >
-              {isNoteMode && activeHighlightAction.highlight.note && (
+              {isNoteMode && liveHighlight.note && (
                 <div className="mb-2 pb-2 border-b border-zinc-800/80 max-h-28 overflow-y-auto subtle-scrollbar text-[11px] font-normal text-zinc-100 leading-relaxed whitespace-pre-wrap break-words select-text">
-                  {activeHighlightAction.highlight.note}
+                  {liveHighlight.note}
                 </div>
               )}
               {!isNoteMode && (
@@ -1859,13 +1899,13 @@ export const TranslationTab: FunctionComponent = () => {
                   {(['yellow', 'green', 'blue', 'purple'] as const).map(color => (
                     <button
                       key={color}
-                      onClick={() => handleChangeHighlightColor(activeHighlightAction.highlight.id, color)}
+                      onClick={() => handleChangeHighlightColor(liveHighlight.id, color)}
                       className={`w-3.5 h-3.5 rounded-full border transition-all cursor-pointer ${
                         color === 'yellow' ? 'bg-amber-400 border-amber-500' :
                         color === 'green' ? 'bg-emerald-400 border-emerald-500' :
                         color === 'blue' ? 'bg-sky-400 border-sky-500' :
                         'bg-purple-400 border-purple-500'
-                      } ${activeHighlightAction.highlight.color === color ? 'scale-125 ring-2 ring-zinc-100' : 'hover:scale-110'}`}
+                      } ${liveHighlight.color === color ? 'scale-125 ring-2 ring-zinc-100' : 'hover:scale-110'}`}
                     />
                   ))}
                 </div>
@@ -1873,28 +1913,27 @@ export const TranslationTab: FunctionComponent = () => {
               <div className="flex gap-1.5 items-center justify-center whitespace-nowrap">
                 <button
                   onClick={() => {
-                    const hl = activeHighlightAction.highlight;
                     setNoteEditingTarget({
-                      id: hl.id,
-                      pdfUri: hl.pdfUri,
-                      pageNumber: hl.pageNumber,
-                      paragraphId: hl.paragraphId,
-                      text: hl.text,
-                      color: hl.color
+                      id: liveHighlight.id,
+                      pdfUri: liveHighlight.pdfUri,
+                      pageNumber: liveHighlight.pageNumber,
+                      paragraphId: liveHighlight.paragraphId,
+                      text: liveHighlight.text,
+                      color: liveHighlight.color
                     });
-                    setNoteText(hl.note || '');
+                    setNoteText(liveHighlight.note || '');
                     setActiveHighlightAction(null);
                   }}
                   className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-200 cursor-pointer flex items-center gap-1 border-0 whitespace-nowrap"
                 >
                   <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
-                  <span>{t(isNoteMode || activeHighlightAction.highlight.note ? 'highlightPicker.editNote' : 'highlightPicker.note')}</span>
+                  <span>{t(isNoteMode || liveHighlight.note ? 'highlightPicker.editNote' : 'highlightPicker.note')}</span>
                 </button>
-                {(isNoteMode || activeHighlightAction.highlight.color !== 'none') && (
+                {(isNoteMode || liveHighlight.color !== 'none') && (
                   <button
                     onClick={() => isNoteMode
-                      ? handleDeleteNote(activeHighlightAction.highlight)
-                      : handleDeleteHighlight(activeHighlightAction.highlight)
+                      ? handleDeleteNote(liveHighlight)
+                      : handleDeleteHighlight(liveHighlight)
                     }
                     className="px-2 py-1 bg-red-950/80 hover:bg-red-900 border border-red-800/40 rounded text-red-200 cursor-pointer flex items-center gap-1 whitespace-nowrap"
                   >
@@ -1909,6 +1948,19 @@ export const TranslationTab: FunctionComponent = () => {
                   <X className="w-2.5 h-2.5" />
                 </button>
               </div>
+            </div>
+          );
+        })()}
+
+        {/* Overlay 模式下的想法 / 术语浮动表单（流式模式挂载在段落内部，覆层模式挂载于此） */}
+        {layoutMode === 'overlay' && (noteEditingTarget || addingGlossaryParaId) && (() => {
+          const glossaryPara = addingGlossaryParaId
+            ? annotatedParagraphs.find((p) => p.id === addingGlossaryParaId)
+            : undefined;
+          return (
+            <div className="fixed bottom-3 left-3 right-3 z-[1025] max-w-[540px] mx-auto shadow-2xl">
+              {noteEditingTarget && renderInlineNoteForm(noteEditingTarget.paragraphId)}
+              {glossaryPara && renderInlineGlossaryForm(glossaryPara)}
             </div>
           );
         })()}

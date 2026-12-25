@@ -419,7 +419,7 @@ export function renderTextWithHighlightsAndCitations(
             }
             e.stopPropagation();
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-            onHighlightClick(matchedHl, rect, 'highlight');
+            onHighlightClick(matchedHl, rect, matchedHl.color === 'none' && hasNote ? 'note' : 'highlight');
           }}
           title={isTempExplain ? undefined : (matchedHl.note ? t('renderer.annotation', { note: matchedHl.note }) : t('renderer.highlightHint'))}
         >

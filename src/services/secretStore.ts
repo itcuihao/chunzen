@@ -47,11 +47,39 @@ export class SecretStore {
   private storage: vscode.SecretStorage | undefined;
   private cache = new Map<string, string>();
   private watchedKeys = new Set<string>();
+  private keyVersions = new Map<string, number>();
+  private listeners = new Set<(key: string) => void>();
+
+  private bumpVersion(key: string): number {
+    const next = (this.keyVersions.get(key) ?? 0) + 1;
+    this.keyVersions.set(key, next);
+    return next;
+  }
+
+  private notifyChange(key: string): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(key);
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }
+
+  onDidChange(listener: (key: string) => void): vscode.Disposable {
+    this.listeners.add(listener);
+    return {
+      dispose: () => {
+        this.listeners.delete(listener);
+      }
+    };
+  }
 
   async init(storage: vscode.SecretStorage, profileIds: string[] = []): Promise<vscode.Disposable> {
     this.storage = storage;
     this.cache.clear();
     this.watchedKeys.clear();
+    this.keyVersions.clear();
 
     const keys: string[] = [
       ...Object.values(SECRET_KEYS),
@@ -78,13 +106,17 @@ export class SecretStore {
       return storage.onDidChange(async (e) => {
         if (!this.storage) return;
         if (!this.watchedKeys.has(e.key) && !e.key.startsWith(PROFILE_SECRET_PREFIX)) return;
+        const versionAtStart = this.keyVersions.get(e.key) ?? 0;
         try {
           const val = await this.storage.get(e.key);
+          // 若读取期间本进程已对该 key 发起更新/删除，丢弃过期回写
+          if ((this.keyVersions.get(e.key) ?? 0) !== versionAtStart) return;
           if (typeof val === 'string' && val.trim()) {
             this.cache.set(e.key, val.trim());
           } else {
             this.cache.delete(e.key);
           }
+          this.notifyChange(e.key);
         } catch {
           // ignore
         }
@@ -105,6 +137,7 @@ export class SecretStore {
   async set(key: string, value: string): Promise<void> {
     const trimmed = typeof value === 'string' ? value.trim() : '';
     this.watchedKeys.add(key);
+    this.bumpVersion(key);
     if (!trimmed) {
       this.cache.delete(key);
       if (this.storage) {
@@ -119,6 +152,7 @@ export class SecretStore {
   }
 
   async delete(key: string): Promise<void> {
+    this.bumpVersion(key);
     this.cache.delete(key);
     if (this.storage) {
       await this.storage.delete(key);
@@ -130,6 +164,8 @@ export class SecretStore {
     this.storage = undefined;
     this.cache.clear();
     this.watchedKeys.clear();
+    this.keyVersions.clear();
+    this.listeners.clear();
   }
 }
 
@@ -138,7 +174,8 @@ export const secretStore = new SecretStore();
 export async function clearPlaintextSetting(
   cfg: vscode.WorkspaceConfiguration,
   key: string,
-  emptyValue: unknown = undefined
+  emptyValue: unknown = undefined,
+  allowWorkspaceFolder = false
 ): Promise<void> {
   const inspected = typeof cfg.inspect === 'function' ? cfg.inspect(key) : undefined;
   if (inspected && typeof inspected === 'object') {
@@ -148,7 +185,7 @@ export async function clearPlaintextSetting(
     if (inspected.workspaceValue !== undefined) {
       await cfg.update(key, emptyValue, vscode.ConfigurationTarget.Workspace);
     }
-    if (inspected.workspaceFolderValue !== undefined) {
+    if (allowWorkspaceFolder && inspected.workspaceFolderValue !== undefined) {
       await cfg.update(key, emptyValue, vscode.ConfigurationTarget.WorkspaceFolder);
     }
     return;
@@ -156,9 +193,75 @@ export async function clearPlaintextSetting(
   await cfg.update(key, emptyValue, vscode.ConfigurationTarget.Global);
 }
 
+type ScopedEntry<T> = {
+  cfg: vscode.WorkspaceConfiguration;
+  target: vscode.ConfigurationTarget;
+  value: T;
+};
+
+function collectScopedValues<T>(section: string, key: string): ScopedEntry<T>[] {
+  const entries: ScopedEntry<T>[] = [];
+  const rootCfg = vscode.workspace.getConfiguration(section);
+  const inspected = typeof rootCfg.inspect === 'function' ? rootCfg.inspect<T>(key) : undefined;
+  if (inspected && typeof inspected === 'object') {
+    if (inspected.workspaceValue !== undefined) {
+      entries.push({ cfg: rootCfg, target: vscode.ConfigurationTarget.Workspace, value: inspected.workspaceValue });
+    }
+    if (inspected.globalValue !== undefined) {
+      entries.push({ cfg: rootCfg, target: vscode.ConfigurationTarget.Global, value: inspected.globalValue });
+    }
+  } else {
+    const fallback = rootCfg.get<T>(key);
+    if (fallback !== undefined) {
+      entries.push({ cfg: rootCfg, target: vscode.ConfigurationTarget.Global, value: fallback });
+    }
+  }
+
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  for (const folder of folders) {
+    const folderCfg = vscode.workspace.getConfiguration(section, folder.uri);
+    const folderInspected = typeof folderCfg.inspect === 'function' ? folderCfg.inspect<T>(key) : undefined;
+    if (folderInspected?.workspaceFolderValue !== undefined) {
+      entries.push({
+        cfg: folderCfg,
+        target: vscode.ConfigurationTarget.WorkspaceFolder,
+        value: folderInspected.workspaceFolderValue
+      });
+    }
+  }
+  return entries;
+}
+
+async function migrateSingleStringSecret(
+  store: SecretStore,
+  section: string,
+  key: string,
+  secretKey: string,
+  label: string,
+  migratedKeys: string[],
+  onMigratedValue?: (value: string) => Promise<void>
+): Promise<void> {
+  const entries = collectScopedValues<unknown>(section, key);
+  for (const entry of entries) {
+    const trimmed = typeof entry.value === 'string' ? entry.value.trim() : '';
+    if (!trimmed) continue;
+    if (!store.getCached(secretKey)) {
+      await store.set(secretKey, trimmed);
+      if (!migratedKeys.includes(label)) {
+        migratedKeys.push(label);
+      }
+    }
+    if (onMigratedValue) {
+      await onMigratedValue(trimmed);
+    }
+    await entry.cfg.update(key, undefined, entry.target);
+  }
+}
+
 /**
- * 幂等迁移老版本 settings.json 中的 7 处明文密钥至 SecretStorage，并清理明文。
+ * 幂等迁移老版本 settings.json 中的 7 处明文密钥至 SecretStorage，并按作用域独立清理明文。
  * - 若 SecretStorage 中已有值，不会覆盖新值，但仍会清理残留明文。
+ * - 单项失败不会中断其他密钥迁移。
  */
 export async function migrateLegacyPlaintextSecrets(store: SecretStore = secretStore): Promise<{
   migratedCount: number;
@@ -169,101 +272,131 @@ export async function migrateLegacyPlaintextSecrets(store: SecretStore = secretS
   }
 
   const migratedKeys: string[] = [];
-  const tCfg = vscode.workspace.getConfiguration('chunzen.translation');
-  const aCfg = vscode.workspace.getConfiguration('chunzen.academicData');
+  const safeRun = async (fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (err) {
+      console.warn('[ChunZen] 明文密钥迁移单项失败，已跳过:', err);
+    }
+  };
 
   // 1. 百度 secretKey
-  const baiduSecret = (tCfg.get<string>('baidu.secretKey', '') || '').trim();
-  if (baiduSecret) {
-    if (!store.getCached(SECRET_KEYS.BAIDU_SECRET_KEY)) {
-      await store.set(SECRET_KEYS.BAIDU_SECRET_KEY, baiduSecret);
-      migratedKeys.push('baidu.secretKey');
-    }
-    await clearPlaintextSetting(tCfg, 'baidu.secretKey');
-  }
+  await safeRun(() =>
+    migrateSingleStringSecret(
+      store,
+      'chunzen.translation',
+      'baidu.secretKey',
+      SECRET_KEYS.BAIDU_SECRET_KEY,
+      'baidu.secretKey',
+      migratedKeys
+    )
+  );
 
   // 2. DeepL apiKey
-  const deeplKey = (tCfg.get<string>('deepl.apiKey', '') || '').trim();
-  if (deeplKey) {
-    if (!store.getCached(SECRET_KEYS.DEEPL_API_KEY)) {
-      await store.set(SECRET_KEYS.DEEPL_API_KEY, deeplKey);
-      migratedKeys.push('deepl.apiKey');
-    }
-    await clearPlaintextSetting(tCfg, 'deepl.apiKey');
-  }
+  await safeRun(() =>
+    migrateSingleStringSecret(
+      store,
+      'chunzen.translation',
+      'deepl.apiKey',
+      SECRET_KEYS.DEEPL_API_KEY,
+      'deepl.apiKey',
+      migratedKeys
+    )
+  );
 
-  // 3. OpenAI profiles[] 中的 apiKey
-  const rawProfiles = tCfg.get('openai.profiles');
-  const parsedProfiles = parseOpenAiProfiles(rawProfiles);
-  let profilesHadPlaintext = false;
-  for (const profile of parsedProfiles) {
-    const key = profile.apiKey.trim();
-    if (!key) continue;
-    profilesHadPlaintext = true;
-    const secretKey = openAiProfileSecretKey(profile.id);
-    if (!store.getCached(secretKey)) {
-      await store.set(secretKey, key);
-      migratedKeys.push(`openai.profiles.${profile.id}`);
+  // 3. OpenAI profiles[] 中的 apiKey（按各作用域独立脱敏写回，绝不跨作用域覆盖）
+  let hasAnyProfiles = false;
+  await safeRun(async () => {
+    const profileEntries = collectScopedValues<unknown>('chunzen.translation', 'openai.profiles');
+    for (const entry of profileEntries) {
+      const parsedProfiles = parseOpenAiProfiles(entry.value);
+      if (parsedProfiles.length > 0) hasAnyProfiles = true;
+      let scopeHadPlaintext = false;
+      for (const profile of parsedProfiles) {
+        const key = profile.apiKey.trim();
+        if (!key) continue;
+        scopeHadPlaintext = true;
+        const secretKey = openAiProfileSecretKey(profile.id);
+        if (!store.getCached(secretKey)) {
+          await store.set(secretKey, key);
+          const label = `openai.profiles.${profile.id}`;
+          if (!migratedKeys.includes(label)) {
+            migratedKeys.push(label);
+          }
+        }
+      }
+      if (scopeHadPlaintext) {
+        const sanitized = stripOpenAiProfileSecrets(parsedProfiles);
+        await entry.cfg.update('openai.profiles', sanitized, entry.target);
+      }
     }
-  }
-  if (profilesHadPlaintext) {
-    const sanitized = stripOpenAiProfileSecrets(parsedProfiles);
-    await clearPlaintextSetting(tCfg, 'openai.profiles', sanitized);
-  }
+  });
 
   // 4. OpenAI 旧单组 apiKey
-  const openaiLegacyKey = (tCfg.get<string>('openai.apiKey', '') || '').trim();
-  if (openaiLegacyKey) {
-    if (!store.getCached(SECRET_KEYS.OPENAI_LEGACY_API_KEY)) {
-      await store.set(SECRET_KEYS.OPENAI_LEGACY_API_KEY, openaiLegacyKey);
-      migratedKeys.push('openai.apiKey');
-    }
-    // 若用户从未建立 profiles，同时写入 default profile 槽位确保无缝衔接
-    if (parsedProfiles.length === 0 && !store.getCached(openAiProfileSecretKey('default'))) {
-      await store.set(openAiProfileSecretKey('default'), openaiLegacyKey);
-    }
-    await clearPlaintextSetting(tCfg, 'openai.apiKey');
-  }
+  await safeRun(() =>
+    migrateSingleStringSecret(
+      store,
+      'chunzen.translation',
+      'openai.apiKey',
+      SECRET_KEYS.OPENAI_LEGACY_API_KEY,
+      'openai.apiKey',
+      migratedKeys,
+      async (legacyKey) => {
+        if (!hasAnyProfiles && !store.getCached(openAiProfileSecretKey('default'))) {
+          await store.set(openAiProfileSecretKey('default'), legacyKey);
+        }
+      }
+    )
+  );
 
   // 5. 自定义引擎 headers
-  const rawHeaders = tCfg.get<unknown>('custom.headers');
-  let serializedHeaders = '';
-  if (typeof rawHeaders === 'string' && rawHeaders.trim()) {
-    const parsed = parseSecretHeaders(rawHeaders);
-    if (Object.keys(parsed).length > 0) serializedHeaders = JSON.stringify(parsed);
-  } else if (rawHeaders && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)) {
-    const entries = Object.entries(rawHeaders as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== '');
-    if (entries.length > 0) {
-      serializedHeaders = JSON.stringify(Object.fromEntries(entries));
+  await safeRun(async () => {
+    const headerEntries = collectScopedValues<unknown>('chunzen.translation', 'custom.headers');
+    for (const entry of headerEntries) {
+      let serializedHeaders = '';
+      if (typeof entry.value === 'string' && entry.value.trim()) {
+        const parsed = parseSecretHeaders(entry.value);
+        if (Object.keys(parsed).length > 0) serializedHeaders = JSON.stringify(parsed);
+      } else if (entry.value && typeof entry.value === 'object' && !Array.isArray(entry.value)) {
+        const kv = Object.entries(entry.value as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== '');
+        if (kv.length > 0) {
+          serializedHeaders = JSON.stringify(Object.fromEntries(kv));
+        }
+      }
+      if (!serializedHeaders) continue;
+      if (!store.getCached(SECRET_KEYS.CUSTOM_HEADERS)) {
+        await store.set(SECRET_KEYS.CUSTOM_HEADERS, serializedHeaders);
+        if (!migratedKeys.includes('custom.headers')) {
+          migratedKeys.push('custom.headers');
+        }
+      }
+      await entry.cfg.update('custom.headers', undefined, entry.target);
     }
-  }
-  if (serializedHeaders) {
-    if (!store.getCached(SECRET_KEYS.CUSTOM_HEADERS)) {
-      await store.set(SECRET_KEYS.CUSTOM_HEADERS, serializedHeaders);
-      migratedKeys.push('custom.headers');
-    }
-    await clearPlaintextSetting(tCfg, 'custom.headers');
-  }
+  });
 
   // 6. OpenAlex BYOK apiKey
-  const openalexKey = (aCfg.get<string>('openalex.apiKey', '') || '').trim();
-  if (openalexKey) {
-    if (!store.getCached(SECRET_KEYS.OPENALEX_API_KEY)) {
-      await store.set(SECRET_KEYS.OPENALEX_API_KEY, openalexKey);
-      migratedKeys.push('academicData.openalex.apiKey');
-    }
-    await clearPlaintextSetting(aCfg, 'openalex.apiKey');
-  }
+  await safeRun(() =>
+    migrateSingleStringSecret(
+      store,
+      'chunzen.academicData',
+      'openalex.apiKey',
+      SECRET_KEYS.OPENALEX_API_KEY,
+      'academicData.openalex.apiKey',
+      migratedKeys
+    )
+  );
 
   // 7. Semantic Scholar BYOK apiKey
-  const s2Key = (aCfg.get<string>('semanticScholar.apiKey', '') || '').trim();
-  if (s2Key) {
-    if (!store.getCached(SECRET_KEYS.SEMANTIC_SCHOLAR_API_KEY)) {
-      await store.set(SECRET_KEYS.SEMANTIC_SCHOLAR_API_KEY, s2Key);
-      migratedKeys.push('academicData.semanticScholar.apiKey');
-    }
-    await clearPlaintextSetting(aCfg, 'semanticScholar.apiKey');
-  }
+  await safeRun(() =>
+    migrateSingleStringSecret(
+      store,
+      'chunzen.academicData',
+      'semanticScholar.apiKey',
+      SECRET_KEYS.SEMANTIC_SCHOLAR_API_KEY,
+      'academicData.semanticScholar.apiKey',
+      migratedKeys
+    )
+  );
 
   return { migratedCount: migratedKeys.length, migratedKeys };
 }

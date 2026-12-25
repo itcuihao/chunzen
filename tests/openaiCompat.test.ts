@@ -282,6 +282,9 @@ test('shouldDisableDeepSeekThinking: 对 DeepSeek 对话模型默认关闭思考
   assert.equal(shouldDisableDeepSeekThinking('https://api.siliconflow.cn/v1', 'deepseek-ai/DeepSeek-R1'), false);
   assert.equal(shouldDisableDeepSeekThinking('https://open.bigmodel.cn/api/paas/v4', 'glm-5.3-flash'), false);
   assert.equal(shouldDisableDeepSeekThinking('https://api.openai.com/v1', 'gpt-4o-mini'), false);
+  // 第三方中转 URL 路径含 deepseek.com 时不得误命中非 DeepSeek 模型；显式 -thinking 模型应尊重用户选择
+  assert.equal(shouldDisableDeepSeekThinking('https://relay.example.com/deepseek.com/v1', 'gpt-4o-mini'), false);
+  assert.equal(shouldDisableDeepSeekThinking('https://api.deepseek.com/v1', 'deepseek-v3-thinking'), false);
 });
 
 test('isUnsupportedThinkingError: 准确识别 400/422 的 thinking 字段拒收错误', () => {

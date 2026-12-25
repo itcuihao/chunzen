@@ -184,12 +184,16 @@ export async function loadPdf(url: string): Promise<PdfDocument> {
   return loadingTask.promise;
 }
 
-// Track active render task per canvas so concurrent renders cancel cleanly
-// before resizing or mutating the shared 2D context.
+// Track active render task and generation per canvas so concurrent renders
+// cancel cleanly and stale callers exit without racing on the shared 2D context.
 const activeCanvasRenders = new WeakMap<
   HTMLCanvasElement,
   { task: RenderTask; settled: Promise<void> }
 >();
+const canvasRenderGenerations = new WeakMap<HTMLCanvasElement, number>();
+
+const MAX_CANVAS_SIDE_PX = 8192;
+const MAX_CANVAS_AREA_PX = 32_000_000;
 
 export async function renderPageToCanvas(
   page: PdfPage,
@@ -197,22 +201,35 @@ export async function renderPageToCanvas(
   scale: number,
   pixelRatioMultiplier = 1
 ): Promise<PdfViewport> {
-  const prev = activeCanvasRenders.get(canvas);
-  if (prev) {
+  const myGen = (canvasRenderGenerations.get(canvas) ?? 0) + 1;
+  canvasRenderGenerations.set(canvas, myGen);
+
+  while (true) {
+    const prev = activeCanvasRenders.get(canvas);
+    if (!prev) break;
     prev.task.cancel();
     await prev.settled;
+    if (canvasRenderGenerations.get(canvas) !== myGen) {
+      return page.getViewport({ scale });
+    }
   }
 
   const viewport = page.getViewport({ scale });
+  if (canvasRenderGenerations.get(canvas) !== myGen) {
+    return viewport;
+  }
 
   // Render at physical-pixel resolution on HiDPI/Retina displays, then display
-  // at CSS size. Without scaling the backing store by devicePixelRatio, the
-  // browser upscales the bitmap and text/lines look blurry.
-  // pixelRatioMultiplier > 1 supersamples beyond devicePixelRatio for extra
-  // sharpness, at the cost of memory and render time (area grows quadratically).
-  const outputScale = (window.devicePixelRatio || 1) * Math.max(1, pixelRatioMultiplier);
-  canvas.width = Math.floor(viewport.width * outputScale);
-  canvas.height = Math.floor(viewport.height * outputScale);
+  // at CSS size. Clamp backing store to stay within Chromium canvas limits.
+  const desiredOutputScale = (window.devicePixelRatio || 1) * Math.max(1, pixelRatioMultiplier);
+  const safeW = Math.max(1, viewport.width);
+  const safeH = Math.max(1, viewport.height);
+  const sideScaleCap = Math.min(MAX_CANVAS_SIDE_PX / safeW, MAX_CANVAS_SIDE_PX / safeH);
+  const areaScaleCap = Math.sqrt(MAX_CANVAS_AREA_PX / (safeW * safeH));
+  const outputScale = Math.max(0.5, Math.min(desiredOutputScale, sideScaleCap, areaScaleCap));
+
+  canvas.width = Math.max(1, Math.floor(viewport.width * outputScale));
+  canvas.height = Math.max(1, Math.floor(viewport.height * outputScale));
   canvas.style.width = Math.floor(viewport.width) + 'px';
   canvas.style.height = Math.floor(viewport.height) + 'px';
 
@@ -676,8 +693,6 @@ export async function extractPageGeometry(
   const endPathCode = OPS.endPath;
   const fillCode = OPS.fill;
   const eoFillCode = OPS.eoFill;
-  const clipCode = OPS.clip;
-  const eoClipCode = OPS.eoClip;
   const imageOpCodes = new Set(
     [
       OPS.paintImageXObject,
@@ -846,24 +861,20 @@ export async function extractPageGeometry(
     }
 
     if (constructPathCode !== undefined && fn === constructPathCode) {
-      const extracted = extractPathLines(args, ctm, viewportTransform, OPS);
-      pendingLines.push(...extracted.lines);
-      pendingBoxes.push(...extracted.boxes);
       // In PDF.js 3.x, args[2] (minMax) is [minX, maxX, minY, maxY] rather than
-      // [minX, minY, maxX, maxY], which inflates vector bboxes across the page.
-      let vectorBoxes = extracted.boxes;
+      // [minX, minY, maxX, maxY]. Normalize once so both pendingBoxes and
+      // pendingVectorBoxes get accurate screen-space bounding boxes.
+      let normalizedArgs: unknown = args;
       if (!isDrawOpsShape(args) && Array.isArray(args) && args.length >= 3) {
         const mm = toNumberArray(args[2]);
         if (mm.length >= 4 && mm[0] <= mm[1] && mm[2] <= mm[3]) {
-          vectorBoxes = extractPathLines(
-            [args[0], args[1], [mm[0], mm[2], mm[1], mm[3]]],
-            ctm,
-            viewportTransform,
-            OPS
-          ).boxes;
+          normalizedArgs = [args[0], args[1], [mm[0], mm[2], mm[1], mm[3]]];
         }
       }
-      pendingVectorBoxes.push(...vectorBoxes);
+      const extracted = extractPathLines(normalizedArgs, ctm, viewportTransform, OPS);
+      pendingLines.push(...extracted.lines);
+      pendingBoxes.push(...extracted.boxes);
+      pendingVectorBoxes.push(...extracted.boxes);
       // PDF.js 4.x+ 把绘制算子合进了 constructPath 自身（args[0] 为 stroke/closeStroke 等），
       // 后面不再跟独立的 stroke 算子，所以必须在这里立即冲刷。
       // 3.x 的 args[0] 是算子数组，不会命中这个分支。
@@ -892,11 +903,10 @@ export async function extractPageGeometry(
     const isFillOp =
       (fillCode !== undefined && fn === fillCode) ||
       (eoFillCode !== undefined && fn === eoFillCode);
+    // PDF 规范中 W/W* (clip/eoClip) 不消费路径，后续仍可能紧跟 stroke/fill；仅绘制算子和 endPath (n) 结束路径
     const consumesPath =
       isFillOp ||
-      (endPathCode !== undefined && fn === endPathCode) ||
-      (clipCode !== undefined && fn === clipCode) ||
-      (eoClipCode !== undefined && fn === eoClipCode);
+      (endPathCode !== undefined && fn === endPathCode);
     if (consumesPath) {
       flushPath(false, isFillOp);
     }

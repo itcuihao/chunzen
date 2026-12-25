@@ -475,7 +475,7 @@ export function splitTextByHighlightLayers(
     let winner: Span | undefined;
     for (const sp of spans) {
       if (sp.start <= start && sp.end >= end) {
-        if (!winner || sp.priority > winner.priority) {
+        if (!winner || sp.priority >= winner.priority) {
           winner = sp;
         }
       }
@@ -489,12 +489,36 @@ export function splitTextByHighlightLayers(
     }
   }
 
+  // 平衡跨切片的成对内联格式标签（<i>/<sup>/<sub>），防止每个切片独立渲染时裸露原始 HTML 标签
+  const openTagStack: string[] = [];
+  const inlineTagTokenRe = /<(\/?)(i|sup|sub)>/gi;
+  const balancedSlices = rawSlices.map((sl) => {
+    const prefix = openTagStack.map((tag) => `<${tag}>`).join('');
+    inlineTagTokenRe.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = inlineTagTokenRe.exec(sl.text)) !== null) {
+      const isClosing = m[1] === '/';
+      const tagName = m[2].toLowerCase();
+      if (!isClosing) {
+        openTagStack.push(tagName);
+      } else {
+        const idx = openTagStack.lastIndexOf(tagName);
+        if (idx !== -1) openTagStack.splice(idx, 1);
+      }
+    }
+    const suffix = [...openTagStack].reverse().map((tag) => `</${tag}>`).join('');
+    return {
+      text: `${prefix}${sl.text}${suffix}`,
+      highlightId: sl.highlightId
+    };
+  });
+
   const lastIndexById = new Map<string, number>();
-  rawSlices.forEach((sl, idx) => {
+  balancedSlices.forEach((sl, idx) => {
     if (sl.highlightId) lastIndexById.set(sl.highlightId, idx);
   });
 
-  return rawSlices.map((sl, idx) => ({
+  return balancedSlices.map((sl, idx) => ({
     text: sl.text,
     highlightId: sl.highlightId,
     isLastOccurrenceOfId: Boolean(sl.highlightId && lastIndexById.get(sl.highlightId) === idx)

@@ -27,11 +27,19 @@ export function shouldDisableDeepSeekThinking(baseUrl: unknown, model: unknown):
   const normalizedModel = typeof model === 'string' ? model.trim().toLowerCase() : '';
   const normalizedBase = typeof baseUrl === 'string' ? baseUrl.trim().toLowerCase() : '';
   if (!normalizedModel) return false;
-  if (/(?:^|[-_/])(reasoner|r1)(?:$|[-_/0-9])/i.test(normalizedModel)) {
+  if (/(?:^|[-_/])(reasoner|r1|thinking)(?:$|[-_/0-9])/i.test(normalizedModel)) {
     return false;
   }
   const isDeepSeekModel = /(?:^|\/)deepseek/i.test(normalizedModel);
-  const isDeepSeekHost = /deepseek\.com/i.test(normalizedBase);
+  let isDeepSeekHost = false;
+  if (normalizedBase) {
+    try {
+      const host = new URL(normalizedBase).hostname.toLowerCase();
+      isDeepSeekHost = host === 'deepseek.com' || host.endsWith('.deepseek.com');
+    } catch {
+      isDeepSeekHost = false;
+    }
+  }
   return isDeepSeekModel || isDeepSeekHost;
 }
 

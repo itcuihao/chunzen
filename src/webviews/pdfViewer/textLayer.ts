@@ -901,7 +901,7 @@ export function buildTextLayer(
       const rawLines: ColLayoutItem[][] = [];
       let currentLine: ColLayoutItem[] = [];
       let currentY: number | null = null;
-      const BLOCK_LINE_THRESHOLD = 4; // px
+      const BLOCK_LINE_THRESHOLD = LINE_THRESHOLD; // 复用随 viewport.scale 缩放的阈值
 
       for (const item of transformedItems) {
         if (currentY === null || Math.abs(item.y - currentY) <= BLOCK_LINE_THRESHOLD) {
@@ -1108,18 +1108,19 @@ export function buildTextLayer(
           !lowerText.includes('downloaded from') &&
           !lowerText.includes('copyright') &&
           !lowerText.includes('sciencedirect');
-        const isMetadata =
-          lowerText.includes('downloaded') ||
-          lowerText.includes('http') ||
-          lowerText.includes('doi:') ||
+        const isHardMetadata =
+          lowerText.includes('downloaded from') ||
+          /^https?:\/\//i.test(text) ||
           lowerText.includes('doi.org') ||
-          lowerText.includes('issn') ||
+          /\bdoi\s*:/i.test(text) ||
+          /\bissn\b/i.test(text) ||
           lowerText.includes('published by') ||
-          lowerText.includes('elsevier') ||
-          lowerText.includes('springer') ||
-          lowerText.includes('nature') ||
-          lowerText.includes('volume') ||
-          lowerText.includes('issue');
+          lowerText.includes('copyright');
+        const isSoftMetadata =
+          /\b(?:elsevier|springer|nature\s+(?:communications|medicine|biotechnology|genetics|methods|reviews|protocols)|cell\s+press)\b/i.test(text) ||
+          /\b(?:vol\.|volume)\s*\d+/i.test(text) ||
+          /\bissue\s*\d+/i.test(text);
+        const isMetadata = isHardMetadata || (!looksLongBodyProse && isSoftMetadata);
         if ((avgY < viewport.height * 0.08 && !looksLongBodyProse) || isMetadata) {
           p.blockType = 'header';
         } else if (!p.blockType || p.blockType === 'unknown' || p.blockType === 'title' || p.blockType === 'authors') {

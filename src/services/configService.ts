@@ -321,10 +321,25 @@ export class ConfigService {
         await cfg.update(fullKey, clampNumber(parsed, OPENAI_TIMEOUT_MS), vscode.ConfigurationTarget.Global);
       } else if (key === 'headers') {
         if (useSecrets) {
-          const parsedHeaders = parseSecretHeaders(String(trimmedValue));
-          const serialized = Object.keys(parsedHeaders).length > 0 ? JSON.stringify(parsedHeaders) : '';
-          await secretStore.set(SECRET_KEYS.CUSTOM_HEADERS, serialized);
-          await clearPlaintextSetting(cfg, fullKey);
+          const rawStr = String(trimmedValue ?? '').trim();
+          if (!rawStr) {
+            await secretStore.set(SECRET_KEYS.CUSTOM_HEADERS, '');
+            await clearPlaintextSetting(cfg, fullKey);
+          } else {
+            let parsedObj: unknown;
+            try {
+              parsedObj = JSON.parse(rawStr);
+            } catch {
+              throw new Error('自定义请求头（headers）必须是合法的 JSON 对象，未覆盖已有配置');
+            }
+            if (!parsedObj || typeof parsedObj !== 'object' || Array.isArray(parsedObj)) {
+              throw new Error('自定义请求头（headers）必须是 JSON 对象（键值对），未覆盖已有配置');
+            }
+            const parsedHeaders = parseSecretHeaders(rawStr);
+            const serialized = Object.keys(parsedHeaders).length > 0 ? JSON.stringify(parsedHeaders) : '';
+            await secretStore.set(SECRET_KEYS.CUSTOM_HEADERS, serialized);
+            await clearPlaintextSetting(cfg, fullKey);
+          }
         } else {
           try {
             const parsed = JSON.parse(trimmedValue);

@@ -23,7 +23,31 @@ import {
 } from './openaiCompat';
 
 const SCOPE = 'chunzen.translation.openai';
-const unsupportedThinkingTargets = new Set<string>();
+const GENERIC_THINKING_CACHE_TTL_MS = 45 * 60 * 1000;
+const MAX_THINKING_CACHE_ENTRIES = 256;
+/** key -> 过期时间戳（Infinity 表示网关显式报错不支持 thinking，否则为通用 400 降级的 TTL 过期时间） */
+const unsupportedThinkingTargets = new Map<string, number>();
+
+function isThinkingUnsupportedCached(key: string): boolean {
+  const expiresAt = unsupportedThinkingTargets.get(key);
+  if (expiresAt === undefined) return false;
+  if (Date.now() > expiresAt) {
+    unsupportedThinkingTargets.delete(key);
+    return false;
+  }
+  return true;
+}
+
+function markThinkingUnsupported(key: string, explicitError: boolean): void {
+  if (unsupportedThinkingTargets.size >= MAX_THINKING_CACHE_ENTRIES && !unsupportedThinkingTargets.has(key)) {
+    const oldest = unsupportedThinkingTargets.keys().next().value;
+    if (oldest !== undefined) unsupportedThinkingTargets.delete(oldest);
+  }
+  const expiresAt = explicitError ? Number.POSITIVE_INFINITY : Date.now() + GENERIC_THINKING_CACHE_TTL_MS;
+  const existing = unsupportedThinkingTargets.get(key);
+  if (existing === Number.POSITIVE_INFINITY) return;
+  unsupportedThinkingTargets.set(key, expiresAt);
+}
 
 /** 401/403/404/400 等确定性错误不重试；只有网络抖动和 429/5xx 才值得重试 */
 function isRetryableStatus(status: number): boolean {
@@ -239,8 +263,8 @@ export class OpenAIEngine implements TranslationEngine {
   }
 
   /**
-   * 读取设置。空字符串视为“未填写”，不会覆盖已保存的值——
-   * 设置页的表单字段未改动时就是空串，用 `??` 会导致“测试连接”读不到已保存的 Key。
+   * 读取设置。空字符串视为“未填写”，不会覆盖同配置槽位已保存的值；
+   * 但严禁在测试不同 Profile 或不同 Base URL 时回退到主 Profile 的旧密钥，防止跨服务商凭据泄漏。
    */
   private readSettings(override: Record<string, any>): OpenAiSettings & { configured: boolean } {
     const cfg = vscode.workspace.getConfiguration(SCOPE);
@@ -251,10 +275,24 @@ export class OpenAIEngine implements TranslationEngine {
       return cfg.get(key);
     };
 
-    const apiKey = String(pick('apiKey') || secretStore.getCached(SECRET_KEYS.OPENAI_LEGACY_API_KEY) || '').trim();
     const baseUrl = resolveOpenAiBaseUrl(pick('baseUrl'));
     const model = resolveOpenAiModel(pick('model'));
     const timeoutMs = resolveOpenAiTimeout(pick('timeoutMs'));
+
+    const explicitApiKey = typeof override.apiKey === 'string' ? override.apiKey.trim() : '';
+    const profileId = typeof override.profileId === 'string' ? override.profileId.trim() : '';
+    const savedBaseUrl = resolveOpenAiBaseUrl(cfg.get('baseUrl'));
+    const overrideBaseUrl = typeof override.baseUrl === 'string' ? resolveOpenAiBaseUrl(override.baseUrl) : undefined;
+    const isSameSavedEndpoint = !overrideBaseUrl || (savedBaseUrl !== undefined && overrideBaseUrl === savedBaseUrl);
+
+    let apiKey = explicitApiKey;
+    if (!apiKey) {
+      if (profileId) {
+        apiKey = secretStore.getCached(openAiProfileSecretKey(profileId)).trim();
+      } else if (isSameSavedEndpoint) {
+        apiKey = String(cfg.get('apiKey') || secretStore.getCached(SECRET_KEYS.OPENAI_LEGACY_API_KEY) || '').trim();
+      }
+    }
 
     return { apiKey, baseUrl, model, timeoutMs, configured: !!apiKey && !!baseUrl && !!model };
   }
@@ -284,34 +322,31 @@ export class OpenAIEngine implements TranslationEngine {
       );
     }
 
-    // 参数分级：部分服务商（如 DeepSeek 推理模型、某些中转）会拒绝 thinking/temperature/max_tokens，
-    // 被拒时逐级降级重试，而不是直接让用户看到 400。
-    const thinkingTargetKey = `${baseUrl}::${model}`.toLowerCase();
-    const disableThinking =
-      shouldDisableDeepSeekThinking(baseUrl, model) && !unsupportedThinkingTargets.has(thinkingTargetKey);
-    const payloadLevels: Array<Record<string, unknown>> = disableThinking
-      ? [
-          { temperature: 0.3, max_tokens: 2048, stream: false, thinking: { type: 'disabled' } },
-          { temperature: 0.3, max_tokens: 2048, stream: false },
-          { max_tokens: 2048, stream: false },
-          {}
-        ]
-      : [
-          { temperature: 0.3, max_tokens: 2048, stream: false },
-          { max_tokens: 2048, stream: false },
-          {}
-        ];
-
     const candidates = chatCompletionsCandidates(baseUrl);
     const failures: string[] = [];
     let unauthorized: OpenAiRequestError | undefined;
-    let level = 0;
-    // 仅当 level=0（带 thinking）因参数被拒、降级到 level=1 后成功时，才把该目标记为不支持 thinking；
-    // 覆盖只返回通用 "Bad Request"、无法用关键字识别的第三方中转站，避免每次请求都先撞一次 400。
-    let downgradedFromThinking = false;
+    const wantDisableThinking = shouldDisableDeepSeekThinking(baseUrl, model);
 
     for (const url of candidates) {
+      const thinkingTargetKey = `${url}::${model}`.toLowerCase();
+      const disableThinking = wantDisableThinking && !isThinkingUnsupportedCached(thinkingTargetKey);
+      const payloadLevels: Array<Record<string, unknown>> = disableThinking
+        ? [
+            { temperature: 0.3, max_tokens: 2048, stream: false, thinking: { type: 'disabled' } },
+            { temperature: 0.3, max_tokens: 2048, stream: false },
+            { max_tokens: 2048, stream: false },
+            {}
+          ]
+        : [
+            { temperature: 0.3, max_tokens: 2048, stream: false },
+            { max_tokens: 2048, stream: false },
+            {}
+          ];
+
       let attempt = 0;
+      let level = 0;
+      // 仅当同一候选 URL 在 level=0（带 thinking）被拒、降级后成功时，才记为不支持 thinking
+      let downgradedFromThinking = false;
       while (attempt <= 1) {
         if (attempt > 0) await new Promise((r) => setTimeout(r, 1200));
 
@@ -357,7 +392,7 @@ export class OpenAIEngine implements TranslationEngine {
             if (isParamRejection && disableThinking && level === 0) {
               downgradedFromThinking = true;
               if (isUnsupportedThinkingError(resp.status, detail)) {
-                unsupportedThinkingTargets.add(thinkingTargetKey);
+                markThinkingUnsupported(thinkingTargetKey, true);
               }
             }
             if (isParamRejection && level < payloadLevels.length - 1) {
@@ -390,8 +425,8 @@ export class OpenAIEngine implements TranslationEngine {
           if (!content || !content.trim()) {
             throw new OpenAiRequestError('接口返回 200 但内容为空', url, resp.status, '模型名可能在该服务商不存在，或该模型不支持 chat/completions');
           }
-          if (downgradedFromThinking && level === 1) {
-            unsupportedThinkingTargets.add(thinkingTargetKey);
+          if (downgradedFromThinking && level >= 1) {
+            markThinkingUnsupported(thinkingTargetKey, false);
           }
           return content.trim();
         } catch (err) {

@@ -193,3 +193,34 @@ test('splitTextByHighlightLayers: 整段纯划线与局部词想法重叠时，�
     ]
   );
 });
+
+test('splitTextByHighlightLayers: 跨 <i> 成对标签切分时自动补齐闭合与重开标签，不裸露原始 HTML', () => {
+  const sent = 'This is <i>in vivo</i> study.';
+  const slices = splitTextByHighlightLayers(sent, [
+    { id: 'hl-in', matchText: 'in', hasNote: false }
+  ]);
+  assert.deepEqual(
+    slices.map((s) => ({ text: s.text, id: s.highlightId })),
+    [
+      { text: 'This is <i></i>', id: null },
+      { text: '<i>in</i>', id: 'hl-in' },
+      { text: '<i> vivo</i> study.', id: null }
+    ]
+  );
+});
+
+test('splitTextByHighlightLayers: 同优先级同长度重叠时较新的图层胜出', () => {
+  const sent = 'Exact overlap sample.';
+  const slices = splitTextByHighlightLayers(sent, [
+    { id: 'hl-old', matchText: 'overlap', hasNote: true },
+    { id: 'hl-new', matchText: 'overlap', hasNote: true }
+  ]);
+  assert.deepEqual(
+    slices.map((s) => ({ text: s.text, id: s.highlightId })),
+    [
+      { text: 'Exact ', id: null },
+      { text: 'overlap', id: 'hl-new' },
+      { text: ' sample.', id: null }
+    ]
+  );
+});

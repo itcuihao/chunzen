@@ -327,13 +327,16 @@ function findClusterFallbackTableRegions(
   }
   if (picked.length === 0) return [];
 
+  // 按视觉 Y 坐标升序排序，避免双栏阅读顺序中左栏底 -> 右栏顶出现 yGap < 0 误合并
+  picked.sort((a, b) => paragraphs[a].y - paragraphs[b].y);
+
   const clusters: number[][] = [];
   let current: number[] = [picked[0]];
   for (let k = 1; k < picked.length; k++) {
     const prev = paragraphs[picked[k - 1]];
     const cur = paragraphs[picked[k]];
     const yGap = cur.y - prev.y;
-    if (yGap <= Math.max(40, prev.height * 4.0)) {
+    if (yGap >= -prev.height && yGap <= Math.max(40, prev.height * 4.0)) {
       current.push(picked[k]);
     } else {
       clusters.push(current);

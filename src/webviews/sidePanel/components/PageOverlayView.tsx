@@ -78,6 +78,12 @@ export const PageOverlayView: FunctionComponent<PageOverlayViewProps> = ({
   const isPeeking = peekLocked || peekHeld;
   const aspect = hasValidDimensions ? pageHeight / pageWidth : undefined;
 
+  useEffect(() => {
+    if (isPeeking) {
+      setExpandedId(null);
+    }
+  }, [isPeeking]);
+
   const handlePeekPointerDown = (e: ReactMouseEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
     const now = Date.now();
@@ -270,7 +276,7 @@ export const PageOverlayView: FunctionComponent<PageOverlayViewProps> = ({
                   data-paragraph-id={para.id}
                   tabIndex={0}
                   role="group"
-                  className="cz-para-appear absolute box-border cursor-default select-text rounded-[2px] [&_*]:!text-inherit"
+                  className="cz-para-appear absolute box-border cursor-default select-text rounded-[2px] [&_span[data-highlight-id]]:!text-gray-900"
                   style={{
                     left: style.left,
                     top: style.top,
@@ -290,7 +296,7 @@ export const PageOverlayView: FunctionComponent<PageOverlayViewProps> = ({
                       : active
                         ? '0 0 0 1.5px rgba(79, 142, 247, 0.85)'
                         : undefined,
-                    pointerEvents: 'auto',
+                    pointerEvents: isPeeking ? 'none' : 'auto',
                     overflowWrap: 'anywhere',
                     wordBreak: 'break-word',
                   }}

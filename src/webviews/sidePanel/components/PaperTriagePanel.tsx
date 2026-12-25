@@ -239,7 +239,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
             {oaLabel}
           </span>
           {quality.isRetracted && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
               <AlertTriangle className="w-3 h-3" />
               {t('triage.quality.retracted')}
             </span>
@@ -348,7 +348,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
               ))}
             </div>
           )}
-          {notice && (notice.scope === 'generate' || notice.scope === 'jump') && (
+          {notice?.scope === 'generate' && (
             <p className="text-[10px] text-error">{noticeMessage(notice.code, t)}</p>
           )}
         </div>
@@ -374,6 +374,11 @@ export const PaperTriagePanel: FunctionComponent = () => {
             {t('triage.scan.retry')}
           </button>
         </div>
+        {notice?.scope === 'jump' && (
+          <div className="px-3.5 py-1.5 border-b border-border/40 bg-error/5">
+            <p className="text-[10px] text-error">{noticeMessage(notice.code, t)}</p>
+          </div>
+        )}
         <div className="px-3.5 py-2 border-b border-border/40 text-[10px] text-secondary-foreground">
           {scanStatus === 'scanning' && (
             <span className="inline-flex items-center gap-1.5">

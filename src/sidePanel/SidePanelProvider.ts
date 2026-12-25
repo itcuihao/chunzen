@@ -1105,13 +1105,16 @@ export class SidePanelProvider {
     this.panel.iconPath = { light: iconUri, dark: iconUri };
     this.panel.webview.html = this.getHtml(this.panel.webview);
 
-    this.panel.webview.onDidReceiveMessage(
-      (msg: PanelToExtMessage) => this.handleMessage(msg),
-      undefined,
-      this.context.subscriptions
-    );
+    const messageSub = this.panel.webview.onDidReceiveMessage((msg: PanelToExtMessage) => {
+      void this.handleMessage(msg).catch((err) => {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(`[ChunZen] 处理侧边栏消息 ${msg?.type ?? 'unknown'} 失败:`, err);
+        vscode.window.showErrorMessage(`春蝉：操作失败（${message}）`);
+      });
+    });
 
     this.panel.onDidDispose(() => {
+      messageSub.dispose();
       this.panel = undefined;
     });
   }

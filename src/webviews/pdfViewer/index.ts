@@ -875,7 +875,10 @@ function hideParagraphHoverOverlay() {
 // Highlight PDF paragraph
 function highlightPdfParagraph(paragraphId: string) {
   clearPdfHighlight();
-  const spans = textLayer.querySelectorAll(`span[data-paragraph-id="${paragraphId}"]`);
+  const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+    ? CSS.escape(paragraphId)
+    : paragraphId.replace(/["\\]/g, '\\$&');
+  const spans = textLayer.querySelectorAll(`span[data-paragraph-id="${escapedId}"]`);
   spans.forEach(span => {
     (span as HTMLElement).classList.add('sentence-active');
   });
@@ -1640,7 +1643,9 @@ async function goToPage(n: number, scrollPosition?: 'top' | 'bottom' | 'keep', c
   }
 
   if (hasCitationTarget) {
+    const epochAtJump = renderEpoch;
     await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+    if (epochAtJump !== renderEpoch) return;
     locateCitationOnCurrentPage(citationTarget);
   }
 }
@@ -1670,33 +1675,39 @@ interface Rect {
 
 async function saveEntirePageAsImage(): Promise<void> {
   if (!pdfDoc) return;
-  const page = await pdfDoc.getPage(currentPage);
+  const targetPage = currentPage;
+  const page = await pdfDoc.getPage(targetPage);
   const exportScale = 3.0;
   const viewport = page.getViewport({ scale: exportScale });
-  
+
   const tempCanvas = document.createElement('canvas');
-  tempCanvas.width = viewport.width;
-  tempCanvas.height = viewport.height;
-  
-  const ctx = tempCanvas.getContext('2d');
-  if (!ctx) throw new Error(translate('pdf.error.canvasContext'));
-  
-  const renderTask = page.render({ canvasContext: ctx, viewport });
-  await renderTask.promise;
-  
-  const dataUrl = tempCanvas.toDataURL('image/png');
-  
-  vscode.postMessage({
-    type: 'figure-screenshot-captured',
-    pageNumber: currentPage,
-    dataUrl,
-    bbox: {
-      x: 0,
-      y: 0,
-      width: Math.round(viewport.width),
-      height: Math.round(viewport.height)
-    }
-  });
+  tempCanvas.width = Math.floor(viewport.width);
+  tempCanvas.height = Math.floor(viewport.height);
+
+  try {
+    const ctx = tempCanvas.getContext('2d');
+    if (!ctx) throw new Error(translate('pdf.error.canvasContext'));
+
+    const renderTask = page.render({ canvasContext: ctx, viewport });
+    await renderTask.promise;
+
+    const dataUrl = tempCanvas.toDataURL('image/png');
+
+    vscode.postMessage({
+      type: 'figure-screenshot-captured',
+      pageNumber: targetPage,
+      dataUrl,
+      bbox: {
+        x: 0,
+        y: 0,
+        width: Math.round(viewport.width),
+        height: Math.round(viewport.height)
+      }
+    });
+  } finally {
+    tempCanvas.width = 0;
+    tempCanvas.height = 0;
+  }
 }
 
 function cropCanvasDataUrl(rect: Rect): string | null {
@@ -1718,10 +1729,15 @@ function cropCanvasDataUrl(rect: Rect): string | null {
   const tmp = document.createElement('canvas');
   tmp.width = cw;
   tmp.height = ch;
-  const ctx = tmp.getContext('2d');
-  if (!ctx) return null;
-  ctx.drawImage(canvas, sx, sy, cw, ch, 0, 0, cw, ch);
-  return tmp.toDataURL('image/png');
+  try {
+    const ctx = tmp.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(canvas, sx, sy, cw, ch, 0, 0, cw, ch);
+    return tmp.toDataURL('image/png');
+  } finally {
+    tmp.width = 0;
+    tmp.height = 0;
+  }
 }
 
 function rectOverlapRatio(inner: Rect, outer: Rect): number {
