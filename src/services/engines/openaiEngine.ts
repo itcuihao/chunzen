@@ -306,6 +306,9 @@ export class OpenAIEngine implements TranslationEngine {
     const failures: string[] = [];
     let unauthorized: OpenAiRequestError | undefined;
     let level = 0;
+    // 仅当 level=0（带 thinking）因参数被拒、降级到 level=1 后成功时，才把该目标记为不支持 thinking；
+    // 覆盖只返回通用 "Bad Request"、无法用关键字识别的第三方中转站，避免每次请求都先撞一次 400。
+    let downgradedFromThinking = false;
 
     for (const url of candidates) {
       let attempt = 0;
@@ -351,8 +354,11 @@ export class OpenAIEngine implements TranslationEngine {
             }
             // 400/422 且还有更宽松的参数组合：降级参数后重试同一地址
             const isParamRejection = resp.status === 400 || resp.status === 422;
-            if (isParamRejection && disableThinking && level === 0 && isUnsupportedThinkingError(resp.status, detail)) {
-              unsupportedThinkingTargets.add(thinkingTargetKey);
+            if (isParamRejection && disableThinking && level === 0) {
+              downgradedFromThinking = true;
+              if (isUnsupportedThinkingError(resp.status, detail)) {
+                unsupportedThinkingTargets.add(thinkingTargetKey);
+              }
             }
             if (isParamRejection && level < payloadLevels.length - 1) {
               level += 1; // 降级参数后立即重试，不消耗重试次数
@@ -383,6 +389,9 @@ export class OpenAIEngine implements TranslationEngine {
           const content = extractAssistantContent(payload);
           if (!content || !content.trim()) {
             throw new OpenAiRequestError('接口返回 200 但内容为空', url, resp.status, '模型名可能在该服务商不存在，或该模型不支持 chat/completions');
+          }
+          if (downgradedFromThinking && level === 1) {
+            unsupportedThinkingTargets.add(thinkingTargetKey);
           }
           return content.trim();
         } catch (err) {

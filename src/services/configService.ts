@@ -6,6 +6,7 @@ import { normalizeDisabledEngines, normalizePriority } from './enginePriority';
 import { parseOpenAiProfiles, resolveOpenAiProfiles } from './engines/openaiProfiles';
 import {
   SECRET_KEYS,
+  clearPlaintextSetting,
   openAiProfileSecretKey,
   parseSecretHeaders,
   secretStore,
@@ -125,7 +126,7 @@ export class ConfigService {
       const val = config.openalexApiKey.trim();
       if (secretStore.isInitialized()) {
         await secretStore.set(SECRET_KEYS.OPENALEX_API_KEY, val);
-        await cfg.update('openalex.apiKey', '', vscode.ConfigurationTarget.Global);
+        await clearPlaintextSetting(cfg, 'openalex.apiKey');
       } else {
         await cfg.update('openalex.apiKey', val, vscode.ConfigurationTarget.Global);
       }
@@ -134,7 +135,7 @@ export class ConfigService {
       const val = config.semanticScholarApiKey.trim();
       if (secretStore.isInitialized()) {
         await secretStore.set(SECRET_KEYS.SEMANTIC_SCHOLAR_API_KEY, val);
-        await cfg.update('semanticScholar.apiKey', '', vscode.ConfigurationTarget.Global);
+        await clearPlaintextSetting(cfg, 'semanticScholar.apiKey');
       } else {
         await cfg.update('semanticScholar.apiKey', val, vscode.ConfigurationTarget.Global);
       }
@@ -271,13 +272,13 @@ export class ConfigService {
         await cfg.update(fullKey, trimmedValue === 'true', vscode.ConfigurationTarget.Global);
       } else if (engineName === 'baidu' && key === 'secretKey' && useSecrets) {
         await secretStore.set(SECRET_KEYS.BAIDU_SECRET_KEY, String(trimmedValue));
-        await cfg.update(fullKey, '', vscode.ConfigurationTarget.Global);
+        await clearPlaintextSetting(cfg, fullKey);
       } else if (engineName === 'deepl' && key === 'apiKey' && useSecrets) {
         await secretStore.set(SECRET_KEYS.DEEPL_API_KEY, String(trimmedValue));
-        await cfg.update(fullKey, '', vscode.ConfigurationTarget.Global);
+        await clearPlaintextSetting(cfg, fullKey);
       } else if (engineName === 'openai' && key === 'apiKey' && useSecrets) {
         await secretStore.set(SECRET_KEYS.OPENAI_LEGACY_API_KEY, String(trimmedValue));
-        await cfg.update(fullKey, '', vscode.ConfigurationTarget.Global);
+        await clearPlaintextSetting(cfg, fullKey);
       } else if (key === 'profiles' && engineName === 'openai') {
         const prevProfiles = parseOpenAiProfiles(cfg.get('openai.profiles'));
         const profiles = parseOpenAiProfiles(trimmedValue);
@@ -302,7 +303,7 @@ export class ConfigService {
           ?? profiles[0];
         if (useSecrets) {
           await secretStore.set(SECRET_KEYS.OPENAI_LEGACY_API_KEY, primary?.apiKey ?? '');
-          await cfg.update('openai.apiKey', '', vscode.ConfigurationTarget.Global);
+          await clearPlaintextSetting(cfg, 'openai.apiKey');
         } else {
           await cfg.update('openai.apiKey', primary?.apiKey ?? '', vscode.ConfigurationTarget.Global);
         }
@@ -323,7 +324,7 @@ export class ConfigService {
           const parsedHeaders = parseSecretHeaders(String(trimmedValue));
           const serialized = Object.keys(parsedHeaders).length > 0 ? JSON.stringify(parsedHeaders) : '';
           await secretStore.set(SECRET_KEYS.CUSTOM_HEADERS, serialized);
-          await cfg.update(fullKey, {}, vscode.ConfigurationTarget.Global);
+          await clearPlaintextSetting(cfg, fullKey);
         } else {
           try {
             const parsed = JSON.parse(trimmedValue);

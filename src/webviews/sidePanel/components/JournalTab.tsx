@@ -5,6 +5,15 @@ import { Award, AlertTriangle, TrendingUp, BookOpen, ExternalLink, Hash, Compass
 import { PaperTriagePanel } from './PaperTriagePanel';
 import { CitationPanel } from './CitationPanel';
 
+/** 按本地时区拼 YYYY-MM-DD，避免 toISOString() 在非 UTC 时区产生跨日偏移 */
+function formatLocalDate(ts?: number): string {
+  const d = typeof ts === 'number' && Number.isFinite(ts) ? new Date(ts) : new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 const JournalInfoView: FunctionComponent = () => {
   const info = useStore((state) => state.journalInfo);
   // 期刊布局只跟随独立的界面语言，与翻译目标语言无关
@@ -22,7 +31,7 @@ const JournalInfoView: FunctionComponent = () => {
   }
 
   const isWarning = Boolean(info.warning && info.warning !== '正常');
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = formatLocalDate();
   const warningSourceName = info.journalSource === 'letpub' ? 'LetPub' : t('journal.source.ablesci');
   const reportIssueUrl = `https://github.com/itcuihao/chunzen/issues/new?title=${encodeURIComponent(`[数据纠错] ${info.name}`)}`;
 
@@ -409,7 +418,7 @@ export const JournalTab: FunctionComponent = () => {
   const isRetracted = citationState?.paper?.isRetracted === true;
   const rawPaperDoi = citationState?.paper?.doi?.trim();
   const normalizedPaperDoi = rawPaperDoi?.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '');
-  const paperQueryDate = new Date().toISOString().slice(0, 10);
+  const paperQueryDate = formatLocalDate(citationState?.updatedAt);
   const officialRecordUrl = normalizedPaperDoi
     ? `https://doi.org/${normalizedPaperDoi.split('/').map(encodeURIComponent).join('/')}`
     : citationState?.paper?.openAlexId;

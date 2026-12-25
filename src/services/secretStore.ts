@@ -135,7 +135,7 @@ export class SecretStore {
 
 export const secretStore = new SecretStore();
 
-async function clearPlaintextSetting(
+export async function clearPlaintextSetting(
   cfg: vscode.WorkspaceConfiguration,
   key: string,
   emptyValue: unknown = undefined

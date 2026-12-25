@@ -130,22 +130,6 @@ html body.theme-light {
   border: 1px solid var(--card-border, rgba(255, 255, 255, 0.05));
 }
 
-/* Glow animations */
-@keyframes warning-glow-pulse {
-  0%, 100% {
-    box-shadow: 0 0 5px rgba(252, 129, 129, 0.2);
-    border-color: rgba(252, 129, 129, 0.3);
-  }
-  50% {
-    box-shadow: 0 0 15px rgba(252, 129, 129, 0.5);
-    border-color: rgba(252, 129, 129, 0.6);
-  }
-}
-
-.warning-card-pulse {
-  animation: warning-glow-pulse 2s infinite ease-in-out;
-}
-
 /* Smooth micro transition */
 .hover-micro-scale {
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease-in-out;

@@ -38,7 +38,6 @@ const CONCLUSION_HEADING_RE = /^(?:\d+(?:\.\d+)*\.?\s+)?conclusions?\b[\s:：]*$
 const DISCUSSION_HEADING_RE = /^(?:\d+(?:\.\d+)*\.?\s+)?discussion\b[\s:：]*$/i;
 const LIMITATIONS_HEADING_RE =
   /^(?:\d+(?:\.\d+)*\.?\s+)?(limitations?|study\s+limitations?|limitations?\s+and\s+future\s+work)\b[\s:：]*$/i;
-const NUMBERED_HEADING_RE = /^\d+(?:\.\d+)*\.?\s+\S/;
 
 const HARD_EXCLUDED_SKIP_REASONS = new Set([
   'repeated-noise',

@@ -120,7 +120,7 @@ test('ConfigService 启用 SecretStore 后保存配置不落盘明文，删除 p
   });
 
   const tCfg = (globalThis as any).__chunzenTestConfig['chunzen.translation'];
-  assert.equal(tCfg['openai.apiKey'], '');
+  assert.equal(tCfg['openai.apiKey'], undefined);
   assert.equal(tCfg['openai.profiles'][0].apiKey, undefined);
   assert.equal(mock.backing.get(openAiProfileSecretKey('p1')), 'sk-p1');
   assert.equal(mock.backing.get(openAiProfileSecretKey('p2')), 'sk-p2');
@@ -142,8 +142,8 @@ test('ConfigService 启用 SecretStore 后保存配置不落盘明文，删除 p
   // 学术数据源 BYOK 同样走 SecretStorage
   await service.saveAcademicDataConfig({ openalexApiKey: 'oa-new', semanticScholarApiKey: 's2-new' });
   const aCfg = (globalThis as any).__chunzenTestConfig['chunzen.academicData'];
-  assert.equal(aCfg['openalex.apiKey'], '');
-  assert.equal(aCfg['semanticScholar.apiKey'], '');
+  assert.equal(aCfg['openalex.apiKey'], undefined);
+  assert.equal(aCfg['semanticScholar.apiKey'], undefined);
   assert.equal(service.getAcademicDataConfig().openalexApiKey, 'oa-new');
   assert.equal(service.getAcademicDataConfig().semanticScholarApiKey, 's2-new');
 });
