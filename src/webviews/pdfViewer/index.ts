@@ -3,6 +3,7 @@
 import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, ImageRect, HorizontalRule, renderPageToCanvas, getPageText, extractPageGeometry } from './pdfRenderer';
 import { buildTextLayer, Paragraph, LayoutHints } from './textLayer';
 import { resolveFigureRegions } from './figureRegions';
+import { resolveTableRegions } from './tableRegions';
 import {
   detectLayoutProfile,
   normalizeLayoutProfileId,
@@ -340,7 +341,7 @@ async function renderCurrentPage() {
   ensureParagraphHoverOverlay();
   applyRepeatedNoiseSkips(renderedPage, newParagraphs, viewport.width, viewport.height);
   injectFigureImageSnapshots(newParagraphs, viewport, scaledImageRects, scaledVectorRects, scaledFigureFrames);
-  injectTableImageFallback(newParagraphs, viewport, renderedRichContent.horizontalRules);
+  injectTableImageFallback(newParagraphs, viewport, renderedRichContent.horizontalRules, scaledVectorRects);
 
   currentParagraphs = newParagraphs;
   activeHoverParagraphId = null;
@@ -1665,10 +1666,6 @@ interface Rect {
   height: number;
 }
 
-interface ParaCluster {
-  indices: number[];
-}
-
 async function saveEntirePageAsImage(): Promise<void> {
   if (!pdfDoc) return;
   const page = await pdfDoc.getPage(currentPage);
@@ -1698,46 +1695,6 @@ async function saveEntirePageAsImage(): Promise<void> {
       height: Math.round(viewport.height)
     }
   });
-}
-
-function findTableLikeClusters(paragraphs: Paragraph[], viewport: PdfViewport): ParaCluster[] {
-  const picked: number[] = [];
-  for (let i = 0; i < paragraphs.length; i++) {
-    const p = paragraphs[i];
-    if (p.skipped || !p.text.trim()) continue;
-    if (p.y > viewport.height * 0.72) continue;
-    const cleanText = p.text.replace(/<[^>]+>/g, '');
-    const lower = cleanText.toLowerCase();
-    const headerCue =
-      /^table\s*\d*/i.test(cleanText) ||
-      lower.includes('name and genome location') ||
-      lower.includes('alias in circbase') ||
-      lower.includes('gene symbol') ||
-      lower.includes('reference');
-    const rowCue =
-      /\[[0-9,\-–]+\]/.test(cleanText) ||
-      lower.includes('chr') ||
-      lower.includes('circ');
-    const wideEnough = p.width >= viewport.width * 0.42;
-    if ((headerCue || rowCue) && wideEnough) picked.push(i);
-  }
-  if (picked.length === 0) return [];
-
-  const clusters: ParaCluster[] = [];
-  let current: number[] = [picked[0]];
-  for (let k = 1; k < picked.length; k++) {
-    const prev = paragraphs[picked[k - 1]];
-    const cur = paragraphs[picked[k]];
-    const yGap = cur.y - prev.y;
-    if (yGap <= Math.max(40, prev.height * 4.0)) {
-      current.push(picked[k]);
-    } else {
-      clusters.push({ indices: current });
-      current = [picked[k]];
-    }
-  }
-  clusters.push({ indices: current });
-  return clusters.filter(c => c.indices.length >= 4);
 }
 
 function cropCanvasDataUrl(rect: Rect): string | null {
@@ -1878,72 +1835,45 @@ function injectFigureImageSnapshots(
 function injectTableImageFallback(
   paragraphs: Paragraph[],
   viewport: PdfViewport,
-  horizontalRules: HorizontalRule[] = []
+  horizontalRules: HorizontalRule[] = [],
+  vectorRects: ImageRect[] = []
 ): void {
-  const clusters = findTableLikeClusters(paragraphs, viewport);
-  if (clusters.length === 0) return;
-
   const existingImages: Rect[] = paragraphs
     .filter(p => p.lineMarker === 'figure-image' || p.lineMarker === 'table-image')
     .map(p => ({ x: p.x, y: p.y, width: p.width, height: p.height }));
 
-  const captionRegex = /^table\s*[sS]?\d*/i;
-  const pendingInsertions: Array<{ firstIdx: number; para: Paragraph }> = [];
+  const matches = resolveTableRegions({
+    pageWidth: viewport.width,
+    pageHeight: viewport.height,
+    paragraphs,
+    horizontalRules,
+    vectorRects,
+    existingImageRects: existingImages,
+  });
+  if (matches.length === 0) return;
 
-  for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
-    const cluster = clusters[cIdx];
-    const targetParas = cluster.indices.map(i => paragraphs[i]).filter(p => !p.skipped);
-    if (targetParas.length < 4) continue;
+  const pendingInsertions: Array<{ insertIdx: number; para: Paragraph }> = [];
 
-    let x1 = Math.max(0, Math.min(...targetParas.map(p => p.x)) - 12);
-    let y1 = Math.max(0, Math.min(...targetParas.map(p => p.y)) - 14);
-    let x2 = Math.min(viewport.width, Math.max(...targetParas.map(p => p.x + p.width)) + 12);
-    let y2 = Math.min(viewport.height, Math.max(...targetParas.map(p => p.y + p.height)) + 14);
-
-    // Snap top/bottom to nearby academic 3-line table horizontal rules when present
-    for (const rule of horizontalRules) {
-      const ruleOverlapsX = rule.x2 >= x1 && rule.x1 <= x2;
-      if (!ruleOverlapsX) continue;
-      if (rule.y <= y1 + 14 && rule.y >= y1 - 24) {
-        y1 = Math.max(0, Math.min(y1, rule.y - 4));
-        x1 = Math.max(0, Math.min(x1, rule.x1 - 4));
-        x2 = Math.min(viewport.width, Math.max(x2, rule.x2 + 4));
-      }
-      if (rule.y >= y2 - 14 && rule.y <= y2 + 24) {
-        y2 = Math.min(viewport.height, Math.max(y2, rule.y + 4));
-        x1 = Math.max(0, Math.min(x1, rule.x1 - 4));
-        x2 = Math.min(viewport.width, Math.max(x2, rule.x2 + 4));
-      }
-    }
-
-    const rect: Rect = { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
-    if (rect.width < viewport.width * 0.42 || rect.height < viewport.height * 0.06) continue;
-    if (existingImages.some(img => rectOverlapRatio(rect, img) >= 0.4 || rectOverlapRatio(img, rect) >= 0.4)) {
-      continue;
-    }
-
-    const dataUrl = cropCanvasDataUrl(rect);
+  for (let mIdx = 0; mIdx < matches.length; mIdx++) {
+    const match = matches[mIdx];
+    const dataUrl = cropCanvasDataUrl(match.rect);
     if (!dataUrl) continue;
 
-    for (const idx of cluster.indices) {
-      const clean = paragraphs[idx].text.replace(/<[^>]+>/g, '').trim();
-      // Keep Table N caption translatable outside the image snapshot
-      if (captionRegex.test(clean)) continue;
+    for (const idx of match.replaceParagraphIndices) {
       paragraphs[idx].skipped = true;
       paragraphs[idx].skipReason = 'table-image-replaced';
     }
 
-    existingImages.push(rect);
     pendingInsertions.push({
-      firstIdx: Math.min(...cluster.indices),
+      insertIdx: match.insertIndex,
       para: {
-        id: `table-image-${currentPage}-${Math.round(rect.y)}-${cIdx}`,
+        id: `table-image-${currentPage}-${Math.round(match.rect.y)}-${mIdx}`,
         text: '',
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
-        fontSize: Math.max(10, targetParas[0]?.fontSize || 12),
+        x: match.rect.x,
+        y: match.rect.y,
+        width: match.rect.width,
+        height: match.rect.height,
+        fontSize: Math.max(10, match.fontSize || 12),
         section: 'full',
         blockType: 'table',
         skipped: false,
@@ -1954,9 +1884,9 @@ function injectTableImageFallback(
     });
   }
 
-  pendingInsertions.sort((a, b) => b.firstIdx - a.firstIdx);
+  pendingInsertions.sort((a, b) => b.insertIdx - a.insertIdx);
   for (const item of pendingInsertions) {
-    paragraphs.splice(item.firstIdx, 0, item.para);
+    paragraphs.splice(item.insertIdx, 0, item.para);
   }
 }
 

@@ -259,16 +259,61 @@ export function splitTableCells(text: string): string[] {
 }
 
 export function classifyParagraphs(
-  paragraphs: Array<{ text: string; fontSize?: number; blockType?: string }>
+  paragraphs: Array<{
+    text: string;
+    fontSize?: number;
+    blockType?: string;
+    skipped?: boolean;
+    lineMarker?: string;
+  }>
 ): ParagraphRole[] {
-  const sizes = paragraphs.map(p => p.fontSize).filter((s): s is number => s !== undefined && s > 0);
+  const withFont = paragraphs.filter(
+    (p): p is { text: string; fontSize: number; blockType?: string; skipped?: boolean; lineMarker?: string } =>
+      p.fontSize !== undefined && p.fontSize > 0
+  );
 
-  if (sizes.length === 0) {
+  if (withFont.length === 0) {
     return paragraphs.map(() => 'body');
   }
 
-  const sorted = [...sizes].sort((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)];
+  const NON_BODY_BASELINE_TYPES = new Set([
+    'figure-caption',
+    'table',
+    'reference',
+    'authors',
+    'header',
+    'footer',
+  ]);
+  const visible = withFont.filter(p => !p.skipped && !p.lineMarker);
+  const bodyVisible = visible.filter(p => !p.blockType || !NON_BODY_BASELINE_TYPES.has(p.blockType));
+  const pool = bodyVisible.length > 0 ? bodyVisible : visible.length > 0 ? visible : withFont;
+
+  const cleanLengths = pool.map(p => p.text.replace(/<[^>]+>/g, '').trim().length);
+  const useWeighted = cleanLengths.some(len => len >= 25);
+
+  let median: number;
+  if (useWeighted) {
+    const entries = pool
+      .map((p, idx) => ({
+        fontSize: p.fontSize,
+        weight: Math.max(1, Math.min(1000, cleanLengths[idx])),
+      }))
+      .sort((a, b) => a.fontSize - b.fontSize);
+    const totalWeight = entries.reduce((sum, e) => sum + e.weight, 0);
+    const target = totalWeight / 2;
+    let acc = 0;
+    median = entries[entries.length - 1].fontSize;
+    for (const entry of entries) {
+      acc += entry.weight;
+      if (acc >= target) {
+        median = entry.fontSize;
+        break;
+      }
+    }
+  } else {
+    const sorted = pool.map(p => p.fontSize).sort((a, b) => a - b);
+    median = sorted[Math.floor(sorted.length / 2)];
+  }
 
   return paragraphs.map(para => {
     // Use blockType from textLayer when available
@@ -283,10 +328,13 @@ export function classifyParagraphs(
 
     const ratio = fs / median;
     const text = para.text.trim();
+    const cleanText = text.replace(/<[^>]+>/g, '').trim();
+    const sentenceEndCount = (cleanText.match(/[.!?。！？](?=\s|$)/g) || []).length;
+    const looksLikeBodyProse = cleanText.length >= 180 || sentenceEndCount >= 2;
 
-    if (ratio >= 1.5) return 'title';
-    if (ratio >= 1.15 && text.length < 80) return 'heading';
-    if (HEADING_RE.test(text) && text.length < 60) return 'heading';
+    if (ratio >= 1.5 && !looksLikeBodyProse) return 'title';
+    if (ratio >= 1.15 && cleanText.length < 80) return 'heading';
+    if (HEADING_RE.test(cleanText) && cleanText.length < 60) return 'heading';
     if (ratio < 0.85) return 'small';
     return 'body';
   });

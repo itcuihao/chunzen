@@ -113,6 +113,50 @@ test('classifyParagraphs: 按字号与标题关键词回退判断', () => {
   assert.deepEqual(roles, ['body', 'body', 'body', 'title', 'heading', 'heading', 'small']);
 });
 
+test('classifyParagraphs: 含大量 skipped 4pt 图内标注与 lineMarker 时，10pt 正文仍判为 body', () => {
+  const roles = classifyParagraphs([
+    { text: 'Figure 2', blockType: 'figure-caption', fontSize: 7.5 },
+    { text: 'ONCO miRNA', fontSize: 4, skipped: true },
+    { text: 'FUNCTION', fontSize: 4, skipped: true },
+    { text: '1\t2\t3', fontSize: 4, skipped: true },
+    { text: 'CHROMOSOME TRANSLOCATION', fontSize: 4, skipped: true },
+    { text: 'circRNA dilution', fontSize: 4, skipped: true },
+    { text: 'Normal cell', fontSize: 4, skipped: true },
+    { text: 'Current Opinion in Genetics & Development', fontSize: 6, skipped: true },
+    { text: '', fontSize: 1, skipped: true, lineMarker: 'horizontal-rule' },
+    { text: '', fontSize: 1, skipped: true, lineMarker: 'horizontal-rule' },
+    { text: 'Cancer and circRNAs. De novo generation of a cancer-promoting circRNA.', fontSize: 7.5, blockType: 'body' },
+    { text: 'miRNA-binding sites, suggesting that it might work as a sponge, transporter, and/or regulator in cancer cells across multiple tissue types.', fontSize: 10, blockType: 'body' },
+    { text: 'Another circRNA, circFOXO3, has also been linked to cell proliferation [29]. Interestingly, ectopic expression suppresses progression.', fontSize: 10, blockType: 'body' },
+    { text: 'associated with an increase in cell proliferation [29]. By overexpressing circFOXO3 and performing knockdowns, several pathways were clarified.', fontSize: 10, blockType: 'body' },
+    { text: 'Two studies suggest roles for circHIPK3 in cell proliferation and cancer [31]. Zheng et al. demonstrated robust phenotypic effects.', fontSize: 10, blockType: 'body' }
+  ]);
+  assert.equal(roles[0], 'small');
+  assert.equal(roles[10], 'small');
+  assert.deepEqual(roles.slice(11), ['body', 'body', 'body', 'body']);
+});
+
+test('classifyParagraphs: 长正文与多句散文即使字号倍率 >= 1.5 也绝不判为 title，短标题仍保留为 title', () => {
+  const longProse =
+    'Circular RNAs are covalently closed noncoding RNAs formed by back-splicing events that have been increasingly recognized as important regulators of gene expression and tumor progression across diverse human cancers.';
+  const multiSentenceProse =
+    'First sentence describes the experimental setup. Second sentence summarizes the primary outcome.';
+  const bodySample =
+    'Regular body paragraph with sufficient length to establish the dominant page font size baseline for classification.';
+  const roles = classifyParagraphs([
+    { text: bodySample, fontSize: 10, blockType: 'body' },
+    { text: bodySample, fontSize: 10, blockType: 'body' },
+    { text: bodySample, fontSize: 10, blockType: 'body' },
+    { text: bodySample, fontSize: 10, blockType: 'body' },
+    { text: 'Short Paper Title', fontSize: 16, blockType: 'unknown' },
+    { text: longProse, fontSize: 16, blockType: 'body' },
+    { text: multiSentenceProse, fontSize: 16, blockType: 'body' }
+  ]);
+  assert.equal(roles[4], 'title');
+  assert.equal(roles[5], 'body');
+  assert.equal(roles[6], 'body');
+});
+
 test('resolveHighlightSegmentText: 支持单句、跨多句整段与跨句首尾片段匹配', () => {
   const s1 = 'Hepatic fibroblasts comprise a distinct population.';
   const s2 = 'However, their physiology is poorly understood.';

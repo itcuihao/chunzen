@@ -1323,6 +1323,18 @@ function isLikelyTableLine(seg: LineSegment, colWidth: number): boolean {
   return hasNumeric || hasPipeLikeDelimiter || uppercaseGridLike;
 }
 
+function isReferenceHeadingSegment(seg: LineSegment): boolean {
+  const text = seg.str.replace(/<[^>]+>/g, '').trim();
+  if (!text) return false;
+  if (/^(\d+(\.\d+)*\s+)?references\s+and\s+recommended\s+reading\s*:?$/i.test(text)) {
+    return true;
+  }
+  if (isHeadingSegment(seg) && /^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes)\b/i.test(text)) {
+    return true;
+  }
+  return text.length < 30 && /^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes)\s*:?$/i.test(text);
+}
+
 // ── Pass 1: detect structural blocks ──
 
 function detectStructuralBlocks(
@@ -1340,7 +1352,7 @@ function detectStructuralBlocks(
     if (!text) { i++; continue; }
 
     // Reference section gate
-    if ((isHeadingSegment(seg) || text.length < 30) && /^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes)\b/i.test(text)) {
+    if (isReferenceHeadingSegment(seg)) {
       blocks.push({ type: 'heading', segments: [seg] });
       pastReferencesHeading = true;
       i++;
@@ -1494,7 +1506,7 @@ function detectStructuralBlocks(
       if (isSidebarTocHeading(next, columnMargins, pageWidth)) break;
       const nextColWidth = columnMargins.get(next.columnIndex)?.width ?? pageWidth;
       if (isTableSegmentRow(segments, i, nextColWidth)) break;
-      if (isHeadingSegment(next) && /^(references|bibliography)/i.test(next.str.trim())) break;
+      if (isReferenceHeadingSegment(next)) break;
       bodySegs.push(next);
       i++;
     }
@@ -1503,21 +1515,61 @@ function detectStructuralBlocks(
 
   // Post-pass: detect reference-only continuation pages
   // If no reference blocks were found, check if the page is predominantly reference-like.
-  // This handles continuation pages where the "References" heading was on a previous page.
+  // This handles continuation pages where the "References" heading was on a previous page,
+  // while never misclassifying Table N regions or separate non-reference bands as references.
   if (!blocks.some(b => b.type === 'reference')) {
-    let refStartCount = 0;
-    let totalNonEmpty = 0;
-    for (const seg of segments) {
-      if (!seg.str.trim()) continue;
-      totalNonEmpty++;
-      const colLeft = columnMargins.get(seg.columnIndex)?.left ?? 0;
-      const isHanging = colLeft > 0 ? (Math.abs(seg.x - colLeft) < 4) : undefined;
-      if (isReferenceStart(seg.str, true, isHanging)) refStartCount++;
-    }
-    if (refStartCount >= 3 && totalNonEmpty > 0 && refStartCount / totalNonEmpty > 0.08) {
-      for (const block of blocks) {
-        if (block.type === 'body' || block.type === 'unknown') {
-          block.type = 'reference';
+    const blockStats = blocks.map(block => {
+      let refStarts = 0;
+      let nonEmpty = 0;
+      for (const seg of block.segments) {
+        if (!seg.str.trim()) continue;
+        nonEmpty++;
+        const colLeft = columnMargins.get(seg.columnIndex)?.left ?? 0;
+        const isHanging = colLeft > 0 ? (Math.abs(seg.x - colLeft) < 4) : undefined;
+        if (isReferenceStart(seg.str, true, isHanging)) refStarts++;
+      }
+      const flowBand = block.segments[0]?.flowBand;
+      const firstClean = (block.segments[0]?.str || '').replace(/<[^>]+>/g, '').trim();
+      const isTableCaption =
+        block.type === 'figure-caption' && /^(?:table|表)\s*[sS]?\d+/i.test(firstClean);
+      return { block, refStarts, nonEmpty, flowBand, isTableCaption };
+    });
+
+    const totalRefStarts = blockStats.reduce((sum, st) => sum + st.refStarts, 0);
+    const totalNonEmpty = blockStats.reduce((sum, st) => sum + st.nonEmpty, 0);
+
+    if (totalRefStarts >= 3 && totalNonEmpty > 0 && totalRefStarts / totalNonEmpty > 0.08) {
+      const bandRefCounts = new Map<number | undefined, number>();
+      for (const st of blockStats) {
+        bandRefCounts.set(st.flowBand, (bandRefCounts.get(st.flowBand) ?? 0) + st.refStarts);
+      }
+
+      const firstRefIdx = blockStats.findIndex(st => st.refStarts > 0);
+      let inTableAfterCaption = false;
+      let seenReferenceBlock = false;
+
+      for (const st of blockStats) {
+        if (st.isTableCaption) {
+          inTableAfterCaption = true;
+          continue;
+        }
+        if (st.refStarts > 0) {
+          inTableAfterCaption = false;
+          seenReferenceBlock = true;
+        } else if (st.block.type === 'heading' || st.block.type === 'figure-caption') {
+          inTableAfterCaption = false;
+        }
+
+        if (st.block.type !== 'body' && st.block.type !== 'unknown') continue;
+        if (inTableAfterCaption && st.refStarts === 0) continue;
+
+        const bandRefs = bandRefCounts.get(st.flowBand) ?? 0;
+        const inRefBand =
+          bandRefs >= 2 &&
+          (seenReferenceBlock || (firstRefIdx !== -1 && st.flowBand === blockStats[firstRefIdx].flowBand));
+
+        if (st.refStarts > 0 || inRefBand) {
+          st.block.type = 'reference';
         }
       }
     }
@@ -2033,7 +2085,7 @@ function orderSegmentBand(
   for (let bIdx = 0; bIdx < blocks.length; bIdx++) {
     const block = blocks[bIdx];
     if (block.type === 'single') {
-      let section: 'header' | 'footer' | 'left' | 'full' = 'left';
+      let section: 'header' | 'footer' | 'left' | 'full' = 'full';
       if (firstMultiIndex !== -1) {
         if (bIdx < firstMultiIndex) {
           section = 'header';
