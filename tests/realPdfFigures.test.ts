@@ -35,7 +35,7 @@ function makeFakeContainer(): HTMLElement {
   return { innerHTML: '', appendChild() {} } as unknown as HTMLElement;
 }
 
-describe('真实 Elsevier PDF 第 1~3、6 页图表与排版回归', { skip }, () => {
+describe('真实 Elsevier PDF 第 1~4、6 页图表与排版回归', { skip }, () => {
   let doc: any;
   let task: any;
   let getPageText: typeof import('../src/webviews/pdfViewer/pdfRenderer.ts').getPageText;
@@ -185,6 +185,71 @@ describe('真实 Elsevier PDF 第 1~3、6 页图表与排版回归', { skip }, (
       const idx = paragraphs.findIndex((p) => p.text.includes(marker));
       assert.ok(idx >= 0, `应找到第 3 页正文段落: ${marker}`);
       assert.equal(roles[idx], 'body', `第 3 页正文段落 "${marker}" 应判为 body 而非 ${roles[idx]}`);
+    }
+  });
+
+  test('第 4 页：段落首句零丢失、紧凑双栏词间空格完整还原、复合词连字符保留', async () => {
+    const { paragraphs } = await runPage(4);
+
+    const heading = paragraphs.find((p) => p.text.includes('Upregulation of the levels'));
+    assert.ok(heading, '应找到 Upregulation 小节标题');
+    assert.ok(heading!.text.includes('pro-proliferation'), `标题应保留 pro-proliferation 连字符: ${heading!.text}`);
+
+    const p4 = paragraphs.find((p) => p.text.includes('A third potential way'));
+    assert.ok(p4, '应找到第 4 页 p-4 段落');
+    const p4Sents = (p4!.sentences ?? []).map((s) => s.text).join(' ');
+    for (const expected of [
+      'A third potential way',
+      'Figure 2c',
+      'Although less intuitive',
+      'this type of mechanism has been proposed for a handful of',
+      'pro-tumorigenic',
+      'disproportionate',
+    ]) {
+      assert.ok(p4!.text.includes(expected), `p-4 text 应包含 "${expected}"`);
+      assert.ok(p4Sents.includes(expected), `p-4 sentences 应包含 "${expected}"`);
+    }
+    assert.ok(!p4!.text.includes('Althoughless'), 'p-4 不应出现粘连词 Althoughless');
+    assert.ok(!p4!.text.includes('thistypeofmechanism'), 'p-4 不应出现粘连词 thistypeofmechanism');
+    assert.ok(!p4!.text.includes('protumorigenic'), 'p-4 不应丢失 pro-tumorigenic 连字符');
+
+    const p5 = paragraphs.find((p) => p.text.includes('In addition, two different studies'));
+    assert.ok(p5, '应找到第 4 页 p-5 段落');
+    const p5Sents = (p5!.sentences ?? []).map((s) => s.text).join(' ');
+    for (const expected of [
+      'In addition, two different studies',
+      'circMYLK and circTCF25 in',
+      'In both cases',
+    ]) {
+      assert.ok(p5!.text.includes(expected), `p-5 text 应包含 "${expected}"`);
+      assert.ok(p5Sents.includes(expected), `p-5 sentences 应包含 "${expected}"`);
+    }
+    assert.ok(!p5!.text.includes('circMYLKandcircTCF25in'), 'p-5 不应出现粘连词 circMYLKandcircTCF25in');
+
+    const p9 = paragraphs.find((p) => p.text.includes('Technical problems') ? false : p.text.includes('overlooked'));
+    assert.ok(p9, '应找到第 4 页 p-9 段落');
+    assert.ok(
+      p9!.text.includes('are usually overlooked and that are particularly relevant to'),
+      `p-9 词间空格应完整还原: ${p9!.text}`
+    );
+
+    const p10 = paragraphs.find((p) => p.text.includes('qPCR'));
+    assert.ok(p10, '应找到第 4 页 p-10 段落');
+    assert.ok(
+      p10!.text.includes('qPCR does not guarantee the existence of a circular RNA'),
+      `p-10 词间空格应完整还原: ${p10!.text}`
+    );
+
+    // 整页所有非跳过段落：sentences 非空白字符覆盖率 >= 99%（零整句丢失）
+    const activeParas = paragraphs.filter((p) => !p.skipped && !p.lineMarker);
+    assert.ok(activeParas.length >= 8, `第 4 页有效段落数应 >= 8，实际=${activeParas.length}`);
+    for (const p of activeParas) {
+      const noWsText = p.text.replace(/\s+/g, '');
+      const noWsSents = (p.sentences ?? []).map((s) => s.text).join('').replace(/\s+/g, '');
+      assert.ok(
+        noWsSents.length >= noWsText.length * 0.99,
+        `段落 ${p.id} sentences 覆盖不足 (${noWsSents.length}/${noWsText.length}): ${p.text.slice(0, 80)}`
+      );
     }
   });
 

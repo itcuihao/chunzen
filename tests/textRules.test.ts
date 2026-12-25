@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeText, splitIntoSentences, isMathArtifact, isReferenceStart, extractStandaloneReferenceNumber } from '../src/webviews/pdfViewer/textRules.ts';
+import { normalizeText, splitIntoSentences, isMathArtifact, isReferenceStart, extractStandaloneReferenceNumber, shouldPreserveHyphen } from '../src/webviews/pdfViewer/textRules.ts';
 
 test('splitIntoSentences: 基本断句', () => {
   assert.deepEqual(
@@ -30,6 +30,57 @@ test('splitIntoSentences: 尾部无标点的残句保留，过短片段丢弃', 
 test('splitIntoSentences: 拼回后与原文等价（占位符被还原）', () => {
   const text = 'See Fig. 2 and Eq. 4 by Wang et al. here. Then more.';
   assert.equal(splitIntoSentences(text).join(''), text);
+});
+
+test('splitIntoSentences: 句点后无空白（括号/引用/小数/URL）绝不丢弃字符', () => {
+  const cases = [
+    'A third potential way involves a circRNA (Figure 2c).Although less intuitive, this works. Next sentence.',
+    'In addition, two studies suggest roles [33,34].In both cases the authors postulate sponging.',
+    'The ratio was 3.14 and details are at https://example.org/a.b/c.html for review. Done!',
+    '1. Short prefix sentence. Next sentence.',
+    'First sentence!Second?Third.Trailing',
+  ];
+  for (const input of cases) {
+    const sents = splitIntoSentences(input);
+    assert.ok(sents.length >= 1, `应产出至少 1 句: ${input}`);
+    assert.equal(
+      sents.join('').replace(/\s+/g, ''),
+      input.replace(/\s+/g, ''),
+      `不能丢失任何非空白字符: ${input}`
+    );
+  }
+  const figSents = splitIntoSentences(cases[0]);
+  assert.ok(figSents.join(' ').includes('A third potential way'), '不能丢失括号句点前的首句');
+  assert.ok(figSents.join(' ').includes('Although less intuitive'), '不能丢失括号句点后的内容');
+
+  const refSents = splitIntoSentences(cases[1]);
+  assert.ok(refSents.join(' ').includes('In addition, two studies'), '不能丢失方括号引用句点前的首句');
+  assert.ok(refSents.join(' ').includes('In both cases'), '不能丢失方括号引用句点后的内容');
+});
+
+test('shouldPreserveHyphen: 复合词前缀保留连字符，普通换行断词去除连字符', () => {
+  // 常见学术复合前缀（单词边界匹配）
+  assert.equal(shouldPreserveHyphen('levels of a pro-', 'proliferation'), true);
+  assert.equal(shouldPreserveHyphen('a pro-', 'tumorigenic'), true);
+  assert.equal(shouldPreserveHyphen('non-', 'coding'), true);
+  assert.equal(shouldPreserveHyphen('co-', 'transcriptional'), true);
+  assert.equal(shouldPreserveHyphen('anti-', 'oncogenic'), true);
+  assert.equal(shouldPreserveHyphen('well-', 'known'), true);
+  assert.equal(shouldPreserveHyphen('half-', 'lives'), true);
+  assert.equal(shouldPreserveHyphen('single-', 'cell'), true);
+  assert.equal(shouldPreserveHyphen('high-', 'throughput'), true);
+  assert.equal(shouldPreserveHyphen(':141-', '157.'), true);
+
+  // 普通断词与误匹配前缀边界应正常合并
+  assert.equal(shouldPreserveHyphen('experi-', 'ments'), false);
+  assert.equal(shouldPreserveHyphen('a dispro-', 'portionate'), false);
+  assert.equal(shouldPreserveHyphen('cir-', 'cRNA'), false);
+  assert.equal(shouldPreserveHyphen('circRNA-pro-', 'moting'), false);
+  assert.equal(shouldPreserveHyphen('Inter-', 'estingly'), false);
+  assert.equal(shouldPreserveHyphen('over-', 'came'), false);
+  assert.equal(shouldPreserveHyphen('pro-', 'tein'), false);
+  assert.equal(shouldPreserveHyphen('re-', 'sults'), false);
+  assert.equal(shouldPreserveHyphen('de-', 'scribed'), false);
 });
 
 test('normalizeText: 全角数字、圆圈数字、项目符号', () => {

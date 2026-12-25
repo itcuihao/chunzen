@@ -85,18 +85,123 @@ export function splitIntoSentences(text: string): string[] {
     .replace(/\b([A-Z])\./g, `$1${DOT_PLACEHOLDER}`);
 
   const results: string[] = [];
-  // 英文句末标点需后跟空白/结尾（避免切开 3.14、e.g. 等）；中文标点后通常无空格，直接断句
-  const re = /[^.!?。！？]*(?:[.!?]+(?:\s|$)|[。！？]+\s*)/g;
+  // 英文句末标点需后跟空白/结尾（或紧跟右括号/右方括号后的大写句首，如 "(Figure 2c).Although"、"[33,34].In"），
+  // 避免切开 3.14、e.g.、URL；中文标点后通常无空格，直接断句。
+  // 每次匹配均从 last 切片到 re.lastIndex，确保任何被跳过的字符（如小数、URL 内的点）绝不丢失。
+  const re = /[^.!?。！？]*(?:[.!?]+(?:\s+|$)|(?<=[)\]])[.!?]+(?=[A-Z])|[。！？]+\s*)/g;
   let m: RegExpExecArray | null;
   let last = 0;
   while ((m = re.exec(protectedText)) !== null) {
-    results.push(m[0]);
+    if (m[0].length === 0) {
+      re.lastIndex++;
+      continue;
+    }
+    results.push(protectedText.slice(last, re.lastIndex));
     last = re.lastIndex;
   }
   if (last < protectedText.length) results.push(protectedText.slice(last));
-  return results
-    .map(s => s.replaceAll(DOT_PLACEHOLDER, '.'))
-    .filter(s => s.trim().length > 2);
+
+  const restored = results.map(s => s.replaceAll(DOT_PLACEHOLDER, '.'));
+
+  // 合并过短的非空碎片（<= 2 个非空字符，如 "1."）到相邻句，确保不丢弃任何真实字符；
+  // 仅当整串本身 <= 2 个非空字符（如 "a"）时才返回空数组。
+  const merged: string[] = [];
+  for (let i = 0; i < restored.length; i++) {
+    const seg = restored[i];
+    if (seg.trim().length === 0) {
+      if (merged.length > 0) {
+        merged[merged.length - 1] += seg;
+      } else if (i + 1 < restored.length) {
+        restored[i + 1] = seg + restored[i + 1];
+      }
+      continue;
+    }
+    if (seg.trim().length <= 2) {
+      if (i + 1 < restored.length) {
+        restored[i + 1] = seg + restored[i + 1];
+      } else if (merged.length > 0) {
+        merged[merged.length - 1] += seg;
+      } else {
+        merged.push(seg);
+      }
+      continue;
+    }
+    merged.push(seg);
+  }
+
+  return merged.filter(s => s.trim().length > 2);
+}
+
+const COMPOUND_HYPHEN_PREFIXES = new Set([
+  'pro', 'anti', 'non', 'pre', 'post', 'co', 're', 'self', 'cross',
+  'over', 'under', 'multi', 'semi', 'sub', 'inter', 'intra',
+  'micro', 'macro', 'mono', 'bi', 'de',
+  'well', 'high', 'low', 'long', 'short', 'half', 'up', 'down',
+  'single', 'double', 'two', 'three',
+]);
+
+// Ambiguous prefixes that can also appear as the first syllable of ordinary
+// single English words when hyphenated at line-end (e.g. "Inter-estingly",
+// "pro-tein", "re-sults", "de-scribe", "over-came").
+const AMBIGUOUS_SYLLABLE_PREFIXES = new Set([
+  'pro', 'pre', 'post', 'co', 're', 'de', 'sub', 'inter', 'over', 'under', 'bi', 'up', 'down',
+]);
+
+// Common closed-word stems or broken syllable fragments following ambiguous prefixes.
+const BROKEN_STEM_OR_CLOSED_SUFFIX = new Set([
+  'all', 'came', 'come', 'view', 'look', 'see', 'take', 'turn', 'lap', 'on', 'per', 'load', 'date',
+  'search', 'sult', 'sults', 'port', 'ports', 'ported', 'quire', 'quires', 'quired',
+  'duce', 'duced', 'duces', 'duction', 'ductions',
+  'main', 'mains', 'mained', 'gulate', 'gulates', 'gulated', 'gulation',
+  'scribe', 'scribes', 'scribed', 'scription', 'termine', 'termined', 'tect', 'tects', 'tected', 'tection',
+  'velop', 'veloped', 'velopment', 'pend', 'pends', 'pended', 'rive', 'rived', 'monstrate', 'monstrated',
+  'sent', 'sents', 'sented', 'vious', 'viously', 'dict', 'dicts', 'dicted', 'pare', 'pared',
+  'tein', 'teins', 'mote', 'motes', 'moted', 'moting', 'pose', 'poses', 'posed', 'posing',
+  'cess', 'cesses', 'cessed', 'cessing', 'vide', 'vides', 'vided',
+  'gress', 'gresses', 'gressed', 'gression', 'ject', 'jects', 'jected', 'spect',
+  'ntrol', 'ntain', 'mplex', 'mplete', 'nsider', 'ntribute', 'nclusion',
+  'stantial', 'sequent', 'stance', 'est', 'ests', 'ested', 'esting', 'estingly', 'action', 'actions', 'nal',
+  'ological', 'ology', 'nding', 'nds',
+]);
+
+/**
+ * Decide whether a line-end hyphen between `left` (ending with `-`) and `right`
+ * should be preserved (e.g. "pro-" + "proliferation" -> "pro-proliferation")
+ * rather than deleted as a line-wrap hyphen ("experi-" + "ments" -> "experiments").
+ */
+export function shouldPreserveHyphen(left: string, right: string): boolean {
+  const plainLeft = left.replace(/<[^>]+>/g, '').trimEnd();
+  const plainRight = right.replace(/<[^>]+>/g, '').trimStart();
+  if (!plainLeft.endsWith('-') || !plainRight) return false;
+
+  const rightWordMatch = plainRight.match(/^([a-zA-Z0-9]+)/);
+  if (!rightWordMatch) return false;
+  const rightWord = rightWordMatch[1];
+
+  // Preserve numeric ranges like "141-157".
+  if (/\d-$/.test(plainLeft) && /^\d/.test(rightWord)) {
+    return true;
+  }
+
+  // Only match prefix as a full word boundary (not "dispro-" or "circRNA-pro-").
+  const leftMatch = plainLeft.match(/(?:^|[\s([{"'“‘>])([a-zA-Z]+)-$/);
+  if (!leftMatch) return false;
+
+  const prefix = leftMatch[1].toLowerCase();
+  if (!COMPOUND_HYPHEN_PREFIXES.has(prefix)) return false;
+
+  const rightLower = rightWord.toLowerCase();
+  if (rightLower.length < 3) return false;
+
+  if (AMBIGUOUS_SYLLABLE_PREFIXES.has(prefix)) {
+    if (BROKEN_STEM_OR_CLOSED_SUFFIX.has(rightLower)) return false;
+    if (!/[aeiouy]/.test(rightLower)) return false;
+    if (/^([bcdfghjklmnpqrstvwxz])\1|^(?:nt|nd|ng|nk|mp|mb|lp|lt|ld|lk|rk|rt|rd|rm|rn|rp|rs|ct|pt|ft|xt)/.test(rightLower)) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 export function isMathArtifact(str: string): boolean {

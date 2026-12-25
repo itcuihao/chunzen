@@ -1,6 +1,6 @@
 // Text layer: extracts text items, detects columns, filters math, dehyphenates, renders span overlay
 
-import { normalizeText, splitIntoSentences, isMathArtifact, isReferenceStart, extractStandaloneReferenceNumber, computeParagraphMetrics } from './textRules';
+import { normalizeText, splitIntoSentences, isMathArtifact, isReferenceStart, extractStandaloneReferenceNumber, computeParagraphMetrics, shouldPreserveHyphen } from './textRules';
 import type { TextItem, PdfViewport, RichTextContent, ParagraphBoundary, HorizontalRule } from './pdfRenderer';
 import { getLayoutProfileParams, type LayoutProfileParams, type ResolvedLayoutProfileId } from './layoutProfiles';
 
@@ -78,6 +78,7 @@ interface ColLayoutItem {
   width: number;
   height: number;
   fontName: string;
+  spaceBefore?: boolean;
 }
 
 interface LineSegment {
@@ -224,38 +225,89 @@ export function buildTextLayer(
   // Debug: collect unique font names
   const fontNames = new Set<string>();
   const rightEdgeNoiseZones = detectRightEdgeNoiseZones(items, viewport);
+  const LINE_THRESHOLD = Math.max(4, 4.2 * viewport.scale); // px scaled with viewport
+  let pendingSpace: { x: number; y: number } | null = null;
 
   for (const item of items) {
-    if (!item.str || !item.str.trim()) continue;
-    if (isRotated(item.transform)) continue;
+    if (!item.str) {
+      if (item.hasEOL) pendingSpace = null;
+      continue;
+    }
+    if (isRotated(item.transform)) {
+      pendingSpace = null;
+      continue;
+    }
     const tx = pdfjs().Util.transform(viewport.transform, item.transform);
-    if (!tx || isNaN(tx[4]) || isNaN(tx[5])) continue;
+    if (!tx || isNaN(tx[4]) || isNaN(tx[5])) {
+      pendingSpace = null;
+      continue;
+    }
 
     // Filter out items that are strictly off-screen to prevent pageWidth/midX contamination
-    if (tx[4] < 0 || tx[4] > viewport.width) continue;
-
-    // Filter math symbols and LaTeX commands
-    if (isMathArtifact(item.str)) continue;
+    if (tx[4] < 0 || tx[4] > viewport.width) {
+      pendingSpace = null;
+      continue;
+    }
 
     // Skip header/footer region (only if extreme outer margins)
-    if (tx[5] < headerY || tx[5] > footerY) continue;
+    if (tx[5] < headerY || tx[5] > footerY) {
+      pendingSpace = null;
+      continue;
+    }
+
+    // Preserve explicit PDF.js whitespace token signal for the next non-empty token on the same visual line
+    if (!item.str.trim()) {
+      if (/^\s+$/.test(item.str) && !item.hasEOL) {
+        pendingSpace = { x: tx[4], y: tx[5] };
+      } else {
+        pendingSpace = null;
+      }
+      continue;
+    }
+
+    // Filter math symbols and LaTeX commands
+    if (isMathArtifact(item.str)) {
+      pendingSpace = null;
+      continue;
+    }
 
     const scaledH = item.height * viewport.scale;
     // Filter affiliation superscript number clusters (e.g. "29 30", "1,2,3")
     // Heuristic: pure digit/comma/space string with small font height
-    if ((options?.pageNumber === 1) && isAffiliationClutter(item.str, scaledH)) continue;
+    if ((options?.pageNumber === 1) && isAffiliationClutter(item.str, scaledH)) {
+      pendingSpace = null;
+      continue;
+    }
 
     const w = item.width * viewport.scale;
-    if (isRightEdgeWatermarkToken(item.str, tx[4], tx[5], w, scaledH, viewport.width, rightEdgeNoiseZones)) continue;
+    if (isRightEdgeWatermarkToken(item.str, tx[4], tx[5], w, scaledH, viewport.width, rightEdgeNoiseZones)) {
+      pendingSpace = null;
+      continue;
+    }
+
+    const hasPendingSpaceSameLine =
+      pendingSpace !== null &&
+      Math.abs(tx[5] - pendingSpace.y) <= LINE_THRESHOLD &&
+      tx[4] >= pendingSpace.x - 0.5 &&
+      tx[4] - pendingSpace.x < viewport.width * 0.25;
+    const spaceBefore = hasPendingSpaceSameLine || /^\s/.test(item.str);
+
     allItems.push({
       str: item.str.trim(),
       x: tx[4],
       y: tx[5],
       width: w,
       height: scaledH,
-      fontName: item.fontName || ''
+      fontName: item.fontName || '',
+      ...(spaceBefore ? { spaceBefore: true } : {})
     });
     fontNames.add(item.fontName || '');
+
+    if (/\s$/.test(item.str) && !item.hasEOL) {
+      pendingSpace = { x: tx[4] + w, y: tx[5] };
+    } else {
+      pendingSpace = null;
+    }
   }
 
   if (allItems.length === 0) {
@@ -263,7 +315,6 @@ export function buildTextLayer(
   }
 
   // Sort items: Y first (top-to-bottom), then X (left-to-right)
-  const LINE_THRESHOLD = Math.max(4, 4.2 * viewport.scale); // px scaled with viewport
   allItems.sort((a, b) => {
     if (Math.abs(a.y - b.y) > LINE_THRESHOLD) return a.y - b.y;
     return a.x - b.x;
@@ -655,7 +706,8 @@ export function buildTextLayer(
       const firstWordMatch = next.str.match(/^([a-zA-Z0-9]+)/);
       if (firstWordMatch) {
         const firstWord = firstWordMatch[1];
-        current.str = current.str.slice(0, -1) + firstWord;
+        const keepHyphen = shouldPreserveHyphen(current.str, firstWord);
+        current.str = (keepHyphen ? current.str : current.str.slice(0, -1)) + firstWord;
         next.str = next.str.slice(firstWord.length).trim();
 
         // Mutate corresponding ColLayoutItems in-place to keep them in sync with logical string
@@ -664,9 +716,9 @@ export function buildTextLayer(
           const firstItem = next.items[0];
 
           if (lastItem.str.endsWith('-')) {
-            lastItem.str = lastItem.str.slice(0, -1) + firstWord;
+            lastItem.str = (keepHyphen ? lastItem.str : lastItem.str.slice(0, -1)) + firstWord;
           } else {
-            lastItem.str += firstWord;
+            lastItem.str += (keepHyphen ? '-' : '') + firstWord;
           }
 
           if (firstItem.str.startsWith(firstWord)) {
@@ -744,26 +796,68 @@ export function buildTextLayer(
       
       // Transform rangeItems to ColLayoutItems in layout coords
       const transformedItems: ColLayoutItem[] = [];
+      let blockPendingSpace: { x: number; y: number } | null = null;
       for (const item of rangeItems) {
-        if (!item.str || !item.str.trim()) continue;
+        if (!item.str) {
+          if (item.hasEOL) blockPendingSpace = null;
+          continue;
+        }
         const tx = pdfjs().Util.transform(viewport.transform, item.transform);
-        if (!tx || isNaN(tx[4]) || isNaN(tx[5])) continue;
-        if (isMathArtifact(item.str)) continue;
-        if (tx[5] < headerY || tx[5] > footerY) continue;
+        if (!tx || isNaN(tx[4]) || isNaN(tx[5])) {
+          blockPendingSpace = null;
+          continue;
+        }
+        if (tx[5] < headerY || tx[5] > footerY) {
+          blockPendingSpace = null;
+          continue;
+        }
+        if (!item.str.trim()) {
+          if (/^\s+$/.test(item.str) && !item.hasEOL) {
+            blockPendingSpace = { x: tx[4], y: tx[5] };
+          } else {
+            blockPendingSpace = null;
+          }
+          continue;
+        }
+        if (isMathArtifact(item.str)) {
+          blockPendingSpace = null;
+          continue;
+        }
         
         const scaledH = item.height * viewport.scale;
-        if ((options?.pageNumber === 1) && isAffiliationClutter(item.str, scaledH)) continue;
+        if ((options?.pageNumber === 1) && isAffiliationClutter(item.str, scaledH)) {
+          blockPendingSpace = null;
+          continue;
+        }
         
         const w = item.width * viewport.scale;
-        if (isRightEdgeWatermarkToken(item.str, tx[4], tx[5], w, scaledH, viewport.width, rightEdgeNoiseZones)) continue;
+        if (isRightEdgeWatermarkToken(item.str, tx[4], tx[5], w, scaledH, viewport.width, rightEdgeNoiseZones)) {
+          blockPendingSpace = null;
+          continue;
+        }
+
+        const hasPendingSpaceSameLine =
+          blockPendingSpace !== null &&
+          Math.abs(tx[5] - blockPendingSpace.y) <= LINE_THRESHOLD &&
+          tx[4] >= blockPendingSpace.x - 0.5 &&
+          tx[4] - blockPendingSpace.x < viewport.width * 0.25;
+        const spaceBefore = hasPendingSpaceSameLine || /^\s/.test(item.str);
+
         transformedItems.push({
           str: item.str.trim(),
           x: tx[4],
           y: tx[5],
           width: w,
           height: scaledH,
-          fontName: item.fontName || ''
+          fontName: item.fontName || '',
+          ...(spaceBefore ? { spaceBefore: true } : {})
         });
+
+        if (/\s$/.test(item.str) && !item.hasEOL) {
+          blockPendingSpace = { x: tx[4] + w, y: tx[5] };
+        } else {
+          blockPendingSpace = null;
+        }
       }
 
       if (transformedItems.length === 0) continue;
@@ -779,10 +873,10 @@ export function buildTextLayer(
       const rawLines: ColLayoutItem[][] = [];
       let currentLine: ColLayoutItem[] = [];
       let currentY: number | null = null;
-      const LINE_THRESHOLD = 4; // px
+      const BLOCK_LINE_THRESHOLD = 4; // px
 
       for (const item of transformedItems) {
-        if (currentY === null || Math.abs(item.y - currentY) <= LINE_THRESHOLD) {
+        if (currentY === null || Math.abs(item.y - currentY) <= BLOCK_LINE_THRESHOLD) {
           currentLine.push(item);
           currentY = currentY === null ? item.y : (currentY + item.y) / 2;
         } else {
@@ -804,7 +898,8 @@ export function buildTextLayer(
           const firstWordMatch = firstItem.str.match(/^([a-zA-Z0-9]+)/);
           if (firstWordMatch) {
             const firstWord = firstWordMatch[1];
-            lastItem.str = lastItem.str.slice(0, -1) + firstWord;
+            const keepHyphen = shouldPreserveHyphen(composeLineText(curLine), firstWord);
+            lastItem.str = (keepHyphen ? lastItem.str : lastItem.str.slice(0, -1)) + firstWord;
             if (firstItem.str.startsWith(firstWord)) {
               firstItem.str = firstItem.str.slice(firstWord.length);
             } else {
@@ -2211,18 +2306,26 @@ function composeFormattedLineText(items: ColLayoutItem[], styles: Record<string,
     const prevText = prev.str;
     const curText = cur.str;
     const gap = cur.x - (prev.x + prev.width);
-    const gapThreshold = Math.max(cur.height * 0.2, 1.5);
+    const gapThreshold = Math.max(cur.height * 0.15, 1.1);
     
     const formattedCur = getFormattedItemText(cur);
     const curIsSup = formattedCur.isSup;
     const curIsSub = formattedCur.isSub;
 
+    const explicitSpace =
+      cur.spaceBefore === true &&
+      gap >= -0.5 &&
+      !/^[,.;:!?%)\]}]/.test(curText) &&
+      !/[([{]$/.test(prevText);
+
     const attachNoSpace =
-      gap <= gapThreshold ||
-      /^[,.;:!?%)\]}]/.test(curText) ||
-      /[([{]$/.test(prevText) ||
-      (curIsSup && !prevIsSup && gap <= Math.max(cur.height * 0.6, 4)) ||
-      (curIsSub && !prevIsSub && gap <= Math.max(cur.height * 0.6, 4));
+      !explicitSpace && (
+        gap <= gapThreshold ||
+        /^[,.;:!?%)\]}]/.test(curText) ||
+        /[([{]$/.test(prevText) ||
+        (curIsSup && !prevIsSup && gap <= Math.max(cur.height * 0.6, 4)) ||
+        (curIsSub && !prevIsSub && gap <= Math.max(cur.height * 0.6, 4))
+      );
 
     if (attachNoSpace) {
       text += formattedCur.text;
@@ -2247,11 +2350,19 @@ function composeLineText(items: ColLayoutItem[]): string {
     const prevText = prev.str;
     const curText = cur.str;
     const gap = cur.x - (prev.x + prev.width);
-    const gapThreshold = Math.max(cur.height * 0.2, 1.5);
+    const gapThreshold = Math.max(cur.height * 0.15, 1.1);
+    const explicitSpace =
+      cur.spaceBefore === true &&
+      gap >= -0.5 &&
+      !/^[,.;:!?%)\]}]/.test(curText) &&
+      !/[([{]$/.test(prevText);
+
     const attachNoSpace =
-      gap <= gapThreshold ||
-      /^[,.;:!?%)\]}]/.test(curText) ||
-      /[([{]$/.test(prevText);
+      !explicitSpace && (
+        gap <= gapThreshold ||
+        /^[,.;:!?%)\]}]/.test(curText) ||
+        /[([{]$/.test(prevText)
+      );
 
     if (attachNoSpace) {
       text += curText;
@@ -2476,6 +2587,9 @@ function mergeTexts(a: string, b: string): string {
   if (!left) return right;
   if (!right) return left;
   if (/[-\u2010\u2011\u2012\u2013\u2014]$/.test(left)) {
+    if (shouldPreserveHyphen(left, right)) {
+      return `${left}${right}`;
+    }
     return `${left.slice(0, -1)}${right}`;
   }
   if (/[({[]$/.test(left) || /^[)\]}.,;:!?]/.test(right)) {
