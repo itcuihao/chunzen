@@ -334,3 +334,121 @@ export function resolveHighlightSegmentText(segmentPlain: string, highlightText:
 
   return null;
 }
+
+export interface HighlightLayerInput {
+  id: string;
+  matchText: string;
+  hasNote: boolean;
+  isTemp?: boolean;
+}
+
+export interface HighlightSlice {
+  text: string;
+  highlightId: string | null;
+  isLastOccurrenceOfId: boolean;
+}
+
+function escapeRegExpForLayer(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function buildTagInsensitiveHighlightRegex(hlText: string): RegExp {
+  const words = hlText.trim().split(/\s+/);
+  const wordPatterns = words.map((w) =>
+    [...w].map((char) => escapeRegExpForLayer(char)).join('(?:<[^>]+>)*')
+  );
+  return new RegExp(wordPatterns.join('\\s*(?:<[^>]+>)*\\s*'), 'gi');
+}
+
+/**
+ * 将一段可能包含多个重叠高亮（例如整段纯划线 + 局部词写想法）的文本拆分为互不重叠的渲染切片：
+ * - 优先级：有想法（hasNote） > 纯划线 > 临时 AI 解释；同级别下更短/更精确的选区优先于整段长划线。
+ * - 自动避开 HTML 标签内部边界，确保不破坏 <sup>/<i> 等标签。
+ */
+export function splitTextByHighlightLayers(
+  text: string,
+  layers: readonly HighlightLayerInput[]
+): HighlightSlice[] {
+  if (!text || layers.length === 0) {
+    return text ? [{ text, highlightId: null, isLastOccurrenceOfId: false }] : [];
+  }
+
+  type Span = { start: number; end: number; layer: HighlightLayerInput; priority: number };
+  const spans: Span[] = [];
+
+  for (const layer of layers) {
+    if (!layer.matchText.trim()) continue;
+    const regex = buildTagInsensitiveHighlightRegex(layer.matchText);
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(text)) !== null) {
+      if (m[0].length === 0) {
+        regex.lastIndex += 1;
+        continue;
+      }
+      const basePriority = layer.isTemp ? 0 : layer.hasNote ? 2000 : 1000;
+      // 同级别下，更短更精确的选区得分更高，避免整段划线吞掉局部词
+      const specificity = Math.max(0, 500 - Math.min(500, layer.matchText.length));
+      spans.push({
+        start: m.index,
+        end: m.index + m[0].length,
+        layer,
+        priority: basePriority + specificity
+      });
+    }
+  }
+
+  if (spans.length === 0) {
+    return [{ text, highlightId: null, isLastOccurrenceOfId: false }];
+  }
+
+  // 记录所有 HTML 标签区间，避免切点落进标签内部
+  const tagRanges: Array<[number, number]> = [];
+  const tagRe = /<[^>]+>/g;
+  let tm: RegExpExecArray | null;
+  while ((tm = tagRe.exec(text)) !== null) {
+    tagRanges.push([tm.index, tm.index + tm[0].length]);
+  }
+  const isInsideTag = (pos: number): boolean =>
+    tagRanges.some(([s, e]) => pos > s && pos < e);
+
+  const pointSet = new Set<number>([0, text.length]);
+  for (const sp of spans) {
+    if (!isInsideTag(sp.start)) pointSet.add(sp.start);
+    if (!isInsideTag(sp.end)) pointSet.add(sp.end);
+  }
+  const points = [...pointSet].sort((a, b) => a - b);
+
+  const rawSlices: Array<{ text: string; highlightId: string | null }> = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const start = points[i];
+    const end = points[i + 1];
+    if (start >= end) continue;
+    const sliceText = text.slice(start, end);
+    let winner: Span | undefined;
+    for (const sp of spans) {
+      if (sp.start <= start && sp.end >= end) {
+        if (!winner || sp.priority > winner.priority) {
+          winner = sp;
+        }
+      }
+    }
+    const id = winner ? winner.layer.id : null;
+    const prev = rawSlices[rawSlices.length - 1];
+    if (prev && prev.highlightId === id) {
+      prev.text += sliceText;
+    } else {
+      rawSlices.push({ text: sliceText, highlightId: id });
+    }
+  }
+
+  const lastIndexById = new Map<string, number>();
+  rawSlices.forEach((sl, idx) => {
+    if (sl.highlightId) lastIndexById.set(sl.highlightId, idx);
+  });
+
+  return rawSlices.map((sl, idx) => ({
+    text: sl.text,
+    highlightId: sl.highlightId,
+    isLastOccurrenceOfId: Boolean(sl.highlightId && lastIndexById.get(sl.highlightId) === idx)
+  }));
+}

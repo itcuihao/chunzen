@@ -5,7 +5,13 @@ import { ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
 import { postMessage } from '../vscode';
 import { SelectionHighlight } from '../../../types/models';
 import { convertSupTagsToUnicode, parseCitationKeys, parseAuthorYearCitations } from '../../../utils/academicHelper';
-import { mapHtmlToPlain, normalizeHighlightWhitespace, preprocessLinks, resolveHighlightSegmentText } from '../textProcessing';
+import {
+  mapHtmlToPlain,
+  normalizeHighlightWhitespace,
+  preprocessLinks,
+  resolveHighlightSegmentText,
+  splitTextByHighlightLayers
+} from '../textProcessing';
 import type { AnnotatedPara } from '../paragraphLayout';
 import type { TranslateFn } from '../i18n';
 import { dispatchCitationPopoverLeave, dispatchCitationPopoverOpen } from './CitationPanel';
@@ -347,66 +353,82 @@ export function renderTextWithHighlightsAndCitations(
     return renderTextSegmentWithJumps(text, bibliography, t);
   }
 
-  const sortedPairs = [...resolvedPairs].sort((a, b) => b.matchText.length - a.matchText.length);
-  const escapeRegExp = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  
-  const buildTagInsensitiveRegexStr = (hlText: string) => {
-    const words = hlText.trim().split(/\s+/);
-    const wordPatterns = words.map(w => {
-      return [...w].map(char => escapeRegExp(char)).join('(?:<[^>]+>)*');
-    });
-    return wordPatterns.join('\\s*(?:<[^>]+>)*\\s*');
-  };
+  const pairById = new Map<string, { hl: SelectionHighlight; matchText: string; showNoteBadge: boolean }>();
+  for (const p of resolvedPairs) {
+    pairById.set(p.hl.id, p);
+  }
 
-  const pattern = new RegExp('(' + sortedPairs.map(p => buildTagInsensitiveRegexStr(p.matchText)).join('|') + ')', 'gi');
+  const slices = splitTextByHighlightLayers(
+    text,
+    resolvedPairs.map((p) => ({
+      id: p.hl.id,
+      matchText: p.matchText,
+      hasNote: Boolean(p.hl.note && p.hl.note.trim()),
+      isTemp: p.hl.id === '__ai_explain_active__'
+    }))
+  );
 
-  const parts = text.split(pattern);
   const resultNodes: ReactNode[] = [];
 
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    if (!part) continue;
+  for (let i = 0; i < slices.length; i++) {
+    const slice = slices[i];
+    if (!slice.text) continue;
 
-    const matchedPair = sortedPairs.find(p => {
-      const regex = new RegExp('^' + buildTagInsensitiveRegexStr(p.matchText) + '$', 'i');
-      return regex.test(part);
-    });
+    const matchedPair = slice.highlightId ? pairById.get(slice.highlightId) : undefined;
 
     if (matchedPair) {
       const matchedHl = matchedPair.hl;
       const isTempExplain = matchedHl.id === '__ai_explain_active__';
-      const colorsMap = {
-        yellow: 'bg-amber-100 dark:bg-amber-950/40 border-b-2 border-amber-400/80 text-foreground',
-        green: 'bg-emerald-100 dark:bg-emerald-950/40 border-b-2 border-emerald-400/80 text-foreground',
-        blue: 'bg-sky-100 dark:bg-sky-950/40 border-b-2 border-sky-400/80 text-foreground',
-        purple: 'bg-purple-100 dark:bg-purple-950/40 border-b-2 border-purple-400/80 text-foreground'
+      const hasNote = Boolean(matchedHl.note && matchedHl.note.trim());
+
+      // 视觉区分：
+      // - 纯划线 / AI 临时释义：仅彩色下划线（不加底色高亮，保持纸面清爽）
+      // - 写了想法（有 note）：柔和彩色背景高亮 + 下划线 +「注」角标
+      const underlineOnlyMap = {
+        yellow: 'border-b-2 border-amber-500/85 hover:bg-amber-500/10 text-foreground',
+        green: 'border-b-2 border-emerald-500/85 hover:bg-emerald-500/10 text-foreground',
+        blue: 'border-b-2 border-sky-500/85 hover:bg-sky-500/10 text-foreground',
+        purple: 'border-b-2 border-purple-500/85 hover:bg-purple-500/10 text-foreground'
+      };
+      const noteHighlightMap = {
+        yellow: 'bg-amber-100/90 dark:bg-amber-950/45 border-b-2 border-amber-500/85 text-foreground',
+        green: 'bg-emerald-100/90 dark:bg-emerald-950/45 border-b-2 border-emerald-500/85 text-foreground',
+        blue: 'bg-sky-100/90 dark:bg-sky-950/45 border-b-2 border-sky-500/85 text-foreground',
+        purple: 'bg-purple-100/90 dark:bg-purple-950/45 border-b-2 border-purple-500/85 text-foreground'
       };
       const colorClass = isTempExplain
-        ? colorsMap.yellow
-        : (colorsMap[matchedHl.color] || colorsMap.yellow);
+        ? underlineOnlyMap.yellow
+        : hasNote
+          ? (noteHighlightMap[matchedHl.color] || noteHighlightMap.yellow)
+          : (underlineOnlyMap[matchedHl.color] || underlineOnlyMap.yellow);
 
       resultNodes.push(
         <span
           key={`hl-${matchedHl.id}-${i}`}
           data-highlight-id={matchedHl.id}
-          className={`${colorClass} ${isTempExplain ? '' : 'cursor-pointer hover:opacity-90'} transition-all px-0.5 rounded-sm relative inline group/hl`}
+          className={`${colorClass} ${isTempExplain ? '' : 'cursor-pointer hover:opacity-95'} transition-all ${hasNote ? 'px-0.5 rounded-sm' : ''} relative inline group/hl`}
           onClick={isTempExplain ? undefined : (e) => {
+            // 双击或拖选单个单词/片段时，不触发已有高亮的操作浮窗，避免打断划词与写想法
+            const sel = window.getSelection();
+            if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+              return;
+            }
             e.stopPropagation();
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
             onHighlightClick(matchedHl, rect);
           }}
           title={isTempExplain ? undefined : (matchedHl.note ? t('renderer.annotation', { note: matchedHl.note }) : t('renderer.highlightHint'))}
         >
-          {renderFormattedContent(part)}
-          {matchedHl.note && matchedPair.showNoteBadge && (
-            <span className="inline-flex items-center ml-1 select-none text-[9px] bg-amber-500/20 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded px-1 py-0.5 font-sans leading-none align-middle">
+          {renderFormattedContent(slice.text)}
+          {hasNote && matchedPair.showNoteBadge && slice.isLastOccurrenceOfId && (
+            <span className="inline-flex items-center ml-1 select-none cursor-pointer text-[9px] bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-700 dark:text-amber-300 rounded px-1 py-0.5 font-sans leading-none align-middle">
               {t('renderer.noteBadge')}
             </span>
           )}
         </span>
       );
     } else {
-      const jumpedNodes = renderTextSegmentWithJumps(part, bibliography, t);
+      const jumpedNodes = renderTextSegmentWithJumps(slice.text, bibliography, t);
       if (Array.isArray(jumpedNodes)) {
         resultNodes.push(...jumpedNodes);
       } else {

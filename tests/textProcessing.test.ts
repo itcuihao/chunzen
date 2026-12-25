@@ -11,7 +11,8 @@ import {
   protectTextWithPlaceholders,
   splitTableCells,
   classifyParagraphs,
-  resolveHighlightSegmentText
+  resolveHighlightSegmentText,
+  splitTextByHighlightLayers
 } from '../src/webviews/sidePanel/textProcessing.ts';
 
 test('protectMathAndCitations: 公式与引用被替换为占位符，可无损还原', () => {
@@ -131,4 +132,20 @@ test('resolveHighlightSegmentText: 支持单句、跨多句整段与跨句首尾
   assert.equal(resolveHighlightSegmentText(s1, partialSelection), 'distinct population.');
   assert.equal(resolveHighlightSegmentText(s2, partialSelection), 'However, their physiology');
   assert.equal(resolveHighlightSegmentText(s3, partialSelection), null);
+});
+
+test('splitTextByHighlightLayers: 整段纯划线与局部词想法重叠时，局部词想法优先独立渲染', () => {
+  const sent = 'Both periductal and periportal-venous fibroblasts contribute to liver fibrosis.';
+  const slices = splitTextByHighlightLayers(sent, [
+    { id: 'hl-para', matchText: sent, hasNote: false },
+    { id: 'hl-term', matchText: 'periportal-venous', hasNote: true }
+  ]);
+  assert.deepEqual(
+    slices.map((s) => ({ text: s.text, id: s.highlightId })),
+    [
+      { text: 'Both periductal and ', id: 'hl-para' },
+      { text: 'periportal-venous', id: 'hl-term' },
+      { text: ' fibroblasts contribute to liver fibrosis.', id: 'hl-para' }
+    ]
+  );
 });

@@ -1306,8 +1306,12 @@ export class SidePanelProvider {
       case 'delete-highlight': {
         const activeUri = this.sessionStore.getActivePdf();
         const session = activeUri ? this.sessionStore.get(activeUri) : undefined;
-        if (!activeUri || !session) break;
-        this.highlightService.delete(msg.id, activeUri, session.fingerprint);
+        if (activeUri && session) {
+          this.highlightService.delete(msg.id, activeUri, session.fingerprint);
+        } else {
+          // 兜底：即使会话指纹尚未对齐，仍按唯一 id 删除，避免出现无法取消的残留划线
+          this.highlightService.delete(msg.id);
+        }
         this.syncHighlights();
         break;
       }

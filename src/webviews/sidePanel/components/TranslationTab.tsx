@@ -149,8 +149,16 @@ export const TranslationTab: FunctionComponent = () => {
     loading: boolean;
   } | null>(null);
   const [activeHighlightAction, setActiveHighlightAction] = useState<{ highlight: SelectionHighlight; rect: { x: number; y: number; width: number; height: number } } | null>(null);
-  const [noteEditingHlId, setNoteEditingHlId] = useState<string | null>(null);
+  const [noteEditingTarget, setNoteEditingTarget] = useState<{
+    id: string;
+    pdfUri: string;
+    pageNumber: number;
+    paragraphId: string;
+    text: string;
+    color: SelectionHighlight['color'];
+  } | null>(null);
   const [noteText, setNoteText] = useState('');
+  const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const handleToggleFullscreen = () => {
     setIsFullscreen(!isFullscreen);
@@ -179,10 +187,19 @@ export const TranslationTab: FunctionComponent = () => {
   }, [aiExplainResult]);
 
   const handleAddHighlight = (color: 'yellow' | 'green' | 'blue' | 'purple') => {
-    if (!selectedText || !selectedParaId || !activePdfUri || !currentPageText) return;
+    if (!selectedText || !selectedParaId || !currentPageText) return;
+    const normSel = selectedText.replace(/\s+/g, ' ').trim();
+    // 同段落同文本若已有纯划线，复用原 id 更新颜色，避免重复叠加导致删不干净
+    const existingSame = highlights.find(
+      (h) =>
+        h.paragraphId === selectedParaId &&
+        !(h.note && h.note.trim()) &&
+        h.text.replace(/\s+/g, ' ').trim() === normSel
+    );
     postMessage({
       type: 'add-highlight',
-      pdfUri: activePdfUri,
+      ...(existingSame ? { id: existingSame.id } : {}),
+      pdfUri: activePdfUri || '',
       pageNumber: currentPageText.pageNumber,
       paragraphId: selectedParaId,
       text: selectedText,
@@ -194,24 +211,32 @@ export const TranslationTab: FunctionComponent = () => {
   };
 
   const handleAddNoteFromBubble = () => {
-    if (!selectedText || !selectedParaId || !activePdfUri || !currentPageText) return;
+    if (!selectedText || !selectedParaId || !currentPageText) return;
     const generatedId = Math.random().toString(36).substring(2, 9);
-    postMessage({
-      type: 'add-highlight',
+    // 直接打开本地草稿态（0ms 渲染输入框，保存时再真正落盘，取消不残留空划线）
+    setNoteEditingTarget({
       id: generatedId,
-      pdfUri: activePdfUri,
+      pdfUri: activePdfUri || '',
       pageNumber: currentPageText.pageNumber,
       paragraphId: selectedParaId,
       text: selectedText,
-      color: 'yellow',
-      note: ''
+      color: 'yellow'
     });
-    setNoteEditingHlId(generatedId);
     setNoteText('');
+    setActiveHighlightAction(null);
     setAddingGlossaryParaId(null);
     setBubbleCoords(null);
     window.getSelection()?.removeAllRanges();
   };
+
+  useEffect(() => {
+    if (!noteEditingTarget) return;
+    const timer = setTimeout(() => {
+      noteTextareaRef.current?.focus();
+      noteTextareaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 30);
+    return () => clearTimeout(timer);
+  }, [noteEditingTarget?.id]);
 
   const handleAiExplainFromBubble = () => {
     if (!selectedText) return;
@@ -247,10 +272,28 @@ export const TranslationTab: FunctionComponent = () => {
   }, [highlights, aiExplanation?.text, aiExplanation?.paragraphId, activePdfUri, currentPageText?.pageNumber]);
 
   const handleDeleteHighlight = (id: string) => {
-    postMessage({
-      type: 'delete-highlight',
-      id
-    });
+    const target = highlights.find((h) => h.id === id);
+    const idsToDelete = new Set<string>([id]);
+    if (target) {
+      const normText = target.text.replace(/\s+/g, ' ').trim();
+      const targetHasNote = Boolean(target.note && target.note.trim());
+      // 若历史操作在同一段落对同一词条产生了重复记录，取消划线时一并清理干净
+      for (const h of highlights) {
+        if (
+          h.paragraphId === target.paragraphId &&
+          Boolean(h.note && h.note.trim()) === targetHasNote &&
+          h.text.replace(/\s+/g, ' ').trim() === normText
+        ) {
+          idsToDelete.add(h.id);
+        }
+      }
+    }
+    for (const delId of idsToDelete) {
+      postMessage({
+        type: 'delete-highlight',
+        id: delId
+      });
+    }
     setActiveHighlightAction(null);
   };
 
@@ -365,10 +408,11 @@ export const TranslationTab: FunctionComponent = () => {
   };
 
   const renderInlineNoteForm = (paraId: string) => {
-    const hlBeingEdited = highlights.find(h => h.paragraphId === paraId && h.id === noteEditingHlId);
-    if (!hlBeingEdited) return null;
+    if (!noteEditingTarget || noteEditingTarget.paragraphId !== paraId) return null;
+    const hlBeingEdited = noteEditingTarget;
 
     const handleSaveNote = () => {
+      const trimmed = noteText.trim();
       postMessage({
         type: 'add-highlight',
         id: hlBeingEdited.id,
@@ -377,27 +421,37 @@ export const TranslationTab: FunctionComponent = () => {
         paragraphId: hlBeingEdited.paragraphId,
         text: hlBeingEdited.text,
         color: hlBeingEdited.color,
-        note: noteText.trim()
+        note: trimmed
       });
-      setNoteEditingHlId(null);
+      setNoteEditingTarget(null);
       setNoteText('');
     };
 
+    const previewTarget =
+      hlBeingEdited.text.length > 48
+        ? `${hlBeingEdited.text.slice(0, 48)}…`
+        : hlBeingEdited.text;
+
     return (
       <div 
-        className="mt-3 p-3 rounded-lg border border-primary/20 bg-primary/5 text-left select-text animate-in slide-in-from-top-2 duration-200 cursor-default"
+        className="mt-3 p-3 rounded-lg border border-primary/25 bg-primary/5 text-left select-text animate-in slide-in-from-top-2 duration-200 cursor-default"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="text-[10px] font-bold text-primary mb-2 flex items-center justify-between">
-          <span>{t('inlineNote.title')}</span>
+        <div className="text-[10px] font-bold text-primary mb-1.5 flex items-center justify-between gap-2">
+          <span className="truncate">{t('inlineNote.title')} · “{previewTarget}”</span>
           <button 
-            onClick={() => setNoteEditingHlId(null)}
-            className="text-[10px] text-zinc-400 hover:text-zinc-600 bg-transparent border-0 cursor-pointer"
+            type="button"
+            onClick={() => {
+              setNoteEditingTarget(null);
+              setNoteText('');
+            }}
+            className="text-[10px] text-zinc-400 hover:text-zinc-600 bg-transparent border-0 cursor-pointer shrink-0"
           >
             {t('inlineNote.close')}
           </button>
         </div>
         <textarea
+          ref={noteTextareaRef}
           value={noteText}
           onChange={(e) => setNoteText(e.target.value)}
           placeholder={t('inlineNote.placeholder')}
@@ -406,8 +460,9 @@ export const TranslationTab: FunctionComponent = () => {
         />
         <div className="flex gap-1.5 justify-end">
           <button
+            type="button"
             onClick={() => {
-              setNoteEditingHlId(null);
+              setNoteEditingTarget(null);
               setNoteText('');
             }}
             className="px-2.5 py-1 text-[10px] font-semibold rounded border border-border hover:bg-secondary/40 active:scale-95 transition-all duration-150 cursor-pointer"
@@ -415,6 +470,7 @@ export const TranslationTab: FunctionComponent = () => {
             {t('common.cancel')}
           </button>
           <button
+            type="button"
             onClick={handleSaveNote}
             className="px-2.5 py-1 text-[10px] font-bold rounded bg-primary text-primary-foreground hover:bg-primary/95 active:scale-95 transition-all duration-150 cursor-pointer"
           >
@@ -541,7 +597,7 @@ export const TranslationTab: FunctionComponent = () => {
     setAiGlossaryOpen(false);
     setAiGlossarySaved(false);
     setActiveHighlightAction(null);
-    setNoteEditingHlId(null);
+    setNoteEditingTarget(null);
     setAddingGlossaryParaId(null);
     setBubbleCoords(null);
   }, [languageResetToken]);
@@ -1652,64 +1708,78 @@ export const TranslationTab: FunctionComponent = () => {
           </div>
         )}
 
-        {/* Highlight Action Picker (Note Preview, Color, Edit Note, Delete) */}
-        {activeHighlightAction && (
-          <div
-            className="absolute z-[1010] flex flex-col bg-zinc-950 text-zinc-100 rounded-lg shadow-xl text-[10px] font-bold p-2.5 border border-zinc-800 select-none animate-in fade-in duration-100 font-sans max-w-[280px]"
-            style={{
-              left: `${activeHighlightAction.rect.x}px`,
-              top: `${activeHighlightAction.rect.y}px`,
-              transform: 'translate(-50%, -100%)',
-              marginTop: '-10px'
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {activeHighlightAction.highlight.note && (
-              <div className="mb-2 pb-2 border-b border-zinc-800/80 max-h-28 overflow-y-auto subtle-scrollbar text-[11px] font-normal text-zinc-100 leading-relaxed whitespace-pre-wrap break-words select-text">
-                {activeHighlightAction.highlight.note}
+        {/* Highlight Action Picker (Note Preview, Color, Edit Note, Remove Underline) */}
+        {activeHighlightAction && (() => {
+          const openBelow = activeHighlightAction.rect.y < 120;
+          return (
+            <div
+              className="absolute z-[1010] flex flex-col bg-zinc-950 text-zinc-100 rounded-lg shadow-xl text-[10px] font-bold p-2.5 border border-zinc-800 select-none animate-in fade-in duration-100 font-sans max-w-[280px]"
+              style={{
+                left: `${activeHighlightAction.rect.x}px`,
+                top: openBelow
+                  ? `${activeHighlightAction.rect.y + activeHighlightAction.rect.height + 8}px`
+                  : `${activeHighlightAction.rect.y}px`,
+                transform: openBelow ? 'translateX(-50%)' : 'translate(-50%, -100%)',
+                marginTop: openBelow ? '0px' : '-10px'
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {activeHighlightAction.highlight.note && (
+                <div className="mb-2 pb-2 border-b border-zinc-800/80 max-h-28 overflow-y-auto subtle-scrollbar text-[11px] font-normal text-zinc-100 leading-relaxed whitespace-pre-wrap break-words select-text">
+                  {activeHighlightAction.highlight.note}
+                </div>
+              )}
+              <div className="flex gap-2 justify-center mb-1.5 pb-1.5 border-b border-zinc-800/80">
+                {(['yellow', 'green', 'blue', 'purple'] as const).map(color => (
+                  <button
+                    key={color}
+                    onClick={() => handleChangeHighlightColor(activeHighlightAction.highlight.id, color)}
+                    className={`w-3.5 h-3.5 rounded-full border transition-all cursor-pointer ${
+                      color === 'yellow' ? 'bg-amber-400 border-amber-500' :
+                      color === 'green' ? 'bg-emerald-400 border-emerald-500' :
+                      color === 'blue' ? 'bg-sky-400 border-sky-500' :
+                      'bg-purple-400 border-purple-500'
+                    } ${activeHighlightAction.highlight.color === color ? 'scale-125 ring-2 ring-zinc-100' : 'hover:scale-110'}`}
+                  />
+                ))}
               </div>
-            )}
-            <div className="flex gap-2 justify-center mb-1.5 pb-1.5 border-b border-zinc-800/80">
-              {(['yellow', 'green', 'blue', 'purple'] as const).map(color => (
+              <div className="flex gap-1.5 items-center justify-center whitespace-nowrap">
                 <button
-                  key={color}
-                  onClick={() => handleChangeHighlightColor(activeHighlightAction.highlight.id, color)}
-                  className={`w-3.5 h-3.5 rounded-full border transition-all cursor-pointer ${
-                    color === 'yellow' ? 'bg-amber-400 border-amber-500' :
-                    color === 'green' ? 'bg-emerald-400 border-emerald-500' :
-                    color === 'blue' ? 'bg-sky-400 border-sky-500' :
-                    'bg-purple-400 border-purple-500'
-                  } ${activeHighlightAction.highlight.color === color ? 'scale-125 ring-2 ring-zinc-100' : 'hover:scale-110'}`}
-                />
-              ))}
+                  onClick={() => {
+                    const hl = activeHighlightAction.highlight;
+                    setNoteEditingTarget({
+                      id: hl.id,
+                      pdfUri: hl.pdfUri,
+                      pageNumber: hl.pageNumber,
+                      paragraphId: hl.paragraphId,
+                      text: hl.text,
+                      color: hl.color
+                    });
+                    setNoteText(hl.note || '');
+                    setActiveHighlightAction(null);
+                  }}
+                  className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-200 cursor-pointer flex items-center gap-1 border-0 whitespace-nowrap"
+                >
+                  <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
+                  <span>{t('highlightPicker.note')}</span>
+                </button>
+                <button
+                  onClick={() => handleDeleteHighlight(activeHighlightAction.highlight.id)}
+                  className="px-2 py-1 bg-red-950/80 hover:bg-red-900 border border-red-800/40 rounded text-red-200 cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Trash2 className="w-2.5 h-2.5 shrink-0" />
+                  <span>{t('highlightPicker.remove')}</span>
+                </button>
+                <button
+                  onClick={() => setActiveHighlightAction(null)}
+                  className="px-1.5 py-1 bg-zinc-900 hover:bg-zinc-800 rounded text-zinc-400 cursor-pointer border-0 flex items-center justify-center"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </div>
             </div>
-            <div className="flex gap-1.5 items-center justify-center whitespace-nowrap">
-              <button
-                onClick={() => {
-                  setNoteEditingHlId(activeHighlightAction.highlight.id);
-                  setNoteText(activeHighlightAction.highlight.note || '');
-                  setActiveHighlightAction(null);
-                }}
-                className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-200 cursor-pointer flex items-center gap-1 border-0 whitespace-nowrap"
-              >
-                <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
-                <span>{t('highlightPicker.note')}</span>
-              </button>
-              <button
-                onClick={() => handleDeleteHighlight(activeHighlightAction.highlight.id)}
-                className="px-2 py-1 bg-red-950/80 hover:bg-red-900 border border-red-800/40 rounded text-red-200 cursor-pointer flex items-center justify-center"
-              >
-                <Trash2 className="w-2.5 h-2.5" />
-              </button>
-              <button
-                onClick={() => setActiveHighlightAction(null)}
-                className="px-1.5 py-1 bg-zinc-900 hover:bg-zinc-800 rounded text-zinc-400 cursor-pointer border-0 flex items-center justify-center"
-              >
-                <X className="w-2.5 h-2.5" />
-              </button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
 
 
