@@ -4,7 +4,7 @@ import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, TextItem
 import { pdfjs } from './pdfjsRuntime';
 import { buildTextLayer, Paragraph, LayoutHints } from './textLayer';
 import { resolveFigureRegions } from './figureRegions';
-import { resolveTableRegions, extractTableCitationHotspots, type TableViewportTextItem } from './tableRegions';
+import { resolveTableRegions, extractTableCitationHotspots, markTableReplacedHorizontalRules, type TableViewportTextItem } from './tableRegions';
 import {
   detectLayoutProfile,
   normalizeLayoutProfileId,
@@ -1883,6 +1883,7 @@ function injectTableImageFallback(
       paragraphs[idx].skipped = true;
       paragraphs[idx].skipReason = 'table-image-replaced';
     }
+    markTableReplacedHorizontalRules(paragraphs, match.rect);
 
     const citationHotspots = extractTableCitationHotspots({
       tableRect: match.rect,

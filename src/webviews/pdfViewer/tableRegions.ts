@@ -59,6 +59,37 @@ export interface TableRegionMatch {
   fontSize: number;
 }
 
+export interface TableRuleMarkerParagraph {
+  y: number;
+  height?: number;
+  lineMarker?: string;
+  skipped?: boolean;
+  skipReason?: string;
+}
+
+/**
+ * Mark horizontal-rule line markers whose vertical position falls inside a
+ * replaced table crop as collapsible table-image noise. Rules outside the
+ * table (footer/chapter separators) are left untouched.
+ */
+export function markTableReplacedHorizontalRules<T extends TableRuleMarkerParagraph>(
+  paragraphs: readonly T[],
+  tableRect: ImageRect,
+  tolerance = 4
+): number {
+  const top = tableRect.y - tolerance;
+  const bottom = tableRect.y + tableRect.height + tolerance;
+  let marked = 0;
+  for (const p of paragraphs) {
+    if (p.lineMarker !== 'horizontal-rule') continue;
+    if (p.y < top || p.y > bottom) continue;
+    p.skipped = true;
+    p.skipReason = 'table-image-replaced';
+    marked++;
+  }
+  return marked;
+}
+
 const TABLE_CAPTION_RE = /^(?:table|表)\s*[sS]?\d+(?:[A-Za-z])?(?:\s*[.:|—–-]|\s*$)/i;
 const TABLE_ANCHOR_PREFIX_RE = /^(?:table|表)\s*[sS]?\d+(?:[A-Za-z])?\b/i;
 const TABLE_PROSE_MENTION_RE =

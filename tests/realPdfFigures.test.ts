@@ -43,6 +43,7 @@ describe('真实 Elsevier PDF 第 1~4、6 页图表与排版回归', { skip }, (
   let resolveFigureRegions: typeof import('../src/webviews/pdfViewer/figureRegions.ts').resolveFigureRegions;
   let resolveTableRegions: typeof import('../src/webviews/pdfViewer/tableRegions.ts').resolveTableRegions;
   let extractTableCitationHotspots: typeof import('../src/webviews/pdfViewer/tableRegions.ts').extractTableCitationHotspots;
+  let markTableReplacedHorizontalRules: typeof import('../src/webviews/pdfViewer/tableRegions.ts').markTableReplacedHorizontalRules;
   let classifyParagraphs: typeof import('../src/webviews/sidePanel/textProcessing.ts').classifyParagraphs;
   let pdfjsLibRef: any;
 
@@ -53,7 +54,7 @@ describe('真实 Elsevier PDF 第 1~4、6 页图表与排版回归', { skip }, (
     ({ getPageText } = await import('../src/webviews/pdfViewer/pdfRenderer.ts'));
     ({ buildTextLayer } = await import('../src/webviews/pdfViewer/textLayer.ts'));
     ({ resolveFigureRegions } = await import('../src/webviews/pdfViewer/figureRegions.ts'));
-    ({ resolveTableRegions, extractTableCitationHotspots } = await import('../src/webviews/pdfViewer/tableRegions.ts'));
+    ({ resolveTableRegions, extractTableCitationHotspots, markTableReplacedHorizontalRules } = await import('../src/webviews/pdfViewer/tableRegions.ts'));
     ({ classifyParagraphs } = await import('../src/webviews/sidePanel/textProcessing.ts'));
 
     const data = new Uint8Array(await readFile(PDF_PATH!));
@@ -360,18 +361,70 @@ describe('真实 Elsevier PDF 第 1~4、6 页图表与排版回归', { skip }, (
       assert.ok(h.height > 0 && h.y + h.height <= 1, `hotspot ${h.label} height=${h.height} 应在 (0..1]`);
     }
 
-    // 3) 参考文献/表格主导页上，左侧普通正文续行与致谢段落不得被频率回退误判为 bold
+    // 3) 参考文献/表格主导页上，10pt 普通正文续行与致谢段落不得被误判为 bold
     const bodyContinuation = paragraphs.find((p) => p.text.includes('for early screening of certain types'));
     assert.ok(bodyContinuation, '应找到第 6 页左侧正文续行');
+    assert.equal(bodyContinuation!.blockType, 'body', '小写开头正文续行不得判为 heading');
     assert.ok(!bodyContinuation!.bold, '正文续行不得被误判为 bold=true');
 
-    const conflictPara = paragraphs.find((p) => p.text.includes('Conflict of interest statement'));
-    assert.ok(conflictPara, '应找到第 6 页 Conflict of interest 段落');
-    assert.ok(!conflictPara!.bold, '包含正文的 Conflict of interest 段落不得整段误判为 bold=true');
+    const conflictBody = paragraphs.find((p) => p.text.trim() === 'There is no conflict of interest.');
+    assert.ok(conflictBody, '应找到第 6 页 Conflict of interest 正文');
+    assert.equal(conflictBody!.blockType, 'body');
+    assert.ok(!conflictBody!.bold, 'Conflict of interest 正文不得被误判为 bold=true');
 
     const ackPara = paragraphs.find((p) => p.text.includes('We thank the EC (circTrain ITN Network)'));
     assert.ok(ackPara, '应找到第 6 页致谢段落');
+    assert.equal(ackPara!.blockType, 'body');
     assert.ok(!ackPara!.bold, '致谢正文段落不得被误判为 bold=true');
+
+    // 4) 真实章节标题保持识别为 heading（即使正文字体在全页占比 < 6%）
+    for (const headingText of [
+      'Conflict of interest statement',
+      'Acknowledgements',
+      'References and recommended reading',
+    ]) {
+      const heading = paragraphs.find((p) => p.text.trim() === headingText);
+      assert.ok(heading, `应找到第 6 页标题: ${headingText}`);
+      assert.equal(heading!.blockType, 'heading', `${headingText} 应判为 heading`);
+      assert.ok(heading!.bold, `${headingText} 应识别为 bold`);
+    }
+
+    // 5) 表格范围内的 horizontal-rule 被替换为表格截图后标记跳过，页脚横线不受影响
+    const ruleProbe = paragraphs
+      .filter((p) => p.lineMarker === 'horizontal-rule')
+      .map((p) => ({ ...p }));
+    const markedRules = markTableReplacedHorizontalRules(ruleProbe, t1.rect);
+    assert.equal(markedRules, 2, 'Table 1 顶部/底部两条横线应标记跳过');
+    const insideRules = ruleProbe.filter((p) => p.skipReason === 'table-image-replaced');
+    assert.equal(insideRules.length, 2);
+    for (const rule of insideRules) {
+      assert.equal(rule.skipped, true);
+      assert.ok(
+        rule.y >= t1.rect.y - 4 && rule.y <= t1.rect.y + t1.rect.height + 4,
+        `被标记的横线 y=${rule.y} 应落在 Table 1 垂直范围内`
+      );
+    }
+    const footerRule = ruleProbe.find((p) => p.y > t1.rect.y + t1.rect.height + 20);
+    assert.ok(footerRule, '应保留页脚分割线');
+    assert.notEqual(footerRule!.skipReason, 'table-image-replaced', '表格外页脚分割线不得被标记跳过');
+  });
+
+  test('第 1~5 页真实小节标题保持 heading，不因字体守卫误伤', async () => {
+    const expected: Record<number, string[]> = {
+      1: ['General features of circRNAs'],
+      2: ['De novo generation of a cancer-promoting circRNA', 'Downregulation (dilution) of an anti-proliferation circRNA'],
+      4: ['Upregulation of the levels of a pro-proliferation circRNA', 'Technical problems in circRNA research'],
+      5: ['circRNA quantification', 'Manipulating circRNA levels', 'Future prospects'],
+    };
+    for (const [pageStr, headings] of Object.entries(expected)) {
+      const { paragraphs } = await runPage(Number(pageStr));
+      for (const headingText of headings) {
+        const heading = paragraphs.find((p) => p.text.trim() === headingText);
+        assert.ok(heading, `第 ${pageStr} 页应找到标题: ${headingText}`);
+        assert.equal(heading!.blockType, 'heading', `第 ${pageStr} 页标题应判为 heading: ${headingText}`);
+        assert.ok(heading!.bold, `第 ${pageStr} 页标题应识别为 bold: ${headingText}`);
+      }
+    }
   });
 });
 

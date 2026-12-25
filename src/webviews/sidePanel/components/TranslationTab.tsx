@@ -946,6 +946,7 @@ export const TranslationTab: FunctionComponent = () => {
   );
 
   const renderOriginalParagraphNode = (para: AnnotatedPara, prevPara?: AnnotatedPara) => {
+    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
     if (para.lineMarker === 'horizontal-rule') {
       return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
     }
@@ -972,6 +973,7 @@ export const TranslationTab: FunctionComponent = () => {
   };
 
   const renderTranslatedParagraphNode = (para: AnnotatedPara, prevPara?: AnnotatedPara) => {
+    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
     if (para.lineMarker === 'horizontal-rule') {
       return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
     }
@@ -1020,6 +1022,7 @@ export const TranslationTab: FunctionComponent = () => {
   };
 
   const renderBilingualParagraphNode = (para: AnnotatedPara, prevPara?: AnnotatedPara) => {
+    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
     if (para.lineMarker === 'horizontal-rule') {
       return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
     }

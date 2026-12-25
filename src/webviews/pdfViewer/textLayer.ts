@@ -9,7 +9,10 @@ import { pdfjs } from './pdfjsRuntime';
 
 // 模块级变量：当前页正文字体与生效排版 Profile（由 buildTextLayer 每次渲染时更新）
 let _bodyFont = '';
+let _bodyFontSize = 0;
 let _fontCharCountMap = new Map<string, number>();
+let _fontSizeStats: Array<{ fontName: string; size: number; chars: number }> = [];
+let _boldFontCache = new Map<string, boolean>();
 let _totalFontChars = 0;
 let _activeLayoutProfile: LayoutProfileParams = getLayoutProfileParams('biomed-2col');
 
@@ -195,6 +198,7 @@ export function buildTextLayer(
   // PDF.js 使用混淆名（g_d0_f1 等），不含 bold 关键词
   // 策略：字符数最多的字体 = 正文字体，其余字体 = 非正文（可能是标题/粗体）
   const fontCharCount = new Map<string, number>();
+  const fontSizeAgg = new Map<string, { fontName: string; size: number; chars: number }>();
   for (const item of items) {
     if (!item.str || !item.str.trim() || !item.fontName) continue;
     if (isRotated(item.transform)) continue;
@@ -205,6 +209,17 @@ export function buildTextLayer(
       item.fontName,
       (fontCharCount.get(item.fontName) || 0) + item.str.length
     );
+    const scaledH = item.height * viewport.scale;
+    if (Number.isFinite(scaledH) && scaledH > 0) {
+      const roundedSize = Math.round(scaledH * 10) / 10;
+      const key = `${item.fontName}\u0000${roundedSize}`;
+      const prev = fontSizeAgg.get(key);
+      if (prev) {
+        prev.chars += item.str.length;
+      } else {
+        fontSizeAgg.set(key, { fontName: item.fontName, size: roundedSize, chars: item.str.length });
+      }
+    }
   }
 
   // 找出正文字体（字符数最多的）
@@ -219,7 +234,18 @@ export function buildTextLayer(
   // 将正文字体暴露给辅助函数
   _bodyFont = bodyFont;
   _fontCharCountMap = new Map(fontCharCount);
+  _fontSizeStats = [...fontSizeAgg.values()];
+  _boldFontCache = new Map();
   _totalFontChars = [...fontCharCount.values()].reduce((s, n) => s + n, 0);
+  let bodyFontSize = 0;
+  let bodyFontSizeCount = 0;
+  for (const st of _fontSizeStats) {
+    if (st.fontName === bodyFont && st.chars > bodyFontSizeCount) {
+      bodyFontSizeCount = st.chars;
+      bodyFontSize = st.size;
+    }
+  }
+  _bodyFontSize = bodyFontSize;
 
   console.log('[ChunZen] Font frequency:', [...fontCharCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8));
   console.log('[ChunZen] Body font (most frequent):', bodyFont);
@@ -1333,7 +1359,7 @@ function isParagraphBold(
   if (isMostlyExplicitBold(para.items, styles, commonObjs)) return true;
   if (!isMostlyBold(para.items)) return false;
 
-  if (para.blockType === 'body') {
+  if (para.blockType === 'body' || para.blockType === 'reference') {
     const trimmed = para.text.replace(/<[^>]+>/g, '').trim();
     const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
     const looksLikeProse =
@@ -1368,9 +1394,26 @@ function isHeadingSegment(seg: LineSegment): boolean {
   const boldRatio = boldChars / totalChars;
   if (boldRatio <= 0.5) return false;
 
+  // 通用语义守卫：小写开头的续行不进入 heading（不依赖 layout profile 开关）
+  // 仅放行以小写开头但首词含大写字母的短术语标题（如 "circRNA quantification"）。
+  if (/^[a-z]/.test(text)) {
+    const lowerTokens = text.split(/\s+/).filter(Boolean);
+    const firstToken = lowerTokens[0] || '';
+    const hasInnerUppercase = /[A-Z]/.test(firstToken);
+    if (
+      !hasInnerUppercase ||
+      /[,;]/.test(text) ||
+      /[.!?。！？]$/.test(text) ||
+      lowerTokens.length > 4 ||
+      text.length > 48
+    ) {
+      return false;
+    }
+  }
+
   // 额外语义约束：避免把斜体基因名、引文或正文续行误判为 heading
   if (_activeLayoutProfile.strictHeadingGuard) {
-    if (/^[a-z]/.test(text) || /,\s*$/.test(text)) return false;
+    if (/,\s*$/.test(text)) return false;
     if (/\([A-Z][a-zA-Z-]+(?:\s+et\s+al\.)?,\s*\d{4}/.test(text)) return false;
     if ((text.match(/,/g) || []).length >= 2) return false;
   }
@@ -1529,13 +1572,16 @@ function detectStructuralBlocks(
         const cur = segments[i];
         if (!cur.str.trim()) { i++; continue; }
         if (refSegs.length > 0 && cur.flowBand !== refSegs[refSegs.length - 1].flowBand) break;
-        if (isHeadingSegment(cur)) break;
         if (isFigureCaptionSegment(cur)) break;
 
         const colLeft = columnMargins.get(cur.columnIndex)?.left ?? 0;
         const isHanging = colLeft > 0 ? (Math.abs(cur.x - colLeft) < 4) : undefined;
+        const refStart = isReferenceStart(cur.str, pastReferencesHeading, isHanging);
+        const refContinuation = refSegs.length > 0 && isContinuationOfReference(cur, refSegs[refSegs.length - 1], columnMargins);
+        // 参考文献中的粗体文章标题不是章节标题
+        if (isHeadingSegment(cur) && !refStart && !refContinuation) break;
 
-        if (refSegs.length === 0 || isReferenceStart(cur.str, pastReferencesHeading, isHanging) || isContinuationOfReference(cur, refSegs[refSegs.length - 1], columnMargins)) {
+        if (refSegs.length === 0 || refStart || refContinuation) {
           refSegs.push(cur);
           i++;
         } else {
@@ -1598,6 +1644,8 @@ function detectStructuralBlocks(
         const nextText = next.str.replace(/<[^>]+>/g, '').trim();
         if (nextText.length > 90 || /[.!?;:。！？；：]$/.test(nextText)) break;
         if (!isMostlyBold(next.items)) break;
+        // 小写开头且带逗号/分号或明显是长句的续行是正文，不吸收进标题
+        if (/^[a-z]/.test(nextText) && (/[,;]/.test(nextText) || nextText.split(/\s+/).length > 8)) break;
         const prevFontH = prev.items.reduce((s, it) => s + it.height, 0) / (prev.items.length || 1);
         const nextFontH = next.items.reduce((s, it) => s + it.height, 0) / (next.items.length || 1);
         if (prevFontH > 0 && nextFontH > 0 && Math.max(prevFontH / nextFontH, nextFontH / prevFontH) > 1.2) break;
@@ -2068,24 +2116,64 @@ function mergeContinuationTableRows(
  * 判断某字体是否为「非正文」（即可能是粗体/标题）
  * 策略：
  *   1. 若字体名含 bold/heavy/black 等关键词 → 直接判为粗体
- *   2. 否则：若该字体不是正文字体（最高频字体）→ 视为非正文
- *      注意：空 fontName 不做判断，返回 false
+ *   2. 否则结合同字号组分布：若该非正文字体在某个足够大的字号组内是主导字体，
+ *      说明它是该字号下的正文字体（参考文献/表格主导页上的普通正文），不判为粗体
+ *   3. 其余非正文字体在全页占比低或用于大于正文字号处时判为粗体
  */
+function isLocallyDominantFont(fontName: string): boolean {
+  if (!_fontSizeStats.length || _totalFontChars <= 0) return false;
+  const minGroupChars = Math.max(40, _totalFontChars * 0.03);
+  const ownEntries = _fontSizeStats.filter(st => st.fontName === fontName);
+  const ownTotalChars = ownEntries.reduce((sum, st) => sum + st.chars, 0);
+  for (const own of ownEntries) {
+    // 仅少量零星字号（如页眉/图注）不能代表字体主体，不参与主导判定
+    if (ownTotalChars > 0 && own.chars < ownTotalChars * 0.25) continue;
+    const group = new Map<string, number>();
+    let total = 0;
+    const lo = own.size / 1.15;
+    const hi = own.size * 1.15;
+    for (const st of _fontSizeStats) {
+      if (st.size < lo || st.size > hi) continue;
+      group.set(st.fontName, (group.get(st.fontName) || 0) + st.chars);
+      total += st.chars;
+    }
+    if (total < minGroupChars) continue;
+    const isLargerThanBody = _bodyFontSize > 0 && own.size > _bodyFontSize * 1.05;
+    // 单一字体且字号明显大于正文的组通常是标题字体，不视为正文主导字体
+    if (group.size < 2 && isLargerThanBody) continue;
+    const ownChars = group.get(fontName) || 0;
+    if (ownChars / total >= 0.5) return true;
+  }
+  return false;
+}
+
 function isBoldFont(fontName: string): boolean {
   if (!fontName) return false;
 
   // 方式一：fontName 含明确 bold 关键词（非混淆 PDF 有效）
   if (/bold|heavy|black|demi|extrabold|semibold/i.test(fontName)) return true;
 
-  // 方式二：基于频率推断（保守版）
-  // 只有当字体占比很低时才视为强调字体，避免把整页正文误判成粗体。
-  if (_bodyFont && fontName !== _bodyFont && _totalFontChars > 0) {
-    const cnt = _fontCharCountMap.get(fontName) || 0;
-    const ratio = cnt / _totalFontChars;
-    if (ratio < 0.06) return true;
-  }
+  if (!_bodyFont || fontName === _bodyFont || _totalFontChars <= 0) return false;
+  const cached = _boldFontCache.get(fontName);
+  if (cached !== undefined) return cached;
 
-  return false;
+  const cnt = _fontCharCountMap.get(fontName) || 0;
+  let bold = false;
+  if (cnt > 0) {
+    const ratio = cnt / _totalFontChars;
+    const hasLargerThanBodyUsage = _bodyFontSize > 0 && _fontSizeStats.some(
+      st => st.fontName === fontName && st.size > _bodyFontSize * 1.05
+    );
+    // 方式二：结构/字号组分布推断（替代单一全页 <6% 阈值）
+    // 非正文字体若在任一字号组内都不是主导字体，则可能是粗体/标题字体；
+    // 为避免把参考文献/表格主导页上的普通正文字体误判为粗体，
+    // 仍要求该字体在全页占比很低，或在明显大于正文字号处被使用。
+    if (!isLocallyDominantFont(fontName) && (ratio < 0.06 || hasLargerThanBodyUsage)) {
+      bold = true;
+    }
+  }
+  _boldFontCache.set(fontName, bold);
+  return bold;
 }
 
 function createSegment(lineItems: ColLayoutItem[], colIndex: number, styles?: Record<string, any>, commonObjs?: any): LineSegment {
