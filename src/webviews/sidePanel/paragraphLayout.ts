@@ -1,6 +1,7 @@
 // Paragraph model, role styles and block grouping for the translation tab (pure; unit-tested in tests/paragraphLayout.test.ts)
 
 import type { ParagraphRole } from './textProcessing';
+import type { TableCitationHotspot } from '../pdfViewer/tableRegions';
 import {
   isCjkTargetLanguage,
   normalizeTargetLanguage,
@@ -24,6 +25,7 @@ export interface AnnotatedPara {
   ruleX2?: number;
   imageDataUrl?: string;
   imageAlt?: string;
+  citationHotspots?: TableCitationHotspot[];
   role: ParagraphRole;
 }
 

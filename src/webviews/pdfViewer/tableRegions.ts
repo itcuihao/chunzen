@@ -3,6 +3,30 @@
 // rectangles and table-like paragraph clusters. No DOM / vscode deps so it
 // can be unit-tested under node:test.
 import type { HorizontalRule, ImageRect } from './pdfRenderer';
+import { parseCitationKeys } from '../../utils/academicHelper';
+
+export interface TableCitationHotspot {
+  key: string;
+  keys: string[];
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface TableViewportTextItem {
+  str: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ExtractTableCitationHotspotsInput {
+  tableRect: ImageRect;
+  items: readonly TableViewportTextItem[];
+}
 
 export interface TableRegionParagraph {
   id?: string;
@@ -339,4 +363,200 @@ export function resolveTableRegions(input: ResolveTableRegionsInput): TableRegio
   const ruleMatches = findRuleBoundedTableRegions(input, occupiedRects);
   const clusterMatches = findClusterFallbackTableRegions(input, occupiedRects);
   return [...ruleMatches, ...clusterMatches].sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x);
+}
+
+// ── Table Citation Hotspot Extraction ──
+
+// eslint-disable-next-line no-control-regex
+const CONTROL_AND_PUA_RE = /[\x00-\x1F\x7F\uE000-\uF8FF]/g;
+const NUMERIC_CITATION_INNER_RE = /^[0-9⁰¹²³⁴⁵⁶⁷⁸⁹\s,⁻\-–—]+$/;
+const HAS_DIGIT_RE = /[0-9⁰¹²³⁴⁵⁶⁷⁸⁹]/;
+const BRACKET_CITATION_RE = /\[([^[\]]{1,80})\]/g;
+
+function clamp01(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(1, v));
+}
+
+function itemVisualBox(it: TableViewportTextItem): { top: number; bottom: number; height: number } {
+  const h = Number.isFinite(it.height) && it.height > 0 ? it.height : 0;
+  const top = it.y - h * 0.92;
+  const height = Math.max(h * 1.15, 8);
+  return { top, bottom: top + height, height };
+}
+
+export function extractTableCitationHotspots(
+  input: ExtractTableCitationHotspotsInput
+): TableCitationHotspot[] {
+  const { tableRect, items } = input;
+  if (
+    !tableRect ||
+    !Number.isFinite(tableRect.width) ||
+    !Number.isFinite(tableRect.height) ||
+    tableRect.width <= 0 ||
+    tableRect.height <= 0 ||
+    !items.length
+  ) {
+    return [];
+  }
+
+  const xMin = tableRect.x - 4;
+  const xMax = tableRect.x + tableRect.width + 4;
+  const yMin = tableRect.y - 2;
+  const yMax = tableRect.y + tableRect.height + 2;
+
+  const inside: TableViewportTextItem[] = [];
+  for (const it of items) {
+    if (!it.str || !Number.isFinite(it.x) || !Number.isFinite(it.y)) continue;
+    const w = Number.isFinite(it.width) && it.width > 0 ? it.width : 0;
+    const cx = it.x + w / 2;
+    const { top } = itemVisualBox(it);
+    if (cx >= xMin && cx <= xMax && it.y >= yMin && top <= yMax) {
+      inside.push({
+        str: it.str,
+        x: it.x,
+        y: it.y,
+        width: w,
+        height: Number.isFinite(it.height) && it.height > 0 ? it.height : 0,
+      });
+    }
+  }
+  if (inside.length === 0) return [];
+
+  // Cluster items into visual lines by viewport baseline Y
+  inside.sort((a, b) => a.y - b.y || a.x - b.x);
+  interface VisualLine {
+    baseY: number;
+    maxHeight: number;
+    items: TableViewportTextItem[];
+  }
+  const lines: VisualLine[] = [];
+  for (const it of inside) {
+    const tol = Math.max(4, Math.min(6, Math.max(it.height, 7) * 0.6));
+    let matched: VisualLine | undefined;
+    let bestDist = Infinity;
+    for (const line of lines) {
+      const lineTol = Math.max(tol, Math.min(6, line.maxHeight * 0.6));
+      const d = Math.abs(it.y - line.baseY);
+      if (d <= lineTol && d < bestDist) {
+        bestDist = d;
+        matched = line;
+      }
+    }
+    if (matched) {
+      matched.items.push(it);
+      if (it.height > matched.maxHeight) matched.maxHeight = it.height;
+    } else {
+      lines.push({ baseY: it.y, maxHeight: Math.max(it.height, 7), items: [it] });
+    }
+  }
+
+  const hotspots: TableCitationHotspot[] = [];
+
+  for (const line of lines) {
+    line.items.sort((a, b) => a.x - b.x);
+    const maxGap = Math.max(14, line.maxHeight * 2);
+
+    // Split line into contiguous horizontal chunks so separate table columns never merge
+    const chunks: TableViewportTextItem[][] = [];
+    for (const it of line.items) {
+      const prevChunk = chunks[chunks.length - 1];
+      if (!prevChunk) {
+        chunks.push([it]);
+        continue;
+      }
+      const prevItem = prevChunk[prevChunk.length - 1];
+      const gap = it.x - (prevItem.x + prevItem.width);
+      if (gap <= maxGap) {
+        prevChunk.push(it);
+      } else {
+        chunks.push([it]);
+      }
+    }
+
+    for (const chunk of chunks) {
+      interface ChunkSpan {
+        item: TableViewportTextItem;
+        clean: string;
+        start: number;
+        end: number;
+      }
+      const spans: ChunkSpan[] = [];
+      let chunkText = '';
+      for (const it of chunk) {
+        const clean = it.str.replace(CONTROL_AND_PUA_RE, '');
+        const start = chunkText.length;
+        chunkText += clean;
+        const end = chunkText.length;
+        spans.push({ item: it, clean, start, end });
+      }
+      if (!chunkText.includes('[')) continue;
+
+      BRACKET_CITATION_RE.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = BRACKET_CITATION_RE.exec(chunkText)) !== null) {
+        const inner = m[1].trim();
+        if (!inner || !NUMERIC_CITATION_INNER_RE.test(inner) || !HAS_DIGIT_RE.test(inner)) {
+          continue;
+        }
+        const keys = parseCitationKeys(inner).filter(k => {
+          const n = parseInt(k, 10);
+          return n >= 1 && n <= 9999;
+        });
+        if (keys.length === 0) continue;
+
+        const mStart = m.index;
+        const mEnd = m.index + m[0].length;
+        let boxX1 = Infinity;
+        let boxX2 = -Infinity;
+        let boxTop = Infinity;
+        let boxBottom = -Infinity;
+
+        for (const sp of spans) {
+          const isZeroWidthInside = sp.start === sp.end && sp.start > mStart && sp.start < mEnd;
+          const overlaps = sp.end > mStart && sp.start < mEnd;
+          if (!overlaps && !isZeroWidthInside) continue;
+
+          const { top, bottom } = itemVisualBox(sp.item);
+          boxTop = Math.min(boxTop, top);
+          boxBottom = Math.max(boxBottom, bottom);
+
+          if (isZeroWidthInside || sp.clean.length === 0 || (sp.start >= mStart && sp.end <= mEnd)) {
+            boxX1 = Math.min(boxX1, sp.item.x);
+            boxX2 = Math.max(boxX2, sp.item.x + sp.item.width);
+          } else {
+            const len = sp.clean.length;
+            const localStart = Math.max(0, mStart - sp.start) / len;
+            const localEnd = Math.min(len, mEnd - sp.start) / len;
+            boxX1 = Math.min(boxX1, sp.item.x + sp.item.width * localStart);
+            boxX2 = Math.max(boxX2, sp.item.x + sp.item.width * localEnd);
+          }
+        }
+
+        if (!Number.isFinite(boxX1) || !Number.isFinite(boxTop) || boxX2 <= boxX1 || boxBottom <= boxTop) {
+          continue;
+        }
+
+        const nx1 = clamp01((boxX1 - tableRect.x) / tableRect.width);
+        const ny1 = clamp01((boxTop - tableRect.y) / tableRect.height);
+        const nx2 = clamp01((boxX2 - tableRect.x) / tableRect.width);
+        const ny2 = clamp01((boxBottom - tableRect.y) / tableRect.height);
+        const nw = nx2 - nx1;
+        const nh = ny2 - ny1;
+        if (nw <= 0 || nh <= 0) continue;
+
+        hotspots.push({
+          key: keys[0],
+          keys,
+          label: `[${inner}]`,
+          x: nx1,
+          y: ny1,
+          width: nw,
+          height: nh,
+        });
+      }
+    }
+  }
+
+  return hotspots;
 }

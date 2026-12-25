@@ -1,6 +1,7 @@
 // All message types for webview ↔ extension host communication
 
 import type { LayoutProfileId, ResolvedLayoutProfileId } from '../webviews/pdfViewer/layoutProfiles';
+import type { TableCitationHotspot } from '../webviews/pdfViewer/tableRegions';
 import type {
   GlossaryEntry,
   JournalInfo,
@@ -83,6 +84,7 @@ export interface PageTextLoadedMessage {
     ruleX2?: number;
     imageDataUrl?: string;
     imageAlt?: string;
+    citationHotspots?: TableCitationHotspot[];
     /** 相对 viewport 的归一化坐标（0..1） */
     bbox?: PageParagraphBBox;
     /** 原始视口字号 / viewport.width，用于 cqw 字号换算 */
@@ -370,6 +372,7 @@ export interface SyncPageTextMessage {
     ruleX2?: number;
     imageDataUrl?: string;
     imageAlt?: string;
+    citationHotspots?: TableCitationHotspot[];
     bbox?: PageParagraphBBox;
     fontSizeRatio?: number;
   }>;
