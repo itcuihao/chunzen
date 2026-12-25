@@ -2,6 +2,7 @@
 
 import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, ImageRect, HorizontalRule, renderPageToCanvas, getPageText, extractPageGeometry } from './pdfRenderer';
 import { buildTextLayer, Paragraph, LayoutHints } from './textLayer';
+import { resolveFigureRegions } from './figureRegions';
 import {
   detectLayoutProfile,
   normalizeLayoutProfileId,
@@ -250,17 +251,27 @@ async function renderCurrentPage() {
   } else if (items.rulesExtracted === false) {
     const geometry = await extractPageGeometry(page);
     if (epoch !== renderEpoch) return;
-    items = { ...items, horizontalRules: geometry.horizontalRules, imageRects: geometry.imageRects, rulesExtracted: true };
+    items = {
+      ...items,
+      horizontalRules: geometry.horizontalRules,
+      imageRects: geometry.imageRects,
+      vectorRects: geometry.vectorRects,
+      figureFrames: geometry.figureFrames,
+      rulesExtracted: true
+    };
     pageRichContentCache.set(currentPage, items);
   }
 
-  // Scale horizontal rules and image rects for the current scale
-  const scaledImageRects: ImageRect[] = (items.imageRects || []).map(r => ({
+  // Scale horizontal rules, image rects, vector rects and figure frames for the current scale
+  const scaleRect = (r: ImageRect): ImageRect => ({
     x: r.x * scale,
     y: r.y * scale,
     width: r.width * scale,
     height: r.height * scale
-  }));
+  });
+  const scaledImageRects: ImageRect[] = (items.imageRects || []).map(scaleRect);
+  const scaledVectorRects: ImageRect[] = (items.vectorRects || []).map(scaleRect);
+  const scaledFigureFrames: ImageRect[] = (items.figureFrames || []).map(scaleRect);
   const renderedRichContent: RichTextContent = {
     ...items,
     horizontalRules: items.horizontalRules.map(r => ({
@@ -270,7 +281,9 @@ async function renderCurrentPage() {
       y: r.y * scale,
       thickness: r.thickness * scale
     })),
-    imageRects: scaledImageRects
+    imageRects: scaledImageRects,
+    vectorRects: scaledVectorRects,
+    figureFrames: scaledFigureFrames
   };
 
   const modelHints = await getLayoutHints(renderedRichContent, viewport);
@@ -282,7 +295,7 @@ async function renderCurrentPage() {
   });
   ensureParagraphHoverOverlay();
   applyRepeatedNoiseSkips(currentPage, newParagraphs, viewport.width, viewport.height);
-  injectFigureImageSnapshots(newParagraphs, viewport, scaledImageRects);
+  injectFigureImageSnapshots(newParagraphs, viewport, scaledImageRects, scaledVectorRects, scaledFigureFrames);
   injectTableImageFallback(newParagraphs, viewport, renderedRichContent.horizontalRules);
 
   currentParagraphs = newParagraphs;
@@ -1709,12 +1722,39 @@ function rectOverlapRatio(inner: Rect, outer: Rect): number {
 function injectFigureImageSnapshots(
   paragraphs: Paragraph[],
   viewport: PdfViewport,
-  imageRects: ImageRect[]
+  imageRects: ImageRect[],
+  vectorRects: ImageRect[] = [],
+  figureFrames: ImageRect[] = []
 ): void {
-  if (!imageRects || imageRects.length === 0) return;
+  if (
+    (!imageRects || imageRects.length === 0) &&
+    (!vectorRects || vectorRects.length === 0) &&
+    (!figureFrames || figureFrames.length === 0)
+  ) {
+    return;
+  }
+
+  const resolvedRects = resolveFigureRegions({
+    pageWidth: viewport.width,
+    pageHeight: viewport.height,
+    imageRects: imageRects || [],
+    vectorRects: vectorRects || [],
+    figureFrames: figureFrames || [],
+    paragraphs: paragraphs.map(p => ({
+      x: p.x,
+      y: p.y,
+      width: p.width,
+      height: p.height,
+      text: p.text,
+      skipped: p.skipped,
+      blockType: p.blockType,
+      lineMarker: p.lineMarker,
+    })),
+  });
+  if (resolvedRects.length === 0) return;
 
   const captionRegex = /^(?:fig(?:ure)?\.?|extended\s+data\s+fig(?:ure)?\.?|supplementary\s+fig(?:ure)?\.?|table|图|表)\s*[sS]?\d+/i;
-  const sortedRects = [...imageRects].sort((a, b) => a.y - b.y || a.x - b.x);
+  const sortedRects = [...resolvedRects].sort((a, b) => a.y - b.y || a.x - b.x);
   const inserted: Array<{ insertBeforeY: number; para: Paragraph }> = [];
 
   for (let i = 0; i < sortedRects.length; i++) {
@@ -1730,9 +1770,11 @@ function injectFigureImageSnapshots(
     const dataUrl = cropCanvasDataUrl(rect);
     if (!dataUrl) continue;
 
-    // Suppress stray axis labels / legend fragments that sit inside the figure bitmap
+    // Suppress stray axis labels / sub-figure markers / journal corner text that sit
+    // inside the figure bitmap, but keep Figure N titles and captions translatable.
     for (const p of paragraphs) {
       if (p.skipped || p.lineMarker) continue;
+      if (p.blockType === 'figure-caption') continue;
       const clean = p.text.replace(/<[^>]+>/g, '').trim();
       if (!clean || captionRegex.test(clean)) continue;
       const overlap = rectOverlapRatio({ x: p.x, y: p.y, width: p.width, height: p.height }, rect);

@@ -110,6 +110,10 @@ export interface RichTextContent {
   horizontalRules: HorizontalRule[];
   /** Raster/embedded figure bounding boxes detected from PDF paintImageXObject ops */
   imageRects?: ImageRect[];
+  /** Vector primitive bounding boxes detected from stroked/filled PDF paths */
+  vectorRects?: ImageRect[];
+  /** Candidate figure outer frames (large stroked rectangles) detected from PDF paths */
+  figureFrames?: ImageRect[];
   /** False when extracted with skipRules:true (e.g. background scan) */
   rulesExtracted?: boolean;
   styles?: Record<string, { fontFamily: string; ascent: number; descent: number }>;
@@ -312,16 +316,23 @@ export async function getPageText(
   const dedupedBoundaries = dedupBoundaries(paragraphBoundaries);
   const skipRules = options?.skipRules === true;
   const geometry = skipRules
-    ? { horizontalRules: [] as HorizontalRule[], imageRects: [] as ImageRect[] }
+    ? {
+        horizontalRules: [] as HorizontalRule[],
+        imageRects: [] as ImageRect[],
+        vectorRects: [] as ImageRect[],
+        figureFrames: [] as ImageRect[],
+      }
     : await extractPageGeometry(page, viewport);
-  const { horizontalRules, imageRects } = geometry;
+  const { horizontalRules, imageRects, vectorRects, figureFrames } = geometry;
 
   console.log(
     `[ChunZen] getPageText: items=${items.length}`,
     `hasStructure=${hasStructure}`,
     `boundaries=${dedupedBoundaries.length}`,
     `horizontalRules=${horizontalRules.length}`,
-    `imageRects=${imageRects.length}`
+    `imageRects=${imageRects.length}`,
+    `vectorRects=${vectorRects.length}`,
+    `figureFrames=${figureFrames.length}`
   );
 
   return {
@@ -330,6 +341,8 @@ export async function getPageText(
     hasStructure,
     horizontalRules,
     imageRects,
+    vectorRects,
+    figureFrames,
     rulesExtracted: !skipRules,
     styles: (rawContent as any).styles || {},
     commonObjs: page.commonObjs
@@ -371,34 +384,141 @@ function mergeTransform(a: number[], b: number[]): number[] {
   return pdfjs().Util.transform(a, b);
 }
 
-function mergeAdjacentImageRects(rects: ImageRect[], gap: number): ImageRect[] {
-  if (rects.length <= 1) return rects;
-  const boxes = rects.map(r => ({ x1: r.x, y1: r.y, x2: r.x + r.width, y2: r.y + r.height }));
-  let mergedAny = true;
-  while (mergedAny) {
-    mergedAny = false;
-    for (let i = 0; i < boxes.length; i++) {
-      for (let j = i + 1; j < boxes.length; j++) {
-        const a = boxes[i];
-        const b = boxes[j];
-        const overlapsX = a.x1 - gap <= b.x2 && b.x1 - gap <= a.x2;
-        const overlapsY = a.y1 - gap <= b.y2 && b.y1 - gap <= a.y2;
-        if (overlapsX && overlapsY) {
-          a.x1 = Math.min(a.x1, b.x1);
-          a.y1 = Math.min(a.y1, b.y1);
-          a.x2 = Math.max(a.x2, b.x2);
-          a.y2 = Math.max(a.y2, b.y2);
-          boxes.splice(j, 1);
-          mergedAny = true;
-          break;
+function mergeAdjacentRects(rects: ImageRect[], gap: number): ImageRect[] {
+  if (rects.length <= 1) return rects.slice();
+  const n = rects.length;
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (x: number): number => {
+    let cur = x;
+    while (parent[cur] !== cur) {
+      parent[cur] = parent[parent[cur]];
+      cur = parent[cur];
+    }
+    return cur;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  // Spatial hash keeps this linear-ish even for pages with many vector paths.
+  const cellSize = Math.max(32, gap * 4);
+  const grid = new Map<string, number[]>();
+  const key = (cx: number, cy: number) => `${cx}:${cy}`;
+  const insert = (idx: number) => {
+    const r = rects[idx];
+    const cx1 = Math.floor(r.x / cellSize);
+    const cy1 = Math.floor(r.y / cellSize);
+    const cx2 = Math.floor((r.x + r.width) / cellSize);
+    const cy2 = Math.floor((r.y + r.height) / cellSize);
+    for (let cx = cx1; cx <= cx2; cx++) {
+      for (let cy = cy1; cy <= cy2; cy++) {
+        const k = key(cx, cy);
+        const list = grid.get(k);
+        if (list) list.push(idx);
+        else grid.set(k, [idx]);
+      }
+    }
+  };
+
+  for (let i = 0; i < n; i++) {
+    const r = rects[i];
+    const x1 = r.x - gap - 1;
+    const y1 = r.y - gap - 1;
+    const x2 = r.x + r.width + gap + 1;
+    const y2 = r.y + r.height + gap + 1;
+    const cx1 = Math.floor(x1 / cellSize);
+    const cy1 = Math.floor(y1 / cellSize);
+    const cx2 = Math.floor(x2 / cellSize);
+    const cy2 = Math.floor(y2 / cellSize);
+    const seen = new Set<number>();
+    for (let cx = cx1; cx <= cx2; cx++) {
+      for (let cy = cy1; cy <= cy2; cy++) {
+        const list = grid.get(key(cx, cy));
+        if (!list) continue;
+        for (const j of list) {
+          if (seen.has(j)) continue;
+          seen.add(j);
+          const o = rects[j];
+          if (
+            r.x - gap <= o.x + o.width &&
+            o.x - gap <= r.x + r.width &&
+            r.y - gap <= o.y + o.height &&
+            o.y - gap <= r.y + r.height
+          ) {
+            union(i, j);
+          }
         }
       }
-      if (mergedAny) break;
+    }
+    insert(i);
+  }
+
+  const comps = new Map<number, { x1: number; y1: number; x2: number; y2: number }>();
+  for (let i = 0; i < n; i++) {
+    const root = find(i);
+    const r = rects[i];
+    const b = comps.get(root);
+    if (b) {
+      b.x1 = Math.min(b.x1, r.x);
+      b.y1 = Math.min(b.y1, r.y);
+      b.x2 = Math.max(b.x2, r.x + r.width);
+      b.y2 = Math.max(b.y2, r.y + r.height);
+    } else {
+      comps.set(root, { x1: r.x, y1: r.y, x2: r.x + r.width, y2: r.y + r.height });
     }
   }
-  return boxes
+  return [...comps.values()]
     .map(b => ({ x: b.x1, y: b.y1, width: b.x2 - b.x1, height: b.y2 - b.y1 }))
     .sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
+/** 从四条闭合边还原矩形框（PDF 常用 moveTo/lineTo x4 画框，constructPath 不产出 box） */
+function deriveClosedRectBox(lines: PathLine[]): PathBox | null {
+  if (lines.length < 4) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const ln of lines) {
+    if (![ln.x1, ln.y1, ln.x2, ln.y2].every(Number.isFinite)) return null;
+    minX = Math.min(minX, ln.x1, ln.x2);
+    minY = Math.min(minY, ln.y1, ln.y2);
+    maxX = Math.max(maxX, ln.x1, ln.x2);
+    maxY = Math.max(maxY, ln.y1, ln.y2);
+  }
+  const w = maxX - minX;
+  const h = maxY - minY;
+  if (w < 4 || h < 4) return null;
+  const tol = 2;
+  const eps = 0.5;
+  let top = 0;
+  let bottom = 0;
+  let left = 0;
+  let right = 0;
+  for (const ln of lines) {
+    const dx = Math.abs(ln.x2 - ln.x1);
+    const dy = Math.abs(ln.y2 - ln.y1);
+    if (dy <= tol && dx >= eps) {
+      const y = (ln.y1 + ln.y2) / 2;
+      if (Math.abs(y - minY) <= tol) top += dx;
+      else if (Math.abs(y - maxY) <= tol) bottom += dx;
+      else return null;
+    } else if (dx <= tol && dy >= eps) {
+      const x = (ln.x1 + ln.x2) / 2;
+      if (Math.abs(x - minX) <= tol) left += dy;
+      else if (Math.abs(x - maxX) <= tol) right += dy;
+      else return null;
+    } else {
+      return null;
+    }
+  }
+  if (top >= w - tol && bottom >= w - tol && left >= h - tol && right >= h - tol) {
+    return { minX, minY, maxX, maxY };
+  }
+  return null;
 }
 
 export async function extractHorizontalRules(page: PdfPage, viewport?: PdfViewport): Promise<HorizontalRule[]> {
@@ -406,18 +526,26 @@ export async function extractHorizontalRules(page: PdfPage, viewport?: PdfViewpo
   return horizontalRules;
 }
 
+export interface PageGeometry {
+  horizontalRules: HorizontalRule[];
+  imageRects: ImageRect[];
+  vectorRects: ImageRect[];
+  figureFrames: ImageRect[];
+}
+
 export async function extractPageGeometry(
   page: PdfPage,
   viewport?: PdfViewport
-): Promise<{ horizontalRules: HorizontalRule[]; imageRects: ImageRect[] }> {
+): Promise<PageGeometry> {
+  const empty: PageGeometry = { horizontalRules: [], imageRects: [], vectorRects: [], figureFrames: [] };
   let operatorList: OperatorList | null = null;
   try {
     operatorList = await page.getOperatorList();
   } catch {
-    return { horizontalRules: [], imageRects: [] };
+    return empty;
   }
   if (!operatorList || !Array.isArray(operatorList.fnArray) || !Array.isArray(operatorList.argsArray)) {
-    return { horizontalRules: [], imageRects: [] };
+    return empty;
   }
 
   const localViewport = viewport || page.getViewport({ scale: 1 });
@@ -451,8 +579,38 @@ export async function extractPageGeometry(
   let pendingBoxes: PathBox[] = [];
   const candidates: Array<{ x1: number; x2: number; y: number; thickness: number }> = [];
   const rawImageRects: ImageRect[] = [];
+  const rawVectorRects: ImageRect[] = [];
+  const rawFigureFrames: ImageRect[] = [];
 
-  const flushPath = (strokeLike: boolean) => {
+  const boxToRect = (box: PathBox): ImageRect => {
+    const minX = Math.max(0, Math.min(localViewport.width, Math.min(box.minX, box.maxX)));
+    const maxX = Math.max(0, Math.min(localViewport.width, Math.max(box.minX, box.maxX)));
+    const minY = Math.max(0, Math.min(localViewport.height, Math.min(box.minY, box.maxY)));
+    const maxY = Math.max(0, Math.min(localViewport.height, Math.max(box.minY, box.maxY)));
+    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  };
+
+  const flushPath = (strokeLike: boolean, isFill = false) => {
+    if (strokeLike || isFill) {
+      const boxes = [...pendingBoxes];
+      const closedBox = deriveClosedRectBox(pendingLines);
+      if (closedBox) boxes.push(closedBox);
+      for (const box of boxes) {
+        const rect = boxToRect(box);
+        if (rect.width < 4 || rect.height < 4) continue;
+        // Full-page background / border is not a figure primitive.
+        if (rect.width > localViewport.width * 0.92 && rect.height > localViewport.height * 0.90) continue;
+        if (
+          strokeLike &&
+          rect.width >= localViewport.width * 0.28 &&
+          rect.height >= localViewport.height * 0.08
+        ) {
+          rawFigureFrames.push(rect);
+        }
+        const isThinRule = rect.height <= 3 && rect.width > localViewport.width * 0.25;
+        if (!isThinRule) rawVectorRects.push(rect);
+      }
+    }
     if (!strokeLike) {
       pendingLines = [];
       pendingBoxes = [];
@@ -536,9 +694,10 @@ export async function extractPageGeometry(
       const maxY = Math.min(localViewport.height, Math.max(...pts.map(p => p[1])));
       const w = maxX - minX;
       const h = maxY - minY;
-      // Exclude tiny icons/logos and full-page scanned backgrounds
-      const isTooSmall = w < localViewport.width * 0.16 || h < localViewport.height * 0.06;
-      const isFullPageBg = w > localViewport.width * 0.96 && h > localViewport.height * 0.96;
+      // Keep small sub-figures here; figureRegions.ts handles clustering and final size filtering.
+      // Still exclude tiny icons/logos and full-page scanned backgrounds.
+      const isTooSmall = w < localViewport.width * 0.03 || h < localViewport.height * 0.02;
+      const isFullPageBg = w > localViewport.width * 0.94 && h > localViewport.height * 0.94;
       if (Number.isFinite(w) && Number.isFinite(h) && !isTooSmall && !isFullPageBg) {
         rawImageRects.push({ x: minX, y: minY, width: w, height: h });
       }
@@ -553,8 +712,18 @@ export async function extractPageGeometry(
       // 后面不再跟独立的 stroke 算子，所以必须在这里立即冲刷。
       // 3.x 的 args[0] 是算子数组，不会命中这个分支。
       const embeddedOp = isDrawOpsShape(args) ? Number((args as unknown[])[0]) : NaN;
-      if (Number.isFinite(embeddedOp) && isStrokeLikeOp(embeddedOp, OPS)) {
-        flushPath(true);
+      if (Number.isFinite(embeddedOp)) {
+        if (isStrokeLikeOp(embeddedOp, OPS)) {
+          flushPath(true);
+        } else if (
+          (fillCode !== undefined && embeddedOp === fillCode) ||
+          (eoFillCode !== undefined && embeddedOp === eoFillCode)
+        ) {
+          flushPath(false, true);
+        } else {
+          // clip / endPath / other non-painting consumer: discard pending path
+          flushPath(false, false);
+        }
       }
       continue;
     }
@@ -564,14 +733,16 @@ export async function extractPageGeometry(
       continue;
     }
 
-    const consumesPath =
-      (endPathCode !== undefined && fn === endPathCode) ||
+    const isFillOp =
       (fillCode !== undefined && fn === fillCode) ||
-      (eoFillCode !== undefined && fn === eoFillCode) ||
+      (eoFillCode !== undefined && fn === eoFillCode);
+    const consumesPath =
+      isFillOp ||
+      (endPathCode !== undefined && fn === endPathCode) ||
       (clipCode !== undefined && fn === clipCode) ||
       (eoClipCode !== undefined && fn === eoClipCode);
     if (consumesPath) {
-      flushPath(false);
+      flushPath(false, isFillOp);
     }
   }
 
@@ -607,6 +778,8 @@ export async function extractPageGeometry(
   }
 
   const horizontalRules = merged.filter(r => (r.x2 - r.x1) >= localViewport.width * 0.25);
-  const imageRects = mergeAdjacentImageRects(rawImageRects, 12);
-  return { horizontalRules, imageRects };
+  const imageRects = mergeAdjacentRects(rawImageRects, 12);
+  const vectorRects = mergeAdjacentRects(rawVectorRects, 6);
+  const figureFrames = mergeAdjacentRects(rawFigureFrames, 6);
+  return { horizontalRules, imageRects, vectorRects, figureFrames };
 }
