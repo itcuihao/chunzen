@@ -920,6 +920,13 @@ export const TranslationTab: FunctionComponent = () => {
         </figure>
       );
     }
+    if (para.blockType === 'authors' && para.text.trim()) {
+      return (
+        <p key={para.id} className="font-serif text-[11px] text-center leading-[1.5] text-secondary-foreground/80 mb-3">
+          {renderEnglishParagraph(para)}
+        </p>
+      );
+    }
     if (para.skipped) {
       if (isCollapsibleNoiseSkip(para)) return null;
       const h = Math.max(4, Math.min(220, para.height || para.fontSize || 12));
@@ -941,6 +948,13 @@ export const TranslationTab: FunctionComponent = () => {
         <figure key={para.id} className="mb-4">
           <img src={para.imageDataUrl} alt={para.imageAlt || 'table image'} className="w-full rounded border border-border/40 shadow-sm" />
         </figure>
+      );
+    }
+    if (para.blockType === 'authors' && para.text.trim()) {
+      return (
+        <p key={para.id} className="font-serif text-[11px] text-center leading-[1.5] text-secondary-foreground/80 mb-3">
+          {renderEnglishParagraph(para)}
+        </p>
       );
     }
     if (para.skipped) {
@@ -986,6 +1000,13 @@ export const TranslationTab: FunctionComponent = () => {
         <figure key={para.id} className="mb-4">
           <img src={para.imageDataUrl} alt={para.imageAlt || 'table image'} className="w-full rounded border border-border/40 shadow-sm" />
         </figure>
+      );
+    }
+    if (para.blockType === 'authors' && para.text.trim()) {
+      return (
+        <p key={para.id} className="font-serif text-[11px] text-left leading-[1.5] text-secondary-foreground/80 mb-2">
+          {renderEnglishParagraph(para)}
+        </p>
       );
     }
     if (para.skipped) {

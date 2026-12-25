@@ -927,13 +927,13 @@ export function buildTextLayer(
     const lowerText = text.toLowerCase();
     const isHeaderOrMetadataCandidate =
       lowerText.includes('sciencedirect') ||
-      lowerText.includes('article') ||
+      /^(?:research\s+|original\s+|review\s+|mini-?review\s+)?articles?$/i.test(text) ||
       lowerText.includes('consensus statement') ||
       lowerText.includes('check for updates') ||
       lowerText.includes('downloaded') ||
       lowerText.includes('http') ||
-      lowerText.includes('volume') ||
-      lowerText.includes('issue') ||
+      /\b(?:vol\.|volume)\s*\d+/i.test(text) ||
+      /\bissue\s*\d+/i.test(text) ||
       lowerText.includes('copyright') ||
       lowerText.includes('©') ||
       lowerText.includes('issn');
@@ -1002,9 +1002,9 @@ export function buildTextLayer(
           lowerText.includes('creative commons') ||
           lowerText.includes('license');
 
-        if (isMetadata) {
+        if (isMetadata || isAffiliationOrFootnote) {
           p.blockType = 'header';
-        } else if (isAffiliationOrFootnote || isLikelyAuthorList(text)) {
+        } else if (isLikelyAuthorList(text)) {
           p.blockType = 'authors';
         } else {
           // Subtitle or Abstract/Summary in the top region

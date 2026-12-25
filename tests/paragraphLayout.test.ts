@@ -28,10 +28,14 @@ test('isHeadingContinuation: 前一段以句末标点结束、非标题、被跳
   assert.equal(isHeadingContinuation(undefined, heading('Next')), false);
 });
 
-test('isCollapsibleNoiseSkip: 仅水印/链接/重复噪声/表格图片类跳过可折叠', () => {
+test('isCollapsibleNoiseSkip: 水印/链接/重复噪声/表格图片/页眉元数据类跳过可折叠', () => {
   assert.equal(isCollapsibleNoiseSkip(para({ id: 'a', skipped: true, skipReason: 'Watermark' })), true);
   assert.equal(isCollapsibleNoiseSkip(para({ id: 'a', skipped: true, skipReason: 'table-image' })), true);
+  assert.equal(isCollapsibleNoiseSkip(para({ id: 'a', skipped: true, skipReason: 'header-or-authors' })), true);
+  assert.equal(isCollapsibleNoiseSkip(para({ id: 'a', skipped: true, skipReason: 'edge-metadata' })), true);
+  assert.equal(isCollapsibleNoiseSkip(para({ id: 'a', skipped: true, skipReason: 'top-metadata' })), true);
   assert.equal(isCollapsibleNoiseSkip(para({ id: 'a', skipped: true, skipReason: 'header' })), false);
+  assert.equal(isCollapsibleNoiseSkip(para({ id: 'a', skipped: true, skipReason: 'unknown-reason' })), false);
   assert.equal(isCollapsibleNoiseSkip(para({ id: 'a', skipped: false, skipReason: 'watermark' })), false);
   assert.equal(isCollapsibleNoiseSkip(undefined), false);
 });

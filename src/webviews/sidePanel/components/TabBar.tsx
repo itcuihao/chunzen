@@ -13,11 +13,17 @@ const tabs: Array<{ id: TabId; labelKey: MessageKey }> = [
 export const TabBar: FunctionComponent = () => {
   const activeTab = useStore((state) => state.activeTab);
   const setActiveTab = useStore((state) => state.setActiveTab);
+  const breadcrumbsEnabled = useStore((state) => state.breadcrumbsEnabled);
   const { t } = useI18n();
 
   return (
     <nav
-      className="flex items-center justify-between border-b border-border bg-background px-3 h-[44px] flex-shrink-0 z-10 shadow-sm box-border"
+      className="flex items-center justify-between border-b border-border bg-background px-3 flex-shrink-0 z-10 shadow-sm"
+      style={{
+        boxSizing: 'border-box',
+        height: breadcrumbsEnabled ? '66px' : '44px',
+        paddingTop: breadcrumbsEnabled ? '22px' : '0px'
+      }}
     >
       <div className="flex gap-1">
         {tabs.map((tab) => {

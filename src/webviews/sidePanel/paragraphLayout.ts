@@ -140,7 +140,10 @@ export function isCollapsibleNoiseSkip(para: AnnotatedPara | undefined): boolean
     || reason.includes('http')
     || reason.includes('repeated-noise')
     || reason.includes('table-image')
-    || reason.includes('figure-image');
+    || reason.includes('figure-image')
+    || reason.includes('header-or-authors')
+    || reason.includes('edge-metadata')
+    || reason.includes('top-metadata');
 }
 
 export function previousSemanticParagraph(paragraphs: AnnotatedPara[], index: number): AnnotatedPara | undefined {

@@ -46,14 +46,19 @@ test('breadcrumbs: 宿主读取并监听 breadcrumbs.enabled，经 init-state �
   assert.ok(!/handleExternalTargetLanguageChange|syncUiLanguageState|trimCache|clearCache/.test(branchBody));
 });
 
-test('breadcrumbs: 侧边栏 store/App 保持状态同步，TabBar 固定 44px 与左侧 PDF 工具栏对齐', () => {
+test('breadcrumbs: 侧边栏 store/App 保持状态同步，TabBar 按 breadcrumbsEnabled 动态补偿 22px/66px', () => {
   assert.match(store, /breadcrumbsEnabled:\s*boolean/);
-  assert.match(store, /breadcrumbsEnabled:\s*false/);
+  assert.match(store, /breadcrumbsEnabled:\s*true/);
+  assert.ok(!/breadcrumbsEnabled:\s*false/.test(store), 'breadcrumbsEnabled 初始值应与 VS Code 默认值 true 一致');
   assert.match(store, /setBreadcrumbsEnabled/);
   assert.match(app, /case 'breadcrumbs-changed':\s*\n\s*setBreadcrumbsEnabled\(msg\.enabled\)/);
   assert.match(app, /msg\.breadcrumbsEnabled/);
-  assert.match(tabBar, /h-\[44px\]/);
-  assert.ok(!/22px/.test(tabBar), 'CustomEditor 无面包屑栏，TabBar 不应额外加 22px paddingTop');
+  // TabBar 重新读取 store.breadcrumbsEnabled，开启时总高 66px（22px paddingTop + 44px 导航区），关闭时 44px
+  assert.match(tabBar, /const breadcrumbsEnabled = useStore\(\(state\) => state\.breadcrumbsEnabled\)/);
+  assert.ok(!/h-\[44px\]/.test(tabBar), 'TabBar 不应再写死 h-[44px]');
+  assert.match(tabBar, /boxSizing:\s*'border-box'/);
+  assert.match(tabBar, /height:\s*breadcrumbsEnabled \? '66px' : '44px'/);
+  assert.match(tabBar, /paddingTop:\s*breadcrumbsEnabled \? '22px' : '0px'/);
 });
 
 test('compact-bilingual: 翻译页收紧间距、卡片 p-4、单行控件、去掉装饰英文页眉', () => {
@@ -113,8 +118,14 @@ test('hover: 悬停只同步高亮，不触发 scrollIntoView；点击段落才�
   assert.match(app, /msg\.scroll === true && msg\.id/);
   assert.match(app, /requestParagraphScroll\(msg\.id\)/);
   assert.match(translationTab, /scrollIntoView\(\{ behavior: 'smooth', block: 'center' \}\)/);
-  // 旧的悬停 nearest 滚动已移除
-  assert.ok(!/block: 'nearest'/.test(translationTab), '侧边栏不应再用 block: nearest 滚动');
+  // 段落悬停/点击联动逻辑不再用 block: 'nearest' 滚动
+  const paragraphHoverBody = translationTab.slice(
+    translationTab.indexOf('const handleParagraphHover'),
+    translationTab.indexOf('const handleParagraphClick')
+  );
+  assert.ok(paragraphHoverBody.length > 0, '缺少 handleParagraphHover');
+  assert.ok(!/block: 'nearest'/.test(paragraphHoverBody), '段落联动不应再用 block: nearest 滚动');
+  assert.ok(!/scrollIntoView/.test(paragraphHoverBody), '悬停只同步高亮，不直接触发滚动');
 
   // 宿主透传 scroll
   assert.match(sidePanel, /onPanelHoverRequested\?\.\(msg\.id, msg\.scroll\)/);

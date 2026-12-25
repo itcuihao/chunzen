@@ -289,8 +289,8 @@ export const useStore = create<PanelState>((set) => ({
   paragraphScrollRequest: null,
   requestParagraphScroll: (id) => set({ paragraphScrollRequest: { id, token: ++paragraphScrollToken } }),
 
-  // Breadcrumbs alignment initial（CustomEditor 默认无面包屑栏，默认不加顶部补偿）
-  breadcrumbsEnabled: false,
+  // Breadcrumbs alignment initial（VS Code breadcrumbs.enabled 默认 true，TabBar 预留 22px 顶部补偿）
+  breadcrumbsEnabled: true,
   setBreadcrumbsEnabled: (breadcrumbsEnabled) => set({ breadcrumbsEnabled }),
 
   // Target Language State initial
