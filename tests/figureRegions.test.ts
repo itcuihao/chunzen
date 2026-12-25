@@ -4,8 +4,15 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+if (!(globalThis as { pdfjsLib?: unknown }).pdfjsLib) {
+  (globalThis as { pdfjsLib?: unknown }).pdfjsLib = require('pdfjs-dist/legacy/build/pdf.js');
+}
 
 const { resolveFigureRegions } = await import('../src/webviews/pdfViewer/figureRegions.ts');
+const { deriveHollowRectFrameBox, extractPageGeometry } = await import('../src/webviews/pdfViewer/pdfRenderer.ts');
 
 const PAGE_W = 612;
 const PAGE_H = 792;
@@ -215,5 +222,127 @@ describe('resolveFigureRegions', () => {
     });
 
     assert.deepEqual(regions, []);
+  });
+
+  test('空心填充边框（双矩形 fill 路径）识别为 figureFrames，单实心底色框不被误判', async () => {
+    // 1) Pure helper: hollow concentric frame (outer 56.1..548.6 x 104.2..246.1, inner inset 0.5px, with 0.3px corner joins)
+    const hollowLines = [
+      // inner rectangle
+      { x1: 56.6, y1: 104.7, x2: 548.1, y2: 104.7 },
+      { x1: 548.1, y1: 104.7, x2: 548.1, y2: 245.6 },
+      { x1: 548.1, y1: 245.6, x2: 56.6, y2: 245.6 },
+      { x1: 56.6, y1: 245.6, x2: 56.6, y2: 104.7 },
+      // tiny sub-0.5px join segments
+      { x1: 548.1, y1: 245.6, x2: 548.4, y2: 245.6 },
+      { x1: 548.4, y1: 245.6, x2: 548.6, y2: 245.8 },
+      // outer rectangle
+      { x1: 56.1, y1: 104.2, x2: 548.6, y2: 104.2 },
+      { x1: 548.6, y1: 104.2, x2: 548.6, y2: 246.1 },
+      { x1: 548.6, y1: 246.1, x2: 56.1, y2: 246.1 },
+      { x1: 56.1, y1: 246.1, x2: 56.1, y2: 104.2 },
+    ];
+    const hollowBox = deriveHollowRectFrameBox(hollowLines);
+    assert.ok(hollowBox, '应识别空心双矩形框');
+    assert.ok(Math.abs((hollowBox!.maxX - hollowBox!.minX) - 492.5) < 0.2);
+    assert.ok(Math.abs((hollowBox!.maxY - hollowBox!.minY) - 141.9) < 0.2);
+
+    // Single solid rect lines must not be recognized as hollow frame
+    const solidLines = [
+      { x1: 60.9, y1: 380.5, x2: 301.2, y2: 380.5 },
+      { x1: 301.2, y1: 380.5, x2: 301.2, y2: 510.7 },
+      { x1: 301.2, y1: 510.7, x2: 60.9, y2: 510.7 },
+      { x1: 60.9, y1: 510.7, x2: 60.9, y2: 380.5 },
+    ];
+    assert.equal(deriveHollowRectFrameBox(solidLines), null);
+
+    // 2) End-to-end extractPageGeometry with fill OPS
+    const OPS = (globalThis as { pdfjsLib: { OPS: Record<string, number> } }).pdfjsLib.OPS;
+    const hollowOps = [
+      OPS.moveTo, OPS.lineTo, OPS.lineTo, OPS.lineTo, OPS.lineTo,
+      OPS.moveTo, OPS.lineTo, OPS.lineTo, OPS.lineTo, OPS.lineTo,
+    ];
+    // Viewport transform flips y: pdfY = 792 - screenY
+    const hollowData = [
+      56.6, 792 - 104.7, 548.1, 792 - 104.7, 548.1, 792 - 245.6, 56.6, 792 - 245.6, 56.6, 792 - 104.7,
+      56.1, 792 - 104.2, 548.6, 792 - 104.2, 548.6, 792 - 246.1, 56.1, 792 - 246.1, 56.1, 792 - 104.2,
+    ];
+    const fakePage = {
+      getViewport({ scale }: { scale: number }) {
+        return { width: PAGE_W * scale, height: PAGE_H * scale, scale, transform: [scale, 0, 0, -scale, 0, PAGE_H * scale] };
+      },
+      async getTextContent() { return { items: [] }; },
+      async getOperatorList() {
+        return {
+          fnArray: [
+            OPS.constructPath, OPS.fill,
+            OPS.constructPath, OPS.fill,
+          ],
+          argsArray: [
+            // Hollow double-rect fill frame
+            [hollowOps, hollowData, [56.1, 548.6, 792 - 246.1, 792 - 104.2]],
+            // Solid single-rect fill metadata box
+            [[OPS.rectangle], [60.9, 792 - 510.7, 240.3, 130.3], [60.9, 301.2, 792 - 510.7, 792 - 380.5]],
+          ],
+        };
+      },
+    };
+    const geom = await extractPageGeometry(fakePage);
+    assert.equal(geom.figureFrames.length, 1);
+    assert.ok(Math.abs(geom.figureFrames[0].width - 492.5) < 1);
+    assert.ok(Math.abs(geom.figureFrames[0].height - 141.9) < 1);
+  });
+
+  test('脏 vectorRect（覆盖正文）不得通过 mergeAllowed 吞并相邻干净 imageRect', () => {
+    const cleanImage = { x: 220, y: 110, width: 140, height: 110 };
+    const dirtyVector = { x: 60, y: 205, width: 490, height: 320 };
+    const paragraphs = [
+      captionPara(60, 90, 80, 16, 'Figure 1'),
+      bodyPara(60, 260, 490, 140),
+    ];
+
+    const regions = resolveFigureRegions({
+      pageWidth: PAGE_W,
+      pageHeight: PAGE_H,
+      imageRects: [cleanImage],
+      vectorRects: [dirtyVector],
+      figureFrames: [],
+      paragraphs,
+    });
+
+    assert.equal(regions.length, 1);
+    assert.deepEqual(regions[0], cleanImage);
+  });
+
+  test('第 1 页顶部窄页眉 Logo 过滤，且顶部正常大幅插图不被误杀', () => {
+    const headerLogos = [
+      { x: 453.5, y: 24.7, width: 104.6, height: 43.9 },
+      { x: 501.4, y: 90.2, width: 25.8, height: 25.8 },
+    ];
+    const page1Paragraphs = [
+      { x: 60.9, y: 96.1, width: 298.4, height: 32.8, text: 'circRNAs in Cancer', blockType: 'title' },
+      bodyPara(60.9, 151.0, 240, 140),
+    ];
+
+    const logoOnlyRegions = resolveFigureRegions({
+      pageWidth: PAGE_W,
+      pageHeight: PAGE_H,
+      imageRects: headerLogos,
+      vectorRects: [],
+      figureFrames: [],
+      paragraphs: page1Paragraphs,
+    });
+    assert.deepEqual(logoOnlyRegions, []);
+
+    const largeTopFigure = { x: 60, y: 45, width: 320, height: 140 };
+    const topFigureRegions = resolveFigureRegions({
+      pageWidth: PAGE_W,
+      pageHeight: PAGE_H,
+      imageRects: [...headerLogos, largeTopFigure],
+      vectorRects: [],
+      figureFrames: [],
+      paragraphs: page1Paragraphs,
+    });
+    assert.equal(topFigureRegions.length, 1);
+    assert.deepEqual(topFigureRegions[0], largeTopFigure);
   });
 });

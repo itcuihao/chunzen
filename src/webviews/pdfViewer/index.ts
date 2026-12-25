@@ -1829,14 +1829,17 @@ function injectFigureImageSnapshots(
     // Suppress stray axis labels / sub-figure markers / journal corner text that sit
     // inside the figure bitmap, but keep Figure N titles and captions translatable.
     for (const p of paragraphs) {
-      if (p.skipped || p.lineMarker) continue;
+      if (p.lineMarker) continue;
       if (p.blockType === 'figure-caption') continue;
       const clean = p.text.replace(/<[^>]+>/g, '').trim();
       if (!clean || captionRegex.test(clean)) continue;
       const overlap = rectOverlapRatio({ x: p.x, y: p.y, width: p.width, height: p.height }, rect);
-      if (overlap >= 0.65) {
+      if (overlap >= 0.55) {
         p.skipped = true;
         p.skipReason = 'figure-image-replaced';
+        if (p.blockType === 'authors' || p.blockType === 'title') {
+          p.blockType = 'figure';
+        }
       }
     }
 

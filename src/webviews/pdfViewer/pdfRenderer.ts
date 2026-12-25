@@ -501,6 +501,7 @@ function deriveClosedRectBox(lines: PathLine[]): PathBox | null {
   for (const ln of lines) {
     const dx = Math.abs(ln.x2 - ln.x1);
     const dy = Math.abs(ln.y2 - ln.y1);
+    if (dx < eps && dy < eps) continue;
     if (dy <= tol && dx >= eps) {
       const y = (ln.y1 + ln.y2) / 2;
       if (Math.abs(y - minY) <= tol) top += dx;
@@ -517,6 +518,121 @@ function deriveClosedRectBox(lines: PathLine[]): PathBox | null {
   }
   if (top >= w - tol && bottom >= w - tol && left >= h - tol && right >= h - tol) {
     return { minX, minY, maxX, maxY };
+  }
+  return null;
+}
+
+/**
+ * Recognizes hollow concentric rectangular frames drawn as filled borders
+ * (e.g. Elsevier figure frames: 16 moveTo/lineTo segments forming an outer
+ * rectangle and a slightly inset inner rectangle with border thickness <= 6px).
+ */
+export function deriveHollowRectFrameBox(
+  lines: PathLine[],
+  maxBorderThickness = 6
+): PathBox | null {
+  if (lines.length < 8) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const ln of lines) {
+    if (![ln.x1, ln.y1, ln.x2, ln.y2].every(Number.isFinite)) return null;
+    minX = Math.min(minX, ln.x1, ln.x2);
+    minY = Math.min(minY, ln.y1, ln.y2);
+    maxX = Math.max(maxX, ln.x1, ln.x2);
+    maxY = Math.max(maxY, ln.y1, ln.y2);
+  }
+  const w = maxX - minX;
+  const h = maxY - minY;
+  if (w < 20 || h < 20 || w <= maxBorderThickness * 3 || h <= maxBorderThickness * 3) return null;
+
+  const tol = 2;
+  const eps = 0.5;
+  let topSum = 0;
+  let bottomSum = 0;
+  let leftSum = 0;
+  let rightSum = 0;
+  const topYs: number[] = [];
+  const bottomYs: number[] = [];
+  const leftXs: number[] = [];
+  const rightXs: number[] = [];
+
+  for (const ln of lines) {
+    const dx = Math.abs(ln.x2 - ln.x1);
+    const dy = Math.abs(ln.y2 - ln.y1);
+    if (dx < eps && dy < eps) continue;
+    if (dy <= tol && dx >= eps) {
+      const y = (ln.y1 + ln.y2) / 2;
+      if (y - minY <= maxBorderThickness) {
+        topSum += dx;
+        topYs.push(y);
+      } else if (maxY - y <= maxBorderThickness) {
+        bottomSum += dx;
+        bottomYs.push(y);
+      } else {
+        return null;
+      }
+    } else if (dx <= tol && dy >= eps) {
+      const x = (ln.x1 + ln.x2) / 2;
+      if (x - minX <= maxBorderThickness) {
+        leftSum += dy;
+        leftXs.push(x);
+      } else if (maxX - x <= maxBorderThickness) {
+        rightSum += dy;
+        rightXs.push(x);
+      } else {
+        return null;
+      }
+    } else {
+      return null;
+    }
+  }
+
+  const hasOuterAndInner = (vals: number[]): boolean => {
+    if (vals.length < 2) return false;
+    const span = Math.max(...vals) - Math.min(...vals);
+    return span >= 0.05 && span <= maxBorderThickness;
+  };
+
+  if (
+    topSum >= w * 1.65 &&
+    bottomSum >= w * 1.65 &&
+    leftSum >= h * 1.65 &&
+    rightSum >= h * 1.65 &&
+    hasOuterAndInner(topYs) &&
+    hasOuterAndInner(bottomYs) &&
+    hasOuterAndInner(leftXs) &&
+    hasOuterAndInner(rightXs)
+  ) {
+    return { minX, minY, maxX, maxY };
+  }
+  return null;
+}
+
+function deriveConcentricBoxesFrame(boxes: PathBox[], maxBorderThickness = 6): PathBox | null {
+  if (boxes.length < 2) return null;
+  for (let i = 0; i < boxes.length; i++) {
+    const outer = boxes[i];
+    const ow = outer.maxX - outer.minX;
+    const oh = outer.maxY - outer.minY;
+    if (ow < 20 || oh < 20) continue;
+    for (let j = 0; j < boxes.length; j++) {
+      if (i === j) continue;
+      const inner = boxes[j];
+      const dL = inner.minX - outer.minX;
+      const dR = outer.maxX - inner.maxX;
+      const dT = inner.minY - outer.minY;
+      const dB = outer.maxY - inner.maxY;
+      if (
+        dL >= 0.05 && dL <= maxBorderThickness &&
+        dR >= 0.05 && dR <= maxBorderThickness &&
+        dT >= 0.05 && dT <= maxBorderThickness &&
+        dB >= 0.05 && dB <= maxBorderThickness
+      ) {
+        return outer;
+      }
+    }
   }
   return null;
 }
@@ -577,6 +693,7 @@ export async function extractPageGeometry(
 
   let pendingLines: PathLine[] = [];
   let pendingBoxes: PathBox[] = [];
+  let pendingVectorBoxes: PathBox[] = [];
   const candidates: Array<{ x1: number; x2: number; y: number; thickness: number }> = [];
   const rawImageRects: ImageRect[] = [];
   const rawVectorRects: ImageRect[] = [];
@@ -592,28 +709,51 @@ export async function extractPageGeometry(
 
   const flushPath = (strokeLike: boolean, isFill = false) => {
     if (strokeLike || isFill) {
-      const boxes = [...pendingBoxes];
+      const boxes = [...pendingVectorBoxes];
       const closedBox = deriveClosedRectBox(pendingLines);
+      const hollowBox = deriveHollowRectFrameBox(pendingLines);
       if (closedBox) boxes.push(closedBox);
+      if (hollowBox) boxes.push(hollowBox);
+      const isFrameSized = (rect: ImageRect) =>
+        rect.width >= localViewport.width * 0.28 &&
+        rect.height >= localViewport.height * 0.08 &&
+        !(rect.width > localViewport.width * 0.92 && rect.height > localViewport.height * 0.90);
+
       for (const box of boxes) {
         const rect = boxToRect(box);
         if (rect.width < 4 || rect.height < 4) continue;
         // Full-page background / border is not a figure primitive.
         if (rect.width > localViewport.width * 0.92 && rect.height > localViewport.height * 0.90) continue;
-        if (
-          strokeLike &&
-          rect.width >= localViewport.width * 0.28 &&
-          rect.height >= localViewport.height * 0.08
-        ) {
+        // Skip page-spanning / cross-column path bboxes that would swallow all vectors on the page.
+        if (rect.height > localViewport.height * 0.65 && rect.width > localViewport.width * 0.75) continue;
+        if (strokeLike && isFrameSized(rect)) {
           rawFigureFrames.push(rect);
         }
         const isThinRule = rect.height <= 3 && rect.width > localViewport.width * 0.25;
         if (!isThinRule) rawVectorRects.push(rect);
       }
+
+      if (!strokeLike) {
+        if (hollowBox) {
+          const hollowRect = boxToRect(hollowBox);
+          if (isFrameSized(hollowRect)) {
+            rawFigureFrames.push(hollowRect);
+          }
+        } else if (isFill) {
+          const concentricBox = deriveConcentricBoxesFrame(pendingVectorBoxes);
+          if (concentricBox) {
+            const concentricRect = boxToRect(concentricBox);
+            if (isFrameSized(concentricRect)) {
+              rawFigureFrames.push(concentricRect);
+            }
+          }
+        }
+      }
     }
     if (!strokeLike) {
       pendingLines = [];
       pendingBoxes = [];
+      pendingVectorBoxes = [];
       return;
     }
 
@@ -648,6 +788,7 @@ export async function extractPageGeometry(
     candidates.push(...lineCandidates, ...boxCandidates);
     pendingLines = [];
     pendingBoxes = [];
+    pendingVectorBoxes = [];
   };
 
   for (let i = 0; i < operatorList.fnArray.length; i++) {
@@ -708,6 +849,21 @@ export async function extractPageGeometry(
       const extracted = extractPathLines(args, ctm, viewportTransform, OPS);
       pendingLines.push(...extracted.lines);
       pendingBoxes.push(...extracted.boxes);
+      // In PDF.js 3.x, args[2] (minMax) is [minX, maxX, minY, maxY] rather than
+      // [minX, minY, maxX, maxY], which inflates vector bboxes across the page.
+      let vectorBoxes = extracted.boxes;
+      if (!isDrawOpsShape(args) && Array.isArray(args) && args.length >= 3) {
+        const mm = toNumberArray(args[2]);
+        if (mm.length >= 4 && mm[0] <= mm[1] && mm[2] <= mm[3]) {
+          vectorBoxes = extractPathLines(
+            [args[0], args[1], [mm[0], mm[2], mm[1], mm[3]]],
+            ctm,
+            viewportTransform,
+            OPS
+          ).boxes;
+        }
+      }
+      pendingVectorBoxes.push(...vectorBoxes);
       // PDF.js 4.x+ 把绘制算子合进了 constructPath 自身（args[0] 为 stroke/closeStroke 等），
       // 后面不再跟独立的 stroke 算子，所以必须在这里立即冲刷。
       // 3.x 的 args[0] 是算子数组，不会命中这个分支。

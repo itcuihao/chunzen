@@ -119,7 +119,11 @@ function isRegularBodyParagraph(p: FigureRegionParagraph): boolean {
   const clean = stripTags(p.text);
   if (!clean) return false;
   if (FIGURE_ANCHOR_RE.test(clean) || TABLE_ANCHOR_RE.test(clean)) return false;
-  if (clean.length >= 90) return true;
+  if (clean.length >= 90) {
+    // Reject single-line diagram/axis label rows that happen to exceed 90 chars without prose punctuation.
+    const hasSentencePunct = /[.!?。！？]/.test(clean);
+    return p.height >= 18 || hasSentencePunct;
+  }
   // Multi-line narrative prose without reaching the char threshold.
   return clean.length >= 50 && p.height >= 36;
 }
@@ -166,15 +170,28 @@ function clusterGap(a: Box, b: Box): { dx: number; dy: number; dist: number } {
   return { dx, dy, dist: dx + dy };
 }
 
-function mergeAllowed(a: Box, b: Box, merged: Box, bodyBoxes: Box[]): boolean {
-  for (const bp of bodyBoxes) {
-    if (innerOverlapRatio(bp, merged) >= 0.5) {
-      const inA = innerOverlapRatio(bp, a) >= 0.5;
-      const inB = innerOverlapRatio(bp, b) >= 0.5;
-      if (!inA && !inB) return false;
-    }
-  }
-  return true;
+function mergeAllowed(_a: Box, _b: Box, merged: Box, bodyBoxes: Box[]): boolean {
+  return !containsBodyParagraph(merged, bodyBoxes);
+}
+
+function isTopHeaderLogoRegion(
+  rect: ImageRect,
+  pageWidth: number,
+  pageHeight: number,
+  titleTopY: number | null,
+  anchorBoxes: Array<Anchor & { box: Box }>,
+  maxAnchorDist: number
+): boolean {
+  if (rect.width >= pageWidth * 0.30 || rect.height >= pageHeight * 0.14) return false;
+  if (rect.width >= pageWidth * 0.25) return false;
+  const box = rectToBox(rect);
+  const nearFigureAnchor = anchorBoxes.some(
+    a => a.kind === 'figure' && anchorDistance(box, a.box, pageWidth) <= maxAnchorDist
+  );
+  if (nearFigureAnchor) return false;
+  const inTopMargin = rect.y + rect.height <= pageHeight * 0.16;
+  const aboveTitle = titleTopY !== null && rect.y + rect.height <= titleTopY + 2;
+  return inTopMargin || aboveTitle;
 }
 
 function clusterRects(items: ClusterItem[], bodyBoxes: Box[], pageWidth: number, pageHeight: number): Cluster[] {
@@ -246,6 +263,8 @@ export function resolveFigureRegions(input: ResolveFigureRegionsInput): ImageRec
   const bodyBoxes = paragraphs.filter(isRegularBodyParagraph).map(p => rectToBox(p));
   const anchors = collectAnchors(paragraphs);
   const anchorBoxes = anchors.map(a => ({ ...a, box: rectToBox(a.rect) }));
+  const titleParas = paragraphs.filter(p => !p.lineMarker && p.blockType === 'title');
+  const titleTopY = titleParas.length > 0 ? Math.min(...titleParas.map(p => p.y)) : null;
 
   const regions: ImageRect[] = [];
   const consumedImages = new Set<number>();
@@ -308,10 +327,14 @@ export function resolveFigureRegions(input: ResolveFigureRegionsInput): ImageRec
   // ── Step B / C: cluster remaining images + vectors ──────────────────────
   const remainingItems: ClusterItem[] = [];
   imageRects.forEach((rect, idx) => {
-    if (!consumedImages.has(idx)) remainingItems.push({ rect, kind: 'image' });
+    if (consumedImages.has(idx)) return;
+    if (isTopHeaderLogoRegion(rect, pageWidth, pageHeight, titleTopY, anchorBoxes, maxAnchorDist)) return;
+    remainingItems.push({ rect, kind: 'image' });
   });
   vectorRects.forEach((rect, idx) => {
-    if (!consumedVectors.has(idx)) remainingItems.push({ rect, kind: 'vector' });
+    if (consumedVectors.has(idx)) return;
+    if (containsBodyParagraph(rectToBox(rect), bodyBoxes)) return;
+    remainingItems.push({ rect, kind: 'vector' });
   });
 
   const clusters = clusterRects(remainingItems, bodyBoxes, pageWidth, pageHeight);
@@ -323,6 +346,7 @@ export function resolveFigureRegions(input: ResolveFigureRegionsInput): ImageRec
       // Step B: multi-panel / unframed mixed figure.
       if (rect.width < pageWidth * 0.16 || rect.height < pageHeight * 0.06) continue;
       if (containsBodyParagraph(cluster.box, bodyBoxes)) continue;
+      if (isTopHeaderLogoRegion(rect, pageWidth, pageHeight, titleTopY, anchorBoxes, maxAnchorDist)) continue;
       regions.push(rect);
       continue;
     }

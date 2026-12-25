@@ -914,6 +914,19 @@ export function buildTextLayer(
   mergedLogicalParas = mergeStandaloneReferenceNumberParagraphs(mergedLogicalParas);
 
   // 8b. Post-pass: classify title/authors/headers/abstracts from top region (y < firstBodyY - 5)
+  const FIGURE_TITLE_RE =
+    /^(?:fig(?:ure)?\.?|extended\s+data\s+fig(?:ure)?\.?|supplementary\s+fig(?:ure)?\.?|图)\s*[sS]?\d+/i;
+  const isFigureCaptionOrTitlePara = (para: LogicalParagraph): boolean => {
+    if (para.blockType === 'figure-caption') return true;
+    const t = para.text.trim();
+    if (!FIGURE_TITLE_RE.test(t)) return false;
+    if (/^(?:fig(?:ure)?\.?|extended\s+data\s+fig(?:ure)?\.?|supplementary\s+fig(?:ure)?\.?)\s*[sS]?\d+[A-Za-z]?\s*,/i.test(t)) {
+      return false;
+    }
+    return true;
+  };
+  const allowTitleAuthors = options?.pageNumber === undefined || options.pageNumber === 1;
+
   const topParas = mergedLogicalParas.filter(p => {
     const avgY = p.items.reduce((sum, it) => sum + it.y, 0) / (p.items.length || 1);
     return avgY < firstBodyY - 5;
@@ -922,30 +935,33 @@ export function buildTextLayer(
   let titlePara: LogicalParagraph | null = null;
   let maxFontSize = 0;
 
-  for (const p of topParas) {
-    const text = p.text.trim();
-    const lowerText = text.toLowerCase();
-    const isHeaderOrMetadataCandidate =
-      lowerText.includes('sciencedirect') ||
-      /^(?:research\s+|original\s+|review\s+|mini-?review\s+)?articles?$/i.test(text) ||
-      lowerText.includes('consensus statement') ||
-      lowerText.includes('check for updates') ||
-      lowerText.includes('downloaded') ||
-      lowerText.includes('http') ||
-      /\b(?:vol\.|volume)\s*\d+/i.test(text) ||
-      /\bissue\s*\d+/i.test(text) ||
-      lowerText.includes('copyright') ||
-      lowerText.includes('©') ||
-      lowerText.includes('issn');
+  if (allowTitleAuthors) {
+    for (const p of topParas) {
+      if (isFigureCaptionOrTitlePara(p)) continue;
+      const text = p.text.trim();
+      const lowerText = text.toLowerCase();
+      const isHeaderOrMetadataCandidate =
+        lowerText.includes('sciencedirect') ||
+        /^(?:research\s+|original\s+|review\s+|mini-?review\s+)?articles?$/i.test(text) ||
+        lowerText.includes('consensus statement') ||
+        lowerText.includes('check for updates') ||
+        lowerText.includes('downloaded') ||
+        lowerText.includes('http') ||
+        /\b(?:vol\.|volume)\s*\d+/i.test(text) ||
+        /\bissue\s*\d+/i.test(text) ||
+        lowerText.includes('copyright') ||
+        lowerText.includes('©') ||
+        lowerText.includes('issn');
 
-    if (isHeaderOrMetadataCandidate) {
-      continue;
-    }
+      if (isHeaderOrMetadataCandidate) {
+        continue;
+      }
 
-    const fontSize = p.items.reduce((sum, it) => sum + it.height, 0) / (p.items.length || 1);
-    if (fontSize > maxFontSize) {
-      maxFontSize = fontSize;
-      titlePara = p;
+      const fontSize = p.items.reduce((sum, it) => sum + it.height, 0) / (p.items.length || 1);
+      if (fontSize > maxFontSize) {
+        maxFontSize = fontSize;
+        titlePara = p;
+      }
     }
   }
 
@@ -954,6 +970,40 @@ export function buildTextLayer(
   for (const p of mergedLogicalParas) {
     const avgY = p.items.reduce((sum, it) => sum + it.y, 0) / (p.items.length || 1);
     if (avgY < firstBodyY - 5) {
+      if (isFigureCaptionOrTitlePara(p)) {
+        p.blockType = 'figure-caption';
+        continue;
+      }
+      if (!allowTitleAuthors) {
+        const text = p.text.trim();
+        const words = text.split(/\s+/).filter(Boolean);
+        const lowerText = text.toLowerCase();
+        const looksLongBodyProse =
+          text.length > 110 &&
+          words.length >= 18 &&
+          !/^https?:\/\//i.test(text) &&
+          !lowerText.includes('downloaded from') &&
+          !lowerText.includes('copyright') &&
+          !lowerText.includes('sciencedirect');
+        const isMetadata =
+          lowerText.includes('downloaded') ||
+          lowerText.includes('http') ||
+          lowerText.includes('doi:') ||
+          lowerText.includes('doi.org') ||
+          lowerText.includes('issn') ||
+          lowerText.includes('published by') ||
+          lowerText.includes('elsevier') ||
+          lowerText.includes('springer') ||
+          lowerText.includes('nature') ||
+          lowerText.includes('volume') ||
+          lowerText.includes('issue');
+        if ((avgY < viewport.height * 0.08 && !looksLongBodyProse) || isMetadata) {
+          p.blockType = 'header';
+        } else if (!p.blockType || p.blockType === 'unknown' || p.blockType === 'title' || p.blockType === 'authors') {
+          p.blockType = 'body';
+        }
+        continue;
+      }
       if (p === titlePara) {
         p.blockType = 'title';
       } else if (avgY < titleY) {
