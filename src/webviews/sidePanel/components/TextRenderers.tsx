@@ -329,7 +329,7 @@ export function renderTextWithHighlightsAndCitations(
   paragraphId: string,
   bibliography: Record<string, { text: string; pageNumber: number }>,
   highlights: SelectionHighlight[],
-  onHighlightClick: (hl: SelectionHighlight, rect: DOMRect) => void,
+  onHighlightClick: (hl: SelectionHighlight, rect: DOMRect, mode?: 'highlight' | 'note') => void,
   t: TranslateFn
 ): ReactNode {
   if (!text) return '';
@@ -415,13 +415,25 @@ export function renderTextWithHighlightsAndCitations(
             }
             e.stopPropagation();
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-            onHighlightClick(matchedHl, rect);
+            onHighlightClick(matchedHl, rect, 'highlight');
           }}
           title={isTempExplain ? undefined : (matchedHl.note ? t('renderer.annotation', { note: matchedHl.note }) : t('renderer.highlightHint'))}
         >
           {renderFormattedContent(slice.text)}
           {hasNote && matchedPair.showNoteBadge && slice.isLastOccurrenceOfId && (
-            <span className="inline-flex items-center ml-1 select-none cursor-pointer text-[9px] bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-700 dark:text-amber-300 rounded px-1 py-0.5 font-sans leading-none align-middle">
+            <span
+              data-note-badge="true"
+              onClick={(e) => {
+                const sel = window.getSelection();
+                if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+                  return;
+                }
+                e.stopPropagation();
+                const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                onHighlightClick(matchedHl, rect, 'note');
+              }}
+              className="inline-flex items-center ml-1 select-none cursor-pointer text-[9px] bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-700 dark:text-amber-300 rounded px-1 py-0.5 font-sans leading-none align-middle"
+            >
               {t('renderer.noteBadge')}
             </span>
           )}

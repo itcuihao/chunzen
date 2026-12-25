@@ -441,6 +441,8 @@ export const zhCN = {
   'selection.copy': '复制',
   'highlightPicker.note': '想法',
   'highlightPicker.remove': '取消划线',
+  'highlightPicker.editNote': '编辑想法',
+  'highlightPicker.removeNote': '取消想法',
 
   // ── AI explanation drawer ──
   'ai.title': '春蝉 AI 学术释义',
@@ -1004,6 +1006,8 @@ export const en = {
   'selection.copy': 'Copy',
   'highlightPicker.note': 'Note',
   'highlightPicker.remove': 'Remove',
+  'highlightPicker.editNote': 'Edit note',
+  'highlightPicker.removeNote': 'Remove note',
 
   // ── AI explanation drawer ──
   'ai.title': 'ChunZen AI Explanation',
