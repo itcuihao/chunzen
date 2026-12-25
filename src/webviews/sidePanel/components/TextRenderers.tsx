@@ -383,7 +383,8 @@ export function renderTextWithHighlightsAndCitations(
 
       // 视觉区分：
       // - 纯划线 / AI 临时释义：仅彩色下划线（不加底色高亮，保持纸面清爽）
-      // - 写了想法（有 note）：柔和彩色背景高亮 + 下划线 +「注」角标
+      // - 划线 + 想法（color !== 'none' 且有 note）：柔和彩色背景高亮 + 下划线 +「注」角标
+      // - 仅想法（color === 'none' 且有 note）：无底色 + 下划虚线 +「注」角标
       const underlineOnlyMap = {
         yellow: 'border-b-2 border-amber-500/85 hover:bg-amber-500/10 text-foreground',
         green: 'border-b-2 border-emerald-500/85 hover:bg-emerald-500/10 text-foreground',
@@ -396,11 +397,14 @@ export function renderTextWithHighlightsAndCitations(
         blue: 'bg-sky-100/90 dark:bg-sky-950/45 border-b-2 border-sky-500/85 text-foreground',
         purple: 'bg-purple-100/90 dark:bg-purple-950/45 border-b-2 border-purple-500/85 text-foreground'
       };
+      const noteOnlyClass = 'border-b border-dashed border-amber-600/70 dark:border-amber-400/70 hover:bg-amber-500/10 text-foreground';
       const colorClass = isTempExplain
         ? underlineOnlyMap.yellow
-        : hasNote
-          ? (noteHighlightMap[matchedHl.color] || noteHighlightMap.yellow)
-          : (underlineOnlyMap[matchedHl.color] || underlineOnlyMap.yellow);
+        : matchedHl.color === 'none'
+          ? noteOnlyClass
+          : hasNote
+            ? (noteHighlightMap[matchedHl.color] || noteHighlightMap.yellow)
+            : (underlineOnlyMap[matchedHl.color] || underlineOnlyMap.yellow);
 
       resultNodes.push(
         <span

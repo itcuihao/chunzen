@@ -426,7 +426,7 @@ export interface AddHighlightMessage {
   pageNumber: number;
   paragraphId: string;
   text: string;
-  color: 'yellow' | 'green' | 'blue' | 'purple';
+  color: 'yellow' | 'green' | 'blue' | 'purple' | 'none';
   note?: string;
 }
 

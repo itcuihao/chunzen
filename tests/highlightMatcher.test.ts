@@ -11,6 +11,7 @@ import {
   upsertHighlight,
 } from '../src/services/highlightMatcher.ts';
 import type { SelectionHighlight } from '../src/types/models.ts';
+import type { AddHighlightMessage } from '../src/types/messages.ts';
 
 function makeHighlight(overrides: Partial<SelectionHighlight>): SelectionHighlight {
   return {
@@ -442,4 +443,44 @@ test('当前指纹为空白时允许清空同 URI 的单一指纹或纯旧记录
     const second = makeHighlight({ id: 'h2', pdfFingerprint: pdfFingerprint ? ' fp-a ' : ' ' });
     assert.deepEqual(filterOutHighlightsForPdf([first, second, other], ' ', first.pdfUri), [other]);
   }
+});
+
+test('划线与想法解耦：color 支持 none 且取消划线保留想法、仅想法可独立删除', () => {
+  const msgColor: AddHighlightMessage['color'] = 'none';
+  const noteOnly = makeHighlight({
+    id: 'note-only',
+    color: msgColor,
+    note: '只写想法不划线',
+    pdfFingerprint: 'fp-a',
+  });
+  assert.equal(noteOnly.color, 'none');
+
+  // 有想法时取消划线：color 变为 'none' 且 note 原样保留
+  const coloredWithNote = makeHighlight({
+    id: 'hl-note',
+    color: 'green',
+    note: '保留这条想法',
+    pdfFingerprint: 'fp-a',
+  });
+  const { id, pdfUri } = coloredWithNote;
+  const downgraded = updateHighlightColor([coloredWithNote], id, 'none', pdfUri, 'fp-a');
+  assert.equal(downgraded.changed, true);
+  assert.equal(downgraded.items[0].color, 'none');
+  assert.equal(downgraded.items[0].note, '保留这条想法');
+
+  // 仅想法记录升级回彩色划线时想法保留
+  const upgraded = updateHighlightColor(downgraded.items, id, 'blue', pdfUri, 'fp-a');
+  assert.equal(upgraded.items[0].color, 'blue');
+  assert.equal(upgraded.items[0].note, '保留这条想法');
+
+  // 有划线时取消想法：仅清空 note，保留原 color
+  const clearedNote = updateHighlightNote(upgraded.items, id, '', pdfUri, 'fp-a');
+  assert.equal(clearedNote.items[0].color, 'blue');
+  assert.equal(clearedNote.items[0].note, '');
+
+  // 仅想法时删除：整条记录被移除，不影响其他记录
+  const mixed = [noteOnly, coloredWithNote];
+  const afterDelete = deleteHighlight(mixed, noteOnly.id, noteOnly.pdfUri, noteOnly.pdfFingerprint);
+  assert.equal(afterDelete.changed, true);
+  assert.deepEqual(afterDelete.items, [coloredWithNote]);
 });

@@ -190,11 +190,11 @@ export const TranslationTab: FunctionComponent = () => {
   const handleAddHighlight = (color: 'yellow' | 'green' | 'blue' | 'purple') => {
     if (!selectedText || !selectedParaId || !currentPageText) return;
     const normSel = selectedText.replace(/\s+/g, ' ').trim();
-    // 同段落同文本若已有纯划线，复用原 id 更新颜色，避免重复叠加导致删不干净
+    // 同段落同文本若已有纯划线或仅想法记录，复用原 id 更新颜色并保留想法，避免重复叠加
     const existingSame = highlights.find(
       (h) =>
         h.paragraphId === selectedParaId &&
-        !(h.note && h.note.trim()) &&
+        (!(h.note && h.note.trim()) || h.color === 'none') &&
         h.text.replace(/\s+/g, ' ').trim() === normSel
     );
     postMessage({
@@ -205,7 +205,7 @@ export const TranslationTab: FunctionComponent = () => {
       paragraphId: selectedParaId,
       text: selectedText,
       color,
-      note: ''
+      note: existingSame?.note || ''
     });
     setBubbleCoords(null);
     window.getSelection()?.removeAllRanges();
@@ -214,14 +214,14 @@ export const TranslationTab: FunctionComponent = () => {
   const handleAddNoteFromBubble = () => {
     if (!selectedText || !selectedParaId || !currentPageText) return;
     const generatedId = Math.random().toString(36).substring(2, 9);
-    // 直接打开本地草稿态（0ms 渲染输入框，保存时再真正落盘，取消不残留空划线）
+    // 直接打开本地草稿态（0ms 渲染输入框，保存时再真正落盘，取消不残留空划线）；仅想法默认 color: 'none'
     setNoteEditingTarget({
       id: generatedId,
       pdfUri: activePdfUri || '',
       pageNumber: currentPageText.pageNumber,
       paragraphId: selectedParaId,
       text: selectedText,
-      color: 'yellow'
+      color: 'none'
     });
     setNoteText('');
     setActiveHighlightAction(null);
@@ -272,21 +272,32 @@ export const TranslationTab: FunctionComponent = () => {
     return [...highlights, tempHighlight];
   }, [highlights, aiExplanation?.text, aiExplanation?.paragraphId, activePdfUri, currentPageText?.pageNumber]);
 
-  const handleDeleteHighlight = (id: string) => {
-    const target = highlights.find((h) => h.id === id);
-    const idsToDelete = new Set<string>([id]);
-    if (target) {
-      const normText = target.text.replace(/\s+/g, ' ').trim();
-      const targetHasNote = Boolean(target.note && target.note.trim());
-      // 若历史操作在同一段落对同一词条产生了重复记录，取消划线时一并清理干净
-      for (const h of highlights) {
-        if (
-          h.paragraphId === target.paragraphId &&
-          Boolean(h.note && h.note.trim()) === targetHasNote &&
-          h.text.replace(/\s+/g, ' ').trim() === normText
-        ) {
-          idsToDelete.add(h.id);
-        }
+  const handleDeleteHighlight = (hl: SelectionHighlight) => {
+    if (hl.note && hl.note.trim()) {
+      // 有想法时取消划线仅去掉颜色，降级为仅想法（下划虚线 + [注]）
+      postMessage({
+        type: 'add-highlight',
+        id: hl.id,
+        pdfUri: hl.pdfUri,
+        pageNumber: hl.pageNumber,
+        paragraphId: hl.paragraphId,
+        text: hl.text,
+        color: 'none',
+        note: hl.note
+      });
+      setActiveHighlightAction(null);
+      return;
+    }
+    const idsToDelete = new Set<string>([hl.id]);
+    const normText = hl.text.replace(/\s+/g, ' ').trim();
+    // 若历史操作在同一段落对同一词条产生了重复纯划线，取消划线时一并清理干净
+    for (const h of highlights) {
+      if (
+        h.paragraphId === hl.paragraphId &&
+        !(h.note && h.note.trim()) &&
+        h.text.replace(/\s+/g, ' ').trim() === normText
+      ) {
+        idsToDelete.add(h.id);
       }
     }
     for (const delId of idsToDelete) {
@@ -315,16 +326,24 @@ export const TranslationTab: FunctionComponent = () => {
   };
 
   const handleDeleteNote = (hl: SelectionHighlight) => {
-    postMessage({
-      type: 'add-highlight',
-      id: hl.id,
-      pdfUri: hl.pdfUri,
-      pageNumber: hl.pageNumber,
-      paragraphId: hl.paragraphId,
-      text: hl.text,
-      color: hl.color,
-      note: ''
-    });
+    if (hl.color === 'none') {
+      // 仅想法记录取消想法后既无划线也无想法，直接删除整条记录
+      postMessage({
+        type: 'delete-highlight',
+        id: hl.id
+      });
+    } else {
+      postMessage({
+        type: 'add-highlight',
+        id: hl.id,
+        pdfUri: hl.pdfUri,
+        pageNumber: hl.pageNumber,
+        paragraphId: hl.paragraphId,
+        text: hl.text,
+        color: hl.color,
+        note: ''
+      });
+    }
     setActiveHighlightAction(null);
   };
 
@@ -429,6 +448,15 @@ export const TranslationTab: FunctionComponent = () => {
 
     const handleSaveNote = () => {
       const trimmed = noteText.trim();
+      if (trimmed === '' && hlBeingEdited.color === 'none') {
+        postMessage({
+          type: 'delete-highlight',
+          id: hlBeingEdited.id
+        });
+        setNoteEditingTarget(null);
+        setNoteText('');
+        return;
+      }
       postMessage({
         type: 'add-highlight',
         id: hlBeingEdited.id,
@@ -1860,18 +1888,20 @@ export const TranslationTab: FunctionComponent = () => {
                   className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-200 cursor-pointer flex items-center gap-1 border-0 whitespace-nowrap"
                 >
                   <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
-                  <span>{t(isNoteMode ? 'highlightPicker.editNote' : 'highlightPicker.note')}</span>
+                  <span>{t(isNoteMode || activeHighlightAction.highlight.note ? 'highlightPicker.editNote' : 'highlightPicker.note')}</span>
                 </button>
-                <button
-                  onClick={() => isNoteMode
-                    ? handleDeleteNote(activeHighlightAction.highlight)
-                    : handleDeleteHighlight(activeHighlightAction.highlight.id)
-                  }
-                  className="px-2 py-1 bg-red-950/80 hover:bg-red-900 border border-red-800/40 rounded text-red-200 cursor-pointer flex items-center gap-1 whitespace-nowrap"
-                >
-                  <Trash2 className="w-2.5 h-2.5 shrink-0" />
-                  <span>{t(isNoteMode ? 'highlightPicker.removeNote' : 'highlightPicker.remove')}</span>
-                </button>
+                {(isNoteMode || activeHighlightAction.highlight.color !== 'none') && (
+                  <button
+                    onClick={() => isNoteMode
+                      ? handleDeleteNote(activeHighlightAction.highlight)
+                      : handleDeleteHighlight(activeHighlightAction.highlight)
+                    }
+                    className="px-2 py-1 bg-red-950/80 hover:bg-red-900 border border-red-800/40 rounded text-red-200 cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <Trash2 className="w-2.5 h-2.5 shrink-0" />
+                    <span>{t(isNoteMode ? 'highlightPicker.removeNote' : 'highlightPicker.remove')}</span>
+                  </button>
+                )}
                 <button
                   onClick={() => setActiveHighlightAction(null)}
                   className="px-1.5 py-1 bg-zinc-900 hover:bg-zinc-800 rounded text-zinc-400 cursor-pointer border-0 flex items-center justify-center"
