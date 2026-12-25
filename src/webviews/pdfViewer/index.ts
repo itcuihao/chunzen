@@ -224,17 +224,61 @@ async function loadPdfDocument() {
   }
 }
 
+function clampUnit(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function capturePageImageDataUrl(targetCanvas: HTMLCanvasElement): string | undefined {
+  try {
+    if (!targetCanvas || !targetCanvas.width || !targetCanvas.height) return undefined;
+    const dataUrl = targetCanvas.toDataURL('image/jpeg', 0.88);
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/jpeg;base64,') || dataUrl.length < 32) {
+      return undefined;
+    }
+    return dataUrl;
+  } catch {
+    return undefined;
+  }
+}
+
+function toNormalizedParagraphBBox(
+  para: Paragraph,
+  viewportWidth: number,
+  viewportHeight: number
+): { x: number; y: number; width: number; height: number } | undefined {
+  if (!Number.isFinite(viewportWidth) || !Number.isFinite(viewportHeight) || viewportWidth <= 0 || viewportHeight <= 0) {
+    return undefined;
+  }
+  const { x, y, width, height } = para;
+  if (![x, y, width, height].every(Number.isFinite)) return undefined;
+  const x1 = clampUnit(x / viewportWidth);
+  const y1 = clampUnit(y / viewportHeight);
+  const x2 = clampUnit((x + width) / viewportWidth);
+  const y2 = clampUnit((y + height) / viewportHeight);
+  const normalizedWidth = x2 - x1;
+  const normalizedHeight = y2 - y1;
+  if (!(normalizedWidth > 0) || !(normalizedHeight > 0)) return undefined;
+  return { x: x1, y: y1, width: normalizedWidth, height: normalizedHeight };
+}
+
 async function renderCurrentPage() {
   if (!pdfDoc) return;
   const epoch = ++renderEpoch;
-  readPages.add(currentPage);
+  const renderedPage = currentPage;
+  readPages.add(renderedPage);
 
-  const page = await pdfDoc.getPage(currentPage);
+  const page = await pdfDoc.getPage(renderedPage);
   if (epoch !== renderEpoch) return;
 
   const multiplier = renderScaleToMultiplier(layoutConfig.renderScale);
   const viewport = await renderPageToCanvas(page, canvas, scale, multiplier);
   if (epoch !== renderEpoch) return;
+
+  // 共享 canvas 会在后续 await 期间被下一次渲染覆盖，这里同步抓取本次底图
+  const pageImageDataUrl = capturePageImageDataUrl(canvas);
+  const pageWidth = Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : undefined;
+  const pageHeight = Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : undefined;
 
   wrapper.style.width = viewport.width + 'px';
   wrapper.style.height = viewport.height + 'px';
@@ -243,11 +287,11 @@ async function renderCurrentPage() {
   // 画布渲染完成即刻撤掉遮罩，后续文本层与侧栏同步不阻塞视觉呈现
   hideLoading();
 
-  let items = pageRichContentCache.get(currentPage);
+  let items = pageRichContentCache.get(renderedPage);
   if (!items) {
     items = await getPageText(page);
     if (epoch !== renderEpoch) return;
-    pageRichContentCache.set(currentPage, items);
+    pageRichContentCache.set(renderedPage, items);
   } else if (items.rulesExtracted === false) {
     const geometry = await extractPageGeometry(page);
     if (epoch !== renderEpoch) return;
@@ -259,7 +303,7 @@ async function renderCurrentPage() {
       figureFrames: geometry.figureFrames,
       rulesExtracted: true
     };
-    pageRichContentCache.set(currentPage, items);
+    pageRichContentCache.set(renderedPage, items);
   }
 
   // Scale horizontal rules, image rects, vector rects and figure frames for the current scale
@@ -290,11 +334,11 @@ async function renderCurrentPage() {
   if (epoch !== renderEpoch) return;
   const { paragraphs: newParagraphs, columnsCount } = buildTextLayer(textLayer, renderedRichContent, viewport, {
     layoutHints: modelHints || undefined,
-    pageNumber: currentPage,
+    pageNumber: renderedPage,
     layoutProfile: resolvedLayoutProfile
   });
   ensureParagraphHoverOverlay();
-  applyRepeatedNoiseSkips(currentPage, newParagraphs, viewport.width, viewport.height);
+  applyRepeatedNoiseSkips(renderedPage, newParagraphs, viewport.width, viewport.height);
   injectFigureImageSnapshots(newParagraphs, viewport, scaledImageRects, scaledVectorRects, scaledFigureFrames);
   injectTableImageFallback(newParagraphs, viewport, renderedRichContent.horizontalRules);
 
@@ -306,7 +350,7 @@ async function renderCurrentPage() {
   annotateCitationSpans();
 
   // Retrieve cached translations for current page if available
-  const cacheObj = pageTranslationsCache.get(currentPage);
+  const cacheObj = pageTranslationsCache.get(renderedPage);
   const translations = cacheObj
     ? Object.entries(cacheObj).map(([id, translatedText]) => ({ id, translatedText }))
     : undefined;
@@ -314,27 +358,39 @@ async function renderCurrentPage() {
   // Send page text loaded message to extension host
   vscode.postMessage({
     type: 'page-text-loaded',
-    pageNumber: currentPage,
+    pageNumber: renderedPage,
     targetLanguage: currentTargetLanguage,
     languageEpoch: currentLanguageEpoch,
-    paragraphs: newParagraphs.map(p => ({
-      id: p.id,
-      text: p.text,
-      section: p.section,
-      columnIndex: p.columnIndex,
-      sentences: p.sentences,
-      fontSize: Math.round(p.fontSize / scale * 10) / 10,
-      height: Math.round(p.height / scale * 10) / 10,
-      bold: p.bold,
-      blockType: p.blockType,
-      skipped: p.skipped,
-      skipReason: p.skipReason,
-      lineMarker: p.lineMarker,
-      ruleX1: p.ruleX1 !== undefined ? Math.round(p.ruleX1 / scale * 10) / 10 : undefined,
-      ruleX2: p.ruleX2 !== undefined ? Math.round(p.ruleX2 / scale * 10) / 10 : undefined,
-      imageDataUrl: p.imageDataUrl,
-      imageAlt: p.imageAlt,
-    })),
+    ...(pageImageDataUrl ? { pageImageDataUrl } : {}),
+    ...(pageWidth !== undefined ? { pageWidth } : {}),
+    ...(pageHeight !== undefined ? { pageHeight } : {}),
+    paragraphs: newParagraphs.map(p => {
+      const bbox = toNormalizedParagraphBBox(p, viewport.width, viewport.height);
+      const fontSizeRatio =
+        Number.isFinite(p.fontSize) && p.fontSize > 0 && Number.isFinite(viewport.width) && viewport.width > 0
+          ? p.fontSize / viewport.width
+          : undefined;
+      return {
+        id: p.id,
+        text: p.text,
+        section: p.section,
+        columnIndex: p.columnIndex,
+        sentences: p.sentences,
+        fontSize: Math.round(p.fontSize / scale * 10) / 10,
+        height: Math.round(p.height / scale * 10) / 10,
+        bold: p.bold,
+        blockType: p.blockType,
+        skipped: p.skipped,
+        skipReason: p.skipReason,
+        lineMarker: p.lineMarker,
+        ruleX1: p.ruleX1 !== undefined ? Math.round(p.ruleX1 / scale * 10) / 10 : undefined,
+        ruleX2: p.ruleX2 !== undefined ? Math.round(p.ruleX2 / scale * 10) / 10 : undefined,
+        imageDataUrl: p.imageDataUrl,
+        imageAlt: p.imageAlt,
+        ...(bbox ? { bbox } : {}),
+        ...(fontSizeRatio !== undefined ? { fontSizeRatio } : {}),
+      };
+    }),
     columnsCount,
     translations
   });

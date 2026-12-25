@@ -48,11 +48,24 @@ export interface PdfHoverMessage {
   scroll?: boolean;
 }
 
+export interface PageParagraphBBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface PageTextLoadedMessage {
   type: 'page-text-loaded';
   pageNumber: number;
   targetLanguage?: TargetLanguage;
   languageEpoch?: number;
+  /** 当前页 JPEG 底图（由已渲染 canvas 直接导出，仅用于原版面覆层） */
+  pageImageDataUrl?: string;
+  /** 生成段落坐标时的 viewport CSS 宽度 */
+  pageWidth?: number;
+  /** 生成段落坐标时的 viewport CSS 高度 */
+  pageHeight?: number;
   paragraphs: Array<{
     id: string;
     text: string;
@@ -70,6 +83,10 @@ export interface PageTextLoadedMessage {
     ruleX2?: number;
     imageDataUrl?: string;
     imageAlt?: string;
+    /** 相对 viewport 的归一化坐标（0..1） */
+    bbox?: PageParagraphBBox;
+    /** 原始视口字号 / viewport.width，用于 cqw 字号换算 */
+    fontSizeRatio?: number;
   }>;
   columnsCount: number;
   translations?: Array<{ id: string; translatedText: string }>;
@@ -333,6 +350,9 @@ export interface SyncPageTextMessage {
   pageNumber: number;
   targetLanguage: TargetLanguage;
   languageEpoch: number;
+  pageImageDataUrl?: string;
+  pageWidth?: number;
+  pageHeight?: number;
   paragraphs: Array<{
     id: string;
     text: string;
@@ -350,6 +370,8 @@ export interface SyncPageTextMessage {
     ruleX2?: number;
     imageDataUrl?: string;
     imageAlt?: string;
+    bbox?: PageParagraphBBox;
+    fontSizeRatio?: number;
   }>;
   columnsCount: number;
   translations?: Array<{ id: string; translatedText: string }>;

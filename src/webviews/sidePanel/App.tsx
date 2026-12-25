@@ -236,6 +236,9 @@ export const App: FunctionComponent = () => {
           pageNumber: msg.pageNumber,
           paragraphs: msg.paragraphs,
           columnsCount: msg.columnsCount,
+          pageImageDataUrl: msg.pageImageDataUrl,
+          pageWidth: msg.pageWidth,
+          pageHeight: msg.pageHeight,
           translations: msg.translations ? transRecord : (preserveStreaming ? prevState.currentPageText?.translations : undefined)
         });
         useStore.setState({
@@ -300,18 +303,29 @@ export const App: FunctionComponent = () => {
         break;
       }
       case 'set-active-pdf': {
-        useStore.setState({
-          activePdfUri: msg.pdfUri,
-          exportProgress: null,
-          mineruMarkdown: null,
-          mineruStatus: 'idle',
-          mineruProgress: 0,
-          mineruError: null,
-          // 切换文档立即清空旧引文/参考文献状态，随后由 sync-citations / sync-bibliography 回放新文档状态
-          citationState: null,
-          citationLlmNotice: null,
-          bibliographyEntries: [],
-          bibliography: {}
+        useStore.setState((state) => {
+          const docChanged = state.activePdfUri !== msg.pdfUri;
+          return {
+            activePdfUri: msg.pdfUri,
+            exportProgress: null,
+            mineruMarkdown: null,
+            mineruStatus: 'idle',
+            mineruProgress: 0,
+            mineruError: null,
+            // 切换文档立即清空旧引文/参考文献状态，随后由 sync-citations / sync-bibliography 回放新文档状态
+            citationState: null,
+            citationLlmNotice: null,
+            bibliographyEntries: [],
+            bibliography: {},
+            // 真实文档切换时清除旧页状态，避免旧页底图/段落参与新文档的自动翻译
+            ...(docChanged ? {
+              currentPageText: null,
+              pageTranslateStreaming: null,
+              activeParagraphId: null,
+              isTranslating: false,
+              translationError: ''
+            } : {})
+          };
         });
         useStore.getState().clearTriageState();
         break;

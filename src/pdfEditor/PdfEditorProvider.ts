@@ -213,6 +213,9 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
               pageNumber: msg.pageNumber,
               paragraphs: msg.paragraphs,
               columnsCount: msg.columnsCount,
+              pageImageDataUrl: msg.pageImageDataUrl,
+              pageWidth: msg.pageWidth,
+              pageHeight: msg.pageHeight,
               targetLanguage: snapshot.targetLanguage,
               languageEpoch: snapshot.languageEpoch,
               translations: stale ? undefined : msg.translations

@@ -362,6 +362,9 @@ export class SidePanelProvider {
           pageNumber: pageText.pageNumber,
           paragraphs: pageText.paragraphs,
           columnsCount: pageText.columnsCount,
+          pageImageDataUrl: pageText.pageImageDataUrl,
+          pageWidth: pageText.pageWidth,
+          pageHeight: pageText.pageHeight,
           translations: undefined,
           targetLanguage: this.targetLanguage,
           languageEpoch: this.languageEpoch
@@ -1010,6 +1013,9 @@ export class SidePanelProvider {
       pageNumber: pageText.pageNumber,
       paragraphs: pageText.paragraphs,
       columnsCount: pageText.columnsCount,
+      pageImageDataUrl: pageText.pageImageDataUrl,
+      pageWidth: pageText.pageWidth,
+      pageHeight: pageText.pageHeight,
       translations: pageText.translations ?? [],
       targetLanguage: this.targetLanguage,
       languageEpoch: this.languageEpoch
@@ -1451,6 +1457,9 @@ export class SidePanelProvider {
         pageNumber: nextData.pageNumber,
         paragraphs: nextData.paragraphs,
         columnsCount: nextData.columnsCount,
+        pageImageDataUrl: nextData.pageImageDataUrl,
+        pageWidth: nextData.pageWidth,
+        pageHeight: nextData.pageHeight,
         translations: nextData.translations,
         targetLanguage: snapshot.targetLanguage,
         languageEpoch: snapshot.languageEpoch

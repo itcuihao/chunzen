@@ -34,6 +34,7 @@ import {
 import { renderMathInText, applyHighlightsToMineruText, applyJumpLinksToMineruText } from '../mineruText';
 import { renderTextWithHighlightsAndCitations, renderTextWithPlaceholders } from './TextRenderers';
 import { dispatchCitationPopoverOpen } from './CitationPanel';
+import { PageOverlayView } from './PageOverlayView';
 
 interface MineruPara {
   id: string;
@@ -508,7 +509,7 @@ export const TranslationTab: FunctionComponent = () => {
     }
     if (!currentPageText) return;
     if (suppressAutoTranslate || error) return;
-    if ((layoutMode === 'translation' || layoutMode === 'bilingual') && !pageHasTranslations && !loading && !isStreamingThisPage) {
+    if ((layoutMode === 'translation' || layoutMode === 'bilingual' || layoutMode === 'overlay') && !pageHasTranslations && !loading && !isStreamingThisPage) {
       const attemptKey = `${activePdfUri ?? ''}|${currentPageText.pageNumber}|${targetLanguage}|${languageResetToken}`;
       if (lastAutoTranslateKeyRef.current === attemptKey) return;
       lastAutoTranslateKeyRef.current = attemptKey;
@@ -787,6 +788,13 @@ export const TranslationTab: FunctionComponent = () => {
       ));
     }
     return renderTextWithHighlightsAndCitations(translation, para.id, bibliography, displayHighlights, handleHighlightClick, t);
+  };
+
+  const handleSelectLayoutMode = (mode: typeof layoutMode) => {
+    if (mode === 'overlay' && !pendingLanguageRequestId && !pendingTargetLanguage) {
+      useStore.getState().setSuppressAutoTranslate(false);
+    }
+    setLayoutMode(mode);
   };
 
   const handleTranslatePage = () => {
@@ -1303,11 +1311,11 @@ export const TranslationTab: FunctionComponent = () => {
         </div>
       )}
       {/* Layout Mode Switcher & Refresh Button */}
-      <div className="flex items-center gap-2">
-        <div className="flex-1 flex bg-secondary/25 p-0.5 rounded-lg border border-border/40 text-[10px] font-semibold shadow-inner">
+      <div className="flex items-center gap-2 flex-nowrap">
+        <div className="flex-1 min-w-0 flex items-center bg-secondary/25 p-0.5 rounded-lg border border-border/40 text-[10px] font-semibold shadow-inner overflow-x-auto subtle-scrollbar">
           <button
-            onClick={() => setLayoutMode('original')}
-            className={`flex-1 py-1 rounded text-center cursor-pointer transition-all duration-150 ${
+            onClick={() => handleSelectLayoutMode('original')}
+            className={`flex-1 px-1.5 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
               layoutMode === 'original'
                 ? 'bg-primary text-primary-foreground shadow-sm font-bold'
                 : 'text-secondary-foreground hover:text-foreground'
@@ -1316,8 +1324,8 @@ export const TranslationTab: FunctionComponent = () => {
             {t('translation.mode.original')}
           </button>
           <button
-            onClick={() => setLayoutMode('translation')}
-            className={`flex-1 py-1 rounded text-center cursor-pointer transition-all duration-150 ${
+            onClick={() => handleSelectLayoutMode('translation')}
+            className={`flex-1 px-1.5 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
               layoutMode === 'translation'
                 ? 'bg-primary text-primary-foreground shadow-sm font-bold'
                 : 'text-secondary-foreground hover:text-foreground'
@@ -1326,14 +1334,24 @@ export const TranslationTab: FunctionComponent = () => {
             {t('translation.mode.translation')}
           </button>
           <button
-            onClick={() => setLayoutMode('bilingual')}
-            className={`flex-1 py-1 rounded text-center cursor-pointer transition-all duration-150 ${
+            onClick={() => handleSelectLayoutMode('bilingual')}
+            className={`flex-1 px-1.5 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
               layoutMode === 'bilingual'
                 ? 'bg-primary text-primary-foreground shadow-sm font-bold'
                 : 'text-secondary-foreground hover:text-foreground'
             }`}
           >
             {t('translation.mode.bilingual')}
+          </button>
+          <button
+            onClick={() => handleSelectLayoutMode('overlay')}
+            className={`flex-1 px-1.5 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
+              layoutMode === 'overlay'
+                ? 'bg-primary text-primary-foreground shadow-sm font-bold'
+                : 'text-secondary-foreground hover:text-foreground'
+            }`}
+          >
+            {t('translation.mode.overlay')}
           </button>
         </div>
         {/* Compact Target Language Switcher（与模式切换同一行，节省首屏高度） */}
@@ -1510,17 +1528,17 @@ export const TranslationTab: FunctionComponent = () => {
             {currentPageText && t('translation.header.page', { page: currentPageText.pageNumber })}
           </span>
           <div className="flex items-center gap-2">
-            {isStreamingThisPage && layoutMode !== 'original' && pageStreaming ? (
+            {isStreamingThisPage && layoutMode !== 'original' && layoutMode !== 'overlay' && pageStreaming ? (
               <span className="inline-flex items-center gap-1 text-[8px] font-bold px-1.5 py-0.5 bg-primary/10 border border-primary/20 text-primary rounded">
                 <RefreshCw className="w-2 h-2 animate-spin" />
                 {t('translation.status.translating', { current: pageStreaming.current, total: pageStreaming.total })}
               </span>
-            ) : pageHasTranslations && layoutMode !== 'original' ? (
+            ) : pageHasTranslations && layoutMode !== 'original' && layoutMode !== 'overlay' ? (
               <span className="inline-flex items-center gap-1 text-[8px] font-bold px-1.5 py-0.5 bg-primary/10 border border-primary/20 text-primary rounded">
                 {t('translation.status.translated')}
               </span>
             ) : null}
-            {pageHasTranslations && !isStreamingThisPage && layoutMode !== 'original' && missingParagraphs.length > 0 && (
+            {pageHasTranslations && !isStreamingThisPage && layoutMode !== 'original' && layoutMode !== 'overlay' && missingParagraphs.length > 0 && (
               <button
                 onClick={handleTranslateMissing}
                 className="inline-flex items-center gap-1 text-[8px] font-bold px-1.5 py-0.5 bg-secondary/30 border border-border/50 text-secondary-foreground hover:text-foreground hover:bg-secondary/50 rounded cursor-pointer transition-colors duration-150"
@@ -1533,7 +1551,30 @@ export const TranslationTab: FunctionComponent = () => {
 
         {/* Main Document Content */}
         <div className="flex-1 flex flex-col justify-start">
-          {loading && !isStreamingThisPage && !pageHasTranslations ? (
+          {currentPageText && layoutMode === 'overlay' ? (
+            <PageOverlayView
+              pageNumber={currentPageText.pageNumber}
+              pageImageDataUrl={currentPageText.pageImageDataUrl}
+              pageWidth={currentPageText.pageWidth}
+              pageHeight={currentPageText.pageHeight}
+              paragraphs={annotatedParagraphs}
+              translations={currentPageText.translations}
+              activeParagraphId={activeParagraphId}
+              loading={loading}
+              streaming={isStreamingThisPage}
+              streamingProgress={isStreamingThisPage ? pageStreaming : null}
+              error={error}
+              pageHasTranslations={pageHasTranslations}
+              missingCount={missingParagraphs.length}
+              onHover={handleParagraphHover}
+              onParagraphClick={handleParagraphClick}
+              onTranslatePage={handleTranslatePage}
+              onTranslateMissing={handleTranslateMissing}
+              onRefreshText={handleRefreshText}
+              onFallbackToStreaming={() => setLayoutMode('translation')}
+              renderTranslation={(para, translation) => renderChineseParagraph(para, translation)}
+            />
+          ) : loading && !isStreamingThisPage && !pageHasTranslations ? (
             <div className="flex-grow flex flex-col items-center justify-center py-16 text-center animate-in fade-in duration-300">
               <div className="relative mb-6">
                 {/* Spinning Outer Ring */}

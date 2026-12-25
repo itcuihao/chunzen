@@ -10,7 +10,16 @@ import type {
   TriageStateMessage,
   TriageOperationResultMessage,
   TriageCaptionTranslationState,
+  SyncPageTextMessage,
 } from '../../types/messages';
+
+export type PageTextParagraph = SyncPageTextMessage['paragraphs'][number];
+export type PageTextState = Omit<
+  SyncPageTextMessage,
+  'type' | 'targetLanguage' | 'languageEpoch' | 'translations'
+> & {
+  translations?: Record<string, string>;
+};
 export type TabId = 'translation' | 'journal' | 'glossary' | 'settings';
 
 /** 目标语言切换提示：保存为结构化数据，由界面按当前界面语言渲染 */
@@ -125,18 +134,8 @@ interface PanelState {
   setIsTranslating: (isTranslating: boolean) => void;
   translationError: string;
   setTranslationError: (err: string) => void;
-  currentPageText: {
-    pageNumber: number;
-    paragraphs: Array<{ id: string; text: string; section?: 'header' | 'left' | 'right' | 'footer' | 'full'; columnIndex?: number; sentences?: Array<{ id: string; text: string }>; fontSize?: number; height?: number; bold?: boolean; blockType?: string; skipped?: boolean; skipReason?: string; lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image'; ruleX1?: number; ruleX2?: number; imageDataUrl?: string; imageAlt?: string }>;
-    columnsCount: number;
-    translations?: Record<string, string>;
-  } | null;
-  setCurrentPageText: (val: {
-    pageNumber: number;
-    paragraphs: Array<{ id: string; text: string; section?: 'header' | 'left' | 'right' | 'footer' | 'full'; columnIndex?: number; sentences?: Array<{ id: string; text: string }>; fontSize?: number; height?: number; bold?: boolean; blockType?: string; skipped?: boolean; skipReason?: string; lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image'; ruleX1?: number; ruleX2?: number; imageDataUrl?: string; imageAlt?: string }>;
-    columnsCount: number;
-    translations?: Record<string, string>;
-  } | null) => void;
+  currentPageText: PageTextState | null;
+  setCurrentPageText: (val: PageTextState | null) => void;
   /** 整页流式翻译状态：进行中时段落逐个浮现，而不是整页 spinner */
   pageTranslateStreaming: { pageNumber: number; current: number; total: number } | null;
   mergePageTranslation: (
@@ -187,8 +186,8 @@ interface PanelState {
   setTestingEngine: (engineName: string | null) => void;
   engineModels: Record<string, { ok: boolean; models: string[]; message: string; hint?: string; requestUrl?: string }>;
   setEngineModels: (engineName: string, result: PanelState['engineModels'][string]) => void;
-  layoutMode: 'translation' | 'bilingual' | 'original';
-  setLayoutMode: (mode: 'translation' | 'bilingual' | 'original') => void;
+  layoutMode: 'translation' | 'bilingual' | 'original' | 'overlay';
+  setLayoutMode: (mode: 'translation' | 'bilingual' | 'original' | 'overlay') => void;
   layoutProfileState: {
     selection: LayoutProfileId;
     resolved: ResolvedLayoutProfileId;
