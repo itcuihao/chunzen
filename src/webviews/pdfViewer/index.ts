@@ -1,9 +1,10 @@
 // PDF viewer webview entry point
 
-import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, ImageRect, HorizontalRule, renderPageToCanvas, getPageText, extractPageGeometry } from './pdfRenderer';
+import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, TextItem, ImageRect, HorizontalRule, renderPageToCanvas, getPageText, extractPageGeometry } from './pdfRenderer';
+import { pdfjs } from './pdfjsRuntime';
 import { buildTextLayer, Paragraph, LayoutHints } from './textLayer';
 import { resolveFigureRegions } from './figureRegions';
-import { resolveTableRegions } from './tableRegions';
+import { resolveTableRegions, extractTableCitationHotspots, type TableViewportTextItem } from './tableRegions';
 import {
   detectLayoutProfile,
   normalizeLayoutProfileId,
@@ -341,7 +342,7 @@ async function renderCurrentPage() {
   ensureParagraphHoverOverlay();
   applyRepeatedNoiseSkips(renderedPage, newParagraphs, viewport.width, viewport.height);
   injectFigureImageSnapshots(newParagraphs, viewport, scaledImageRects, scaledVectorRects, scaledFigureFrames);
-  injectTableImageFallback(newParagraphs, viewport, renderedRichContent.horizontalRules, scaledVectorRects);
+  injectTableImageFallback(newParagraphs, viewport, renderedRichContent.horizontalRules, scaledVectorRects, renderedRichContent.items);
 
   currentParagraphs = newParagraphs;
   activeHoverParagraphId = null;
@@ -388,6 +389,7 @@ async function renderCurrentPage() {
         ruleX2: p.ruleX2 !== undefined ? Math.round(p.ruleX2 / scale * 10) / 10 : undefined,
         imageDataUrl: p.imageDataUrl,
         imageAlt: p.imageAlt,
+        ...(p.citationHotspots?.length ? { citationHotspots: p.citationHotspots } : {}),
         ...(bbox ? { bbox } : {}),
         ...(fontSizeRatio !== undefined ? { fontSizeRatio } : {}),
       };
@@ -1836,7 +1838,8 @@ function injectTableImageFallback(
   paragraphs: Paragraph[],
   viewport: PdfViewport,
   horizontalRules: HorizontalRule[] = [],
-  vectorRects: ImageRect[] = []
+  vectorRects: ImageRect[] = [],
+  textItems: TextItem[] = []
 ): void {
   const existingImages: Rect[] = paragraphs
     .filter(p => p.lineMarker === 'figure-image' || p.lineMarker === 'table-image')
@@ -1852,6 +1855,23 @@ function injectTableImageFallback(
   });
   if (matches.length === 0) return;
 
+  const viewportItems: TableViewportTextItem[] = [];
+  if (textItems.length > 0) {
+    const util = pdfjs().Util;
+    for (const item of textItems) {
+      if (!item.str) continue;
+      const tx = util.transform(viewport.transform, item.transform);
+      if (!tx || isNaN(tx[4]) || isNaN(tx[5])) continue;
+      viewportItems.push({
+        str: item.str,
+        x: tx[4],
+        y: tx[5],
+        width: item.width * viewport.scale,
+        height: item.height * viewport.scale,
+      });
+    }
+  }
+
   const pendingInsertions: Array<{ insertIdx: number; para: Paragraph }> = [];
 
   for (let mIdx = 0; mIdx < matches.length; mIdx++) {
@@ -1863,6 +1883,11 @@ function injectTableImageFallback(
       paragraphs[idx].skipped = true;
       paragraphs[idx].skipReason = 'table-image-replaced';
     }
+
+    const citationHotspots = extractTableCitationHotspots({
+      tableRect: match.rect,
+      items: viewportItems,
+    });
 
     pendingInsertions.push({
       insertIdx: match.insertIndex,
@@ -1879,7 +1904,8 @@ function injectTableImageFallback(
         skipped: false,
         lineMarker: 'table-image',
         imageDataUrl: dataUrl,
-        imageAlt: `Table snapshot page ${currentPage}`
+        imageAlt: `Table snapshot page ${currentPage}`,
+        ...(citationHotspots.length > 0 ? { citationHotspots } : {}),
       }
     });
   }

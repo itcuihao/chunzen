@@ -42,15 +42,18 @@ describe('真实 Elsevier PDF 第 1~4、6 页图表与排版回归', { skip }, (
   let buildTextLayer: typeof import('../src/webviews/pdfViewer/textLayer.ts').buildTextLayer;
   let resolveFigureRegions: typeof import('../src/webviews/pdfViewer/figureRegions.ts').resolveFigureRegions;
   let resolveTableRegions: typeof import('../src/webviews/pdfViewer/tableRegions.ts').resolveTableRegions;
+  let extractTableCitationHotspots: typeof import('../src/webviews/pdfViewer/tableRegions.ts').extractTableCitationHotspots;
   let classifyParagraphs: typeof import('../src/webviews/sidePanel/textProcessing.ts').classifyParagraphs;
+  let pdfjsLibRef: any;
 
   before(async () => {
     const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
+    pdfjsLibRef = pdfjs;
     (globalThis as { pdfjsLib?: unknown }).pdfjsLib = pdfjs;
     ({ getPageText } = await import('../src/webviews/pdfViewer/pdfRenderer.ts'));
     ({ buildTextLayer } = await import('../src/webviews/pdfViewer/textLayer.ts'));
     ({ resolveFigureRegions } = await import('../src/webviews/pdfViewer/figureRegions.ts'));
-    ({ resolveTableRegions } = await import('../src/webviews/pdfViewer/tableRegions.ts'));
+    ({ resolveTableRegions, extractTableCitationHotspots } = await import('../src/webviews/pdfViewer/tableRegions.ts'));
     ({ classifyParagraphs } = await import('../src/webviews/sidePanel/textProcessing.ts'));
 
     const data = new Uint8Array(await readFile(PDF_PATH!));
@@ -308,6 +311,94 @@ describe('真实 Elsevier PDF 第 1~4、6 页图表与排版回归', { skip }, (
         replacedTexts.some((t) => t.includes('Gene symbol')),
       'Table 1 左右表体段落均应标记为待替换'
     );
+
+    // 1) 第 6 页参考文献 8.~16. 的 sentences[0] 均应完整保留编号前缀
+    for (let num = 8; num <= 16; num++) {
+      const prefix = `${num}. `;
+      const refPara = paragraphs.find((p) => !p.skipped && p.text.trim().startsWith(prefix));
+      assert.ok(refPara, `第 6 页应找到以 "${prefix}" 开头的参考文献段落`);
+      assert.ok(
+        refPara!.sentences && refPara!.sentences.length >= 1,
+        `参考文献 ${num}. 应至少有 1 个切分句子`
+      );
+      assert.ok(
+        refPara!.sentences![0].text.trim().startsWith(prefix),
+        `参考文献 ${num}. 的 sentences[0] 应保留编号前缀，实际="${refPara!.sentences![0].text}"`
+      );
+    }
+
+    // 2) Table 1 内应提取出全部 13 个引用热点且归一化坐标在 [0..1] 内
+    const viewportItems = rich.items
+      .filter((it: any) => it.str)
+      .map((it: any) => {
+        const tx = pdfjsLibRef.Util.transform(viewport.transform, it.transform);
+        return {
+          str: it.str,
+          x: tx[4],
+          y: tx[5],
+          width: it.width * viewport.scale,
+          height: it.height * viewport.scale,
+        };
+      });
+    const hotspots = extractTableCitationHotspots({
+      tableRect: t1.rect,
+      items: viewportItems,
+    });
+    assert.equal(hotspots.length, 13, `Table 1 应提取出 13 个引用热点，实际=${hotspots.length}`);
+    const expectedKeys = ['38', '40', '41', '42', '29', '31', '34', '33', '35', '36', '37', '23', '1'];
+    assert.deepEqual(
+      hotspots.map((h) => h.key),
+      expectedKeys,
+      'Table 1 提取的引用主 key 列表应与表格行一致'
+    );
+    const splitLast = hotspots[hotspots.length - 1];
+    assert.deepEqual(splitLast.keys, ['1', '13', '14'], '拆分的 [1,13,14] 应合并并解析出全部 3 个 key');
+    for (const h of hotspots) {
+      assert.ok(h.x >= 0 && h.x <= 1, `hotspot ${h.label} x=${h.x} 应在 [0..1]`);
+      assert.ok(h.y >= 0 && h.y <= 1, `hotspot ${h.label} y=${h.y} 应在 [0..1]`);
+      assert.ok(h.width > 0 && h.x + h.width <= 1, `hotspot ${h.label} width=${h.width} 应在 (0..1]`);
+      assert.ok(h.height > 0 && h.y + h.height <= 1, `hotspot ${h.label} height=${h.height} 应在 (0..1]`);
+    }
+
+    // 3) 参考文献/表格主导页上，左侧普通正文续行与致谢段落不得被频率回退误判为 bold
+    const bodyContinuation = paragraphs.find((p) => p.text.includes('for early screening of certain types'));
+    assert.ok(bodyContinuation, '应找到第 6 页左侧正文续行');
+    assert.ok(!bodyContinuation!.bold, '正文续行不得被误判为 bold=true');
+
+    const conflictPara = paragraphs.find((p) => p.text.includes('Conflict of interest statement'));
+    assert.ok(conflictPara, '应找到第 6 页 Conflict of interest 段落');
+    assert.ok(!conflictPara!.bold, '包含正文的 Conflict of interest 段落不得整段误判为 bold=true');
+
+    const ackPara = paragraphs.find((p) => p.text.includes('We thank the EC (circTrain ITN Network)'));
+    assert.ok(ackPara, '应找到第 6 页致谢段落');
+    assert.ok(!ackPara!.bold, '致谢正文段落不得被误判为 bold=true');
+  });
+});
+
+describe('extractTableCitationHotspots 规则单测', () => {
+  test('支持单个、范围、跨 item 拆分引用合并，忽略非引用方括号并做 [0..1] 钳制', async () => {
+    const { extractTableCitationHotspots } = await import('../src/webviews/pdfViewer/tableRegions.ts');
+    const hotspots = extractTableCitationHotspots({
+      tableRect: { x: 100, y: 100, width: 400, height: 200 },
+      items: [
+        { str: '[38]', x: 450, y: 130, width: 20, height: 8 },
+        { str: '[23,26–28]', x: 450, y: 150, width: 40, height: 8 },
+        { str: '[1,13', x: 450, y: 170, width: 16, height: 8 },
+        { str: '\u000f\u000f', x: 466, y: 167, width: 6, height: 5 },
+        { str: ',14]', x: 472, y: 170, width: 14, height: 8 },
+        { str: '[CI 95%]', x: 200, y: 130, width: 30, height: 8 },
+        { str: '[12.5]', x: 250, y: 130, width: 25, height: 8 },
+        { str: '[99]', x: 490, y: 298, width: 20, height: 10 },
+      ],
+    });
+    assert.equal(hotspots.length, 4);
+    assert.deepEqual(hotspots.map((h) => h.key), ['38', '23', '1', '99']);
+    assert.deepEqual(hotspots[1].keys, ['23', '26', '27', '28']);
+    assert.deepEqual(hotspots[2].keys, ['1', '13', '14']);
+    for (const h of hotspots) {
+      assert.ok(h.x >= 0 && h.x <= 1 && h.width > 0 && h.x + h.width <= 1);
+      assert.ok(h.y >= 0 && h.y <= 1 && h.height > 0 && h.y + h.height <= 1);
+    }
   });
 });
 

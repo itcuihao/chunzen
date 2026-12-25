@@ -2,6 +2,7 @@
 
 import { normalizeText, splitIntoSentences, isMathArtifact, isReferenceStart, extractStandaloneReferenceNumber, computeParagraphMetrics, shouldPreserveHyphen } from './textRules';
 import type { TextItem, PdfViewport, RichTextContent, ParagraphBoundary, HorizontalRule } from './pdfRenderer';
+import type { TableCitationHotspot } from './tableRegions';
 import { getLayoutProfileParams, type LayoutProfileParams, type ResolvedLayoutProfileId } from './layoutProfiles';
 
 import { pdfjs } from './pdfjsRuntime';
@@ -50,6 +51,7 @@ export interface Paragraph {
   ruleX2?: number;
   imageDataUrl?: string;
   imageAlt?: string;
+  citationHotspots?: TableCitationHotspot[];
 }
 
 export type ParagraphSkipReason =
@@ -1202,7 +1204,7 @@ export function buildTextLayer(
     const skipReason = shouldSkipParagraphForTranslation(para, viewport.width, viewport.height, firstBodyY, hasSidebar);
     const shouldSkip = skipReason !== null;
 
-    const isBold = isMostlyBold(para.items);
+    const isBold = isParagraphBold(para, styles, commonObjs);
 
     const sentsList: Array<{ id: string; text: string }> = [];
     emitRuleMarkersBefore(y);
@@ -1276,6 +1278,73 @@ function isMostlyBold(items: Array<{ str: string; fontName: string }>): boolean 
     if (isBoldFont(it.fontName)) bold += it.str.length;
   }
   return total > 0 && bold / total > 0.5;
+}
+
+/** 仅当 fontName / PDF.js styles / commonObjs 明确声明粗体字重时返回 true */
+function isExplicitBoldFont(fontName: string, styles?: Record<string, any>, commonObjs?: any): boolean {
+  if (!fontName) return false;
+  if (/bold|heavy|black|demi|extrabold|semibold/i.test(fontName)) return true;
+
+  const style = styles?.[fontName];
+  if (style?.fontFamily && /bold|heavy|black|demi|extrabold|semibold/i.test(style.fontFamily)) {
+    return true;
+  }
+
+  if (commonObjs && typeof commonObjs.has === 'function' && commonObjs.has(fontName)) {
+    try {
+      const obj = commonObjs.get(fontName);
+      if (obj) {
+        if (obj.bold || obj.black) return true;
+        if (obj.name && /bold|heavy|black|demi|extrabold|semibold/i.test(obj.name)) return true;
+      }
+    } catch {
+      // Ignore unresolved font object errors
+    }
+  }
+
+  return false;
+}
+
+function isMostlyExplicitBold(
+  items: Array<{ str: string; fontName: string }>,
+  styles?: Record<string, any>,
+  commonObjs?: any
+): boolean {
+  let bold = 0;
+  let total = 0;
+  for (const it of items) {
+    total += it.str.length;
+    if (isExplicitBoldFont(it.fontName, styles, commonObjs)) bold += it.str.length;
+  }
+  return total > 0 && bold / total > 0.5;
+}
+
+/**
+ * 段落级粗体判定：
+ * - 明确声明粗体字重的字体直接采信；
+ * - 频率回退推断仅用于非正文或短标签，避免在表格/参考文献主导的页面上把
+ *   占比 < 6% 的普通正文续行、致谢或完整句子误判为粗体。
+ */
+function isParagraphBold(
+  para: LogicalParagraph,
+  styles?: Record<string, any>,
+  commonObjs?: any
+): boolean {
+  if (isMostlyExplicitBold(para.items, styles, commonObjs)) return true;
+  if (!isMostlyBold(para.items)) return false;
+
+  if (para.blockType === 'body') {
+    const trimmed = para.text.replace(/<[^>]+>/g, '').trim();
+    const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+    const looksLikeProse =
+      trimmed.length > 120 ||
+      wordCount >= 14 ||
+      /^[a-z]/.test(trimmed) ||
+      /[.!?。！？]$/.test(trimmed);
+    if (looksLikeProse) return false;
+  }
+
+  return true;
 }
 
 // ── Block detection predicates ──

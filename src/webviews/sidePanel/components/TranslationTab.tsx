@@ -917,16 +917,40 @@ export const TranslationTab: FunctionComponent = () => {
     );
   };
 
+  const renderSnapshotFigure = (para: AnnotatedPara, fallbackAlt: string) => (
+    <figure key={para.id} className="mb-4">
+      <div className="relative">
+        <img
+          src={para.imageDataUrl}
+          alt={para.imageAlt || fallbackAlt}
+          className="w-full rounded border border-border/40 shadow-sm block"
+        />
+        {para.citationHotspots?.map((h, idx) => (
+          <button
+            key={`${para.id}-hotspot-${idx}-${h.key}`}
+            type="button"
+            data-jump-citation={h.key}
+            aria-label={h.label}
+            title={h.label}
+            style={{
+              left: `${h.x * 100}%`,
+              top: `${h.y * 100}%`,
+              width: `${h.width * 100}%`,
+              height: `${h.height * 100}%`,
+            }}
+            className="absolute bg-transparent border-0 p-0 rounded-sm cursor-pointer hover:bg-primary/15 hover:ring-1 hover:ring-primary/50 transition-colors"
+          />
+        ))}
+      </div>
+    </figure>
+  );
+
   const renderOriginalParagraphNode = (para: AnnotatedPara, prevPara?: AnnotatedPara) => {
     if (para.lineMarker === 'horizontal-rule') {
       return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
     }
     if (para.imageDataUrl) {
-      return (
-        <figure key={para.id} className="mb-4">
-          <img src={para.imageDataUrl} alt={para.imageAlt || t('translation.tableImageAlt')} className="w-full rounded border border-border/40 shadow-sm" />
-        </figure>
-      );
+      return renderSnapshotFigure(para, t('translation.tableImageAlt'));
     }
     if (para.blockType === 'authors' && para.text.trim()) {
       return (
@@ -952,11 +976,7 @@ export const TranslationTab: FunctionComponent = () => {
       return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
     }
     if (para.imageDataUrl) {
-      return (
-        <figure key={para.id} className="mb-4">
-          <img src={para.imageDataUrl} alt={para.imageAlt || 'table image'} className="w-full rounded border border-border/40 shadow-sm" />
-        </figure>
-      );
+      return renderSnapshotFigure(para, t('translation.tableImageAlt'));
     }
     if (para.blockType === 'authors' && para.text.trim()) {
       return (
@@ -1004,11 +1024,7 @@ export const TranslationTab: FunctionComponent = () => {
       return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
     }
     if (para.imageDataUrl) {
-      return (
-        <figure key={para.id} className="mb-4">
-          <img src={para.imageDataUrl} alt={para.imageAlt || 'table image'} className="w-full rounded border border-border/40 shadow-sm" />
-        </figure>
-      );
+      return renderSnapshotFigure(para, t('translation.tableImageAlt'));
     }
     if (para.blockType === 'authors' && para.text.trim()) {
       return (

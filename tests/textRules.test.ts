@@ -58,6 +58,33 @@ test('splitIntoSentences: 句点后无空白（括号/引用/小数/URL）绝不
   assert.ok(refSents.join(' ').includes('In both cases'), '不能丢失方括号引用句点后的内容');
 });
 
+test('splitIntoSentences: 保留 1~4 位列表与参考文献编号前缀，不误并独立年份', () => {
+  const ref10 = splitIntoSentences(
+    '10. Conn SJ, Pillman KA, Toubia J, et al. The RNA binding protein Quaking regulates formation of circRNAs. Cell 2015.'
+  ).map(s => s.trim());
+  assert.ok(ref10[0].startsWith('10. Conn SJ'), `10. 应保留在首句: ${ref10[0]}`);
+
+  const ref11 = splitIntoSentences('11. You X, Vlatkovic I, Babic A, et al. Neural circular RNAs. Nat Neurosci 2015.').map(s => s.trim());
+  assert.ok(ref11[0].startsWith('11. You X'), `11. 应保留在首句: ${ref11[0]}`);
+
+  const ref999 = splitIntoSentences('999. Final reference entry. Second sentence.').map(s => s.trim());
+  assert.equal(ref999.length, 2);
+  assert.ok(ref999[0].startsWith('999. Final reference entry.'), `999. 应保留在首句: ${ref999[0]}`);
+
+  for (const input of [
+    '[10] Author A. Title here.',
+    '[10]. Author A. Title here.',
+    '(10) Author B. Title here.',
+    '(10). Author B. Title here.',
+  ]) {
+    const sents = splitIntoSentences(input).map(s => s.trim());
+    assert.ok(sents.length >= 1 && (sents[0].startsWith('[10]') || sents[0].startsWith('(10)')), `应保留编号前缀: ${input} -> ${sents[0]}`);
+  }
+
+  const withYear = splitIntoSentences('(see Ref. 1). 2023. Next sentence.').map(s => s.trim());
+  assert.ok(!withYear.some(s => s.startsWith('2023. Next')), `不应把独立年份 2023. 误并入下一句: ${JSON.stringify(withYear)}`);
+});
+
 test('shouldPreserveHyphen: 复合词前缀保留连字符，普通换行断词去除连字符', () => {
   // 常见学术复合前缀（单词边界匹配）
   assert.equal(shouldPreserveHyphen('levels of a pro-', 'proliferation'), true);

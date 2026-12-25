@@ -75,6 +75,15 @@ export function normalizeText(str: string): string {
   return str;
 }
 
+function isStandaloneListOrRefNumber(trimmed: string): boolean {
+  const m = trimmed.match(/^(?:\[(\d{1,4})\]\.?|\((\d{1,4})\)\.?|(\d{1,4})\.)$/);
+  if (!m) return false;
+  const num = parseInt(m[1] || m[2] || m[3], 10);
+  // 排除 1800~2100 独立年份，避免把句尾年份误并入下一句
+  if (num >= 1800 && num <= 2100) return false;
+  return true;
+}
+
 export function splitIntoSentences(text: string): string[] {
   const DOT_PLACEHOLDER = '__DOT_ABBR__';
   const protectedText = text
@@ -103,12 +112,14 @@ export function splitIntoSentences(text: string): string[] {
 
   const restored = results.map(s => s.replaceAll(DOT_PLACEHOLDER, '.'));
 
-  // 合并过短的非空碎片（<= 2 个非空字符，如 "1."）到相邻句，确保不丢弃任何真实字符；
+  // 合并过短的非空碎片（<= 2 个非空字符，如 "1."）以及 1~4 位列表/参考文献编号碎片
+  // （如 "10."、"999."、"[10]"、"(10)"）到相邻句，确保不丢弃任何真实字符；
   // 仅当整串本身 <= 2 个非空字符（如 "a"）时才返回空数组。
   const merged: string[] = [];
   for (let i = 0; i < restored.length; i++) {
     const seg = restored[i];
-    if (seg.trim().length === 0) {
+    const trimmed = seg.trim();
+    if (trimmed.length === 0) {
       if (merged.length > 0) {
         merged[merged.length - 1] += seg;
       } else if (i + 1 < restored.length) {
@@ -116,7 +127,7 @@ export function splitIntoSentences(text: string): string[] {
       }
       continue;
     }
-    if (seg.trim().length <= 2) {
+    if (trimmed.length <= 2 || isStandaloneListOrRefNumber(trimmed)) {
       if (i + 1 < restored.length) {
         restored[i + 1] = seg + restored[i + 1];
       } else if (merged.length > 0) {
