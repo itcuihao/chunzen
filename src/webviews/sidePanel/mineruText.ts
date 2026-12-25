@@ -43,11 +43,12 @@ export function applyHighlightsToMineruText(
     const escapedText = hl.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp(escapedText, 'g');
     
-    const colorsMap = {
+    const colorsMap: Record<SelectionHighlight['color'], string> = {
       yellow: 'bg-amber-100 dark:bg-amber-950/40 border-b-2 border-amber-400/80 text-foreground',
       green: 'bg-emerald-100 dark:bg-emerald-950/40 border-b-2 border-emerald-400/80 text-foreground',
       blue: 'bg-sky-100 dark:bg-sky-950/40 border-b-2 border-sky-400/80 text-foreground',
-      purple: 'bg-purple-100 dark:bg-purple-950/40 border-b-2 border-purple-400/80 text-foreground'
+      purple: 'bg-purple-100 dark:bg-purple-950/40 border-b-2 border-purple-400/80 text-foreground',
+      none: 'border-b border-dashed border-amber-600/70 dark:border-amber-400/70 hover:bg-amber-500/10 text-foreground'
     };
     const colorClass = colorsMap[hl.color] || colorsMap.yellow;
     const noteBadge = hl.note ? '<span class="inline-flex items-center ml-0.5 select-none text-[9px] bg-amber-500/20 border border-amber-500/40 text-amber-600 rounded px-0.5 font-sans leading-none transform scale-90 origin-left">注</span>' : '';
