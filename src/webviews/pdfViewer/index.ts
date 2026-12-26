@@ -14,7 +14,7 @@ import {
 } from './layoutProfiles';
 import { createTranslator, type MessageKey, type MessageParams } from '../sidePanel/i18n/dictionary';
 import { DoiExtractor } from '../../services/doiExtractor';
-import { parseAuthorYearCitations, parseCitationKeys } from '../../utils/academicHelper';
+import { findCitationSlices } from './citationRanges';
 import { generateBibTeX, sanitizeHttpsPdfUrl, safeDoiUrl } from '../../services/citationHelpers';
 import { extractStandaloneReferenceNumber } from './textRules';
 import type { CitationDocumentState, CitationWork, LocalBibliographyEntry, SelectionHighlight, TriageParagraph } from '../../types/models';
@@ -469,7 +469,7 @@ async function renderCurrentPage() {
 
   const modelHints = await getLayoutHints(renderedRichContent, viewport);
   if (epoch !== renderEpoch) return;
-  const { paragraphs: newParagraphs, columnsCount } = buildTextLayer(textLayer, renderedRichContent, viewport, {
+  const { paragraphs: newParagraphs, columnsCount, sentences } = buildTextLayer(textLayer, renderedRichContent, viewport, {
     layoutHints: modelHints || undefined,
     pageNumber: renderedPage,
     layoutProfile: resolvedLayoutProfile
@@ -485,7 +485,9 @@ async function renderCurrentPage() {
   hideParagraphHoverOverlay();
   clearPdfCitationHoverTimer();
   hidePdfCitationPopover();
-  annotateCitationSpans();
+  for (const paragraph of currentParagraphs) {
+    annotateCitationSpans((paragraph.sentences ?? []).flatMap(sentence => sentences.get(sentence.id)?.spans ?? []));
+  }
 
   // Retrieve cached translations for current page if available
   const cacheObj = pageTranslationsCache.get(renderedPage);
@@ -1394,54 +1396,28 @@ function showPdfCitationPopover(
   renderPdfCitationPopover();
 }
 
-function annotateCitationSpans(): void {
-  if (!textLayer) return;
-  const tokenRegex = /\[(\d+(?:\s*[-–,]\s*\d+)*)\]|\b([A-Z][a-zA-Z\u00C0-\u017F-]+)(?:\s+et\s+al\.|\s+等|\s+and\s+[A-Z][a-zA-Z\u00C0-\u017F-]+)?\s*\((18\d{2}|19\d{2}|20\d{2})([a-z])?\)|\(([^()]*\b(?:18|19|20)\d{2}[a-z]?[^()]*)\)/g;
-  for (const para of currentParagraphs) {
-    for (const sentence of para.sentences ?? []) {
-      const spans = Array.from(textLayer.querySelectorAll(`span[data-sentence-id="${sentence.id}"]`)) as HTMLSpanElement[];
-      if (spans.length === 0) continue;
-      const offsets: Array<{ span: HTMLSpanElement; start: number; end: number }> = [];
-      let fullText = '';
-      for (const span of spans) {
-        const text = span.textContent || '';
-        const start = fullText.length;
-        fullText += text;
-        offsets.push({ span, start, end: fullText.length });
-      }
-      const applyKey = (start: number, end: number, key: string) => {
-        for (const offset of offsets) {
-          if (offset.end > start && offset.start < end) {
-            if (!offset.span.dataset.citationKey) offset.span.dataset.citationKey = key;
-            offset.span.classList.add('pdf-citation-hit');
-          }
-        }
-      };
-      tokenRegex.lastIndex = 0;
-      let match: RegExpExecArray | null;
-      while ((match = tokenRegex.exec(fullText)) !== null) {
-        const start = match.index;
-        const end = tokenRegex.lastIndex;
-        if (match[1]) {
-          const keys = parseCitationKeys(match[1]);
-          if (keys.length > 0) applyKey(start, end, keys[0]);
-        } else if (match[2]) {
-          const author = match[2].toLowerCase();
-          const year = `${match[3]}${match[4] || ''}`.toLowerCase();
-          applyKey(start, end, `${author}-${year}`);
-        } else if (match[5]) {
-          const items = match[5].split(/[;；]/);
-          for (const item of items) {
-            const parsed = parseAuthorYearCitations(item);
-            if (parsed.length > 0) {
-              applyKey(start, end, parsed[0].key);
-              break;
-            }
-          }
-        }
-      }
+function annotateCitationSpans(spans: HTMLSpanElement[]): void {
+  if (!spans.length) return;
+  const parts = spans.map(span => span.textContent ?? '');
+  const slices = findCitationSlices(parts);
+  spans.forEach((span, index) => {
+    // buildTextLayer creates one text node per run. Leave existing markup intact on rerender.
+    if (!slices[index].length || span.childElementCount) return;
+    const text = parts[index];
+    const fragment = document.createDocumentFragment();
+    let cursor = 0;
+    for (const { start, end, key } of slices[index]) {
+      if (cursor < start) fragment.appendChild(document.createTextNode(text.slice(cursor, start)));
+      const hit = document.createElement('span');
+      hit.className = 'pdf-citation-hit';
+      hit.dataset.citationKey = key;
+      hit.appendChild(document.createTextNode(text.slice(start, end)));
+      fragment.appendChild(hit);
+      cursor = end;
     }
-  }
+    if (cursor < text.length) fragment.appendChild(document.createTextNode(text.slice(cursor)));
+    span.replaceChildren(fragment);
+  });
 }
 
 function schedulePdfCitationHover(key: string, rect: DOMRect): void {
@@ -1495,9 +1471,8 @@ document.addEventListener('click', (e) => {
 
 // Hover event listeners on textLayer (paragraph-level sync)
 textLayer.addEventListener('mouseover', (e) => {
-  const target = e.target as HTMLElement;
-  if (!target || target.tagName !== 'SPAN') return;
-  const paragraphId = target.dataset.paragraphId;
+  const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('span[data-paragraph-id]');
+  const paragraphId = target?.dataset.paragraphId;
   if (!paragraphId || paragraphId === activeHoverParagraphId) return;
 
   console.log('[PDF Viewer] mouseover paragraph id:', paragraphId);
@@ -1770,7 +1745,7 @@ function locateCitationOnCurrentPage(target: CitationJumpTarget): void {
   }
   if (!matched) {
     // Fallback: match the raw rendered spans (e.g. if paragraph grouping differs).
-    const spans = Array.from(textLayer.querySelectorAll<HTMLElement>('span'));
+    const spans = Array.from(textLayer.querySelectorAll<HTMLElement>('span[data-paragraph-id]'));
     const lowerKey = key?.toLowerCase();
     const span = spans.find(el => {
       const norm = normalizeCitationMatchText(el.textContent || '');
@@ -2216,7 +2191,7 @@ async function handleTriageJumpCaption(message: {
     return;
   }
 
-  const spans = Array.from(textLayer.querySelectorAll<HTMLElement>('span'));
+  const spans = Array.from(textLayer.querySelectorAll<HTMLElement>('span[data-paragraph-id]'));
   const span = spans.find(el => matchesLabel(el.textContent || ''));
   if (span) {
     applyCitationJumpHighlight(span.dataset.paragraphId, [span]);

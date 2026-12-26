@@ -779,6 +779,11 @@ export function buildTextLayer(
   let mergedLogicalParas: LogicalParagraph[] = [];
   let blocks: StructuralBlock[] | null = null;
 
+  // 显式粗体转常规字体时保留标题边界，避免 scRNA-seq 等小写开头的标题并入正文。
+  const endsBoldHeading = (line: ColLayoutItem[], next: ColLayoutItem[]) =>
+    line.length > 0 && !/[.!?。！？]$/.test(line[line.length - 1].str.trim()) &&
+    isMostlyExplicitBold(line, styles, commonObjs) && !isMostlyExplicitBold(next, styles, commonObjs);
+
   if (hasStructure && paragraphBoundaries && paragraphBoundaries.length > 0) {
     let nextParaId = 0;
 
@@ -944,8 +949,8 @@ export function buildTextLayer(
       const filteredLines = rawLines.map(line => line.filter(it => it.str.trim() !== '')).filter(line => line.length > 0);
       if (filteredLines.length === 0) continue;
 
-      if (block.type === 'structured') {
-        // Structured block is always a single paragraph/heading
+      if (block.type === 'structured' && block.role !== 'p') {
+        // Keep explicitly tagged headings, figures and tables intact.
         const allText = filteredLines.map(line => composeFormattedLineText(line, styles, commonObjs)).join(' ').replace(/\s+/g, ' ').trim();
         const allItems = filteredLines.flat();
         if (allText) {
@@ -971,11 +976,11 @@ export function buildTextLayer(
           mergedLogicalParas.push(para);
         }
       } else {
-        // Gap block: group lines into paragraphs when Y gap is large
+        // Tagged body paragraphs also need the bold-to-body boundary.
         let paraLines: ColLayoutItem[][] = [];
         let prevLineY: number | null = null;
         
-        const flushGapPara = () => {
+        const flushPara = (blockType: BlockType = block.role === 'p' ? 'body' : 'unknown') => {
           if (paraLines.length === 0) return;
           const text = paraLines.map(line => composeFormattedLineText(line, styles, commonObjs)).join(' ').replace(/\s+/g, ' ').trim();
           const items = paraLines.flat();
@@ -985,7 +990,7 @@ export function buildTextLayer(
               text,
               items,
               section: 'left',
-              blockType: 'unknown'
+              blockType
             };
             assignLayoutToParagraph(
               para,
@@ -1006,17 +1011,19 @@ export function buildTextLayer(
         for (const line of filteredLines) {
           const lineY = line[0].y;
           const lineH = line[0].height;
-          if (prevLineY !== null && Math.abs(lineY - prevLineY) > lineH * 1.6) {
-            flushGapPara();
+          if (paraLines.length && endsBoldHeading(paraLines[paraLines.length - 1], line)) {
+            flushPara(paraLines.every(row => isMostlyExplicitBold(row, styles, commonObjs)) ? 'heading' : undefined);
+          } else if (block.type === 'gap' && prevLineY !== null && Math.abs(lineY - prevLineY) > lineH * 1.6) {
+            flushPara();
           }
           paraLines.push(line);
           prevLineY = lineY;
         }
-        flushGapPara();
+        flushPara();
       }
     }
   } else {
-    blocks = detectStructuralBlocks(orderedSegments, columnMargins, pageWidth);
+    blocks = detectStructuralBlocks(orderedSegments, columnMargins, pageWidth, endsBoldHeading);
 
     const logicalParas: LogicalParagraph[] = [];
     let paraId = 0;
@@ -1548,8 +1555,15 @@ function isReferenceHeadingSegment(seg: LineSegment): boolean {
 function detectStructuralBlocks(
   segments: LineSegment[],
   columnMargins: Map<number, { left: number; width: number }>,
-  pageWidth: number
+  pageWidth: number,
+  endsBoldHeading: (line: ColLayoutItem[], next: ColLayoutItem[]) => boolean
 ): StructuralBlock[] {
+  const startsHeading = (idx: number) => {
+    const line = segments[idx];
+    const next = segments[idx + 1];
+    return isHeadingSegment(line) || (next && next.flowBand === line.flowBand &&
+      next.columnIndex === line.columnIndex && endsBoldHeading(line.items, next.items));
+  };
   const blocks: StructuralBlock[] = [];
   let i = 0;
   let pastReferencesHeading = false;
@@ -1601,7 +1615,7 @@ function detectStructuralBlocks(
       i++;
       while (i < segments.length) {
         const next = segments[i];
-        if (!next.str.trim() || isHeadingSegment(next) || isFigureCaptionSegment(next)) break;
+        if (!next.str.trim() || startsHeading(i) || isFigureCaptionSegment(next)) break;
         if (next.flowBand !== seg.flowBand) break;
         if (next.columnIndex !== seg.columnIndex && next.columnIndex >= 0) break;
         captionSegs.push(next);
@@ -1631,7 +1645,7 @@ function detectStructuralBlocks(
     }
 
     // Heading (absorb wrapped bold continuation lines in the same column, e.g. "and ICC progression" / "liver fibrosis or ICC")
-    if (isHeadingSegment(seg)) {
+    if (startsHeading(i)) {
       const headingSegs = [seg];
       i++;
       while (i < segments.length) {
@@ -1644,7 +1658,7 @@ function detectStructuralBlocks(
         if (yGap <= 0 || yGap > maxGap) break;
         const nextText = next.str.replace(/<[^>]+>/g, '').trim();
         if (nextText.length > 90 || /[.!?;:。！？；：]$/.test(nextText)) break;
-        if (!isMostlyBold(next.items)) break;
+        if (!isMostlyBold(next.items) || endsBoldHeading(prev.items, next.items)) break;
         // 小写开头且带逗号/分号或明显是长句的续行是正文，不吸收进标题
         if (/^[a-z]/.test(nextText) && (/[,;]/.test(nextText) || nextText.split(/\s+/).length > 8)) break;
         const prevFontH = prev.items.reduce((s, it) => s + it.height, 0) / (prev.items.length || 1);
@@ -1696,7 +1710,7 @@ function detectStructuralBlocks(
         if (!next.str.trim()) break;
         if (next.flowBand !== seg.flowBand) break;
         if (next.width > colWidth * 0.7) break;
-        if (isHeadingSegment(next) || isFigureCaptionSegment(next)) break;
+        if (startsHeading(i) || isFigureCaptionSegment(next)) break;
         // Check Y gap - must be close to previous table row
         const prev = tableSegs[tableSegs.length - 1];
         if (Math.abs(next.y - prev.y) > Math.max(prev.height, 1) * 2.5) break;
@@ -1714,7 +1728,7 @@ function detectStructuralBlocks(
       const next = segments[i];
       if (!next.str.trim()) { i++; continue; }
       if (next.flowBand !== seg.flowBand) break;
-      if (isHeadingSegment(next)) break;
+      if (startsHeading(i)) break;
       if (isFigureCaptionSegment(next)) break;
       if (isSidebarTocHeading(next, columnMargins, pageWidth)) break;
       const nextColWidth = columnMargins.get(next.columnIndex)?.width ?? pageWidth;

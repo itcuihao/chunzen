@@ -287,7 +287,7 @@ export function alignSentences(
 /**
  * 跨语言句级索引映射（用于左右句级 Hover 波浪线双向联动）：
  * - 句数一致时直接 1:1 映射；
- * - 句数不一致时只选字符位置归一化后中点最近的目标句。
+ * - 句数不一致时选覆盖率至少 35% 的目标句，否则按重叠长度、中点距离择一。
  */
 export function mapSentenceIndexAcrossLanguages(
   sourceIndex: number,
@@ -304,23 +304,32 @@ export function mapSentenceIndexAcrossLanguages(
   const totalSource = sourceLengths.reduce((a, b) => a + b, 0);
   let sStart = 0;
   for (let i = 0; i < sourceIndex; i++) sStart += sourceLengths[i];
-  const midRatio = (sStart + sourceLengths[sourceIndex] / 2) / totalSource;
 
   const targetLengths = targetSentences.map((s) => Math.max(1, s.trim().length));
   const totalTarget = targetLengths.reduce((a, b) => a + b, 0);
+  // 归一化区间共用分母 totalSource * totalTarget，保留整数分子避免 35% 边界舍入。
+  const start = sStart * totalTarget;
+  const end = (sStart + sourceLengths[sourceIndex]) * totalTarget;
+  const matches: number[] = [];
+  let bestOverlap = -1;
   let bestIdx = 0;
   let bestDistance = Infinity;
   let tCursor = 0;
   for (let j = 0; j < tLen; j++) {
-    const targetMid = (tCursor + targetLengths[j] / 2) / totalTarget;
-    const distance = Math.abs(targetMid - midRatio);
-    if (distance < bestDistance) {
+    const tStart = tCursor * totalSource;
+    const tEnd = (tCursor + targetLengths[j]) * totalSource;
+    const overlap = Math.max(0, Math.min(end, tEnd) - Math.max(start, tStart));
+    const targetCoverage = overlap / (tEnd - tStart);
+    if (targetCoverage >= 0.35) matches.push(j);
+    const distance = Math.abs(start + end - tStart - tEnd);
+    if (overlap > bestOverlap || (overlap === bestOverlap && distance < bestDistance)) {
+      bestOverlap = overlap;
       bestDistance = distance;
       bestIdx = j;
     }
     tCursor += targetLengths[j];
   }
-  return [bestIdx];
+  return matches.length ? matches : [bestIdx];
 }
 
 export function paraClass(

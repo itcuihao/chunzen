@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { useStore } from '../src/webviews/sidePanel/store.ts';
+import { scrollToReadingAnchor } from '../src/webviews/readingScroll.ts';
+import { buildTextLayer } from '../src/webviews/pdfViewer/textLayer.ts';
 import { splitIntoSentences } from '../src/webviews/pdfViewer/textRules.ts';
 import type { AnnotatedPara } from '../src/webviews/sidePanel/paragraphLayout.ts';
 import {
@@ -273,7 +276,7 @@ test('findMissingTranslatableParagraphs: 筛选可翻译且尚无有效译文的
   assert.deepEqual(findMissingTranslatableParagraphs([], undefined), []);
 });
 
-test('mapSentenceIndexAcrossLanguages: 句数一致时 1:1 映射，句数不等时只选相对中点最近的一句', () => {
+test('mapSentenceIndexAcrossLanguages: 句数一致时 1:1 映射，句数不等时按目标句覆盖率映射', () => {
   // 1:1 精确映射
   assert.deepEqual(
     mapSentenceIndexAcrossLanguages(1, ['First.', 'Second.', 'Third.'], ['第一句。', '第二句。', '第三句。']),
@@ -286,8 +289,8 @@ test('mapSentenceIndexAcrossLanguages: 句数一致时 1:1 映射，句数不等
   );
   // 1 句长英文拆为 2 句中文
   assert.deepEqual(
-    mapSentenceIndexAcrossLanguages(0, ['Long sentence split into two.'], ['短句。', '较长的后半句。']),
-    [1]
+    mapSentenceIndexAcrossLanguages(0, ['scRNA-seq identified markers We aimed to identify fibroblasts.'], ['单细胞测序发现了标记。', '我们旨在鉴定成纤维细胞。']),
+    [0, 1]
   );
   // 越界与空输入保护
   assert.deepEqual(mapSentenceIndexAcrossLanguages(-1, ['A.'], ['甲。']), []);
@@ -306,7 +309,7 @@ test('中英文分句保留闭合符号、缩写、小数和占位符', () => {
   }
 });
 
-test('12 句生物医学图注逐句对应，合并一句后双向悬停仍只高亮一句', () => {
+test('12 句生物医学图注逐句对应，合并一句后按覆盖率双向映射', () => {
   const en = [
     'Figure 4 | Treatment reduces tumor vascularity.',
     '(A) Representative CD31 staining of tumor sections.',
@@ -335,11 +338,66 @@ test('12 句生物医学图注逐句对应，合并一句后双向悬停仍只�
 
   const merged = splitChineseSentences(zh.join('').replace('小鼠。黑线', '小鼠，黑线'));
   assert.equal(merged.length, 11);
-  for (const [from, to] of [[source, merged], [merged, source]]) {
-    from.forEach((_, i) => {
-      const indices = mapSentenceIndexAcrossLanguages(i, from, to);
-      assert.equal(indices.length, 1);
-      assert.ok(indices[0] >= 0 && indices[0] < to.length);
-    });
+  assert.deepEqual(mapSentenceIndexAcrossLanguages(1, source, merged), [1]);
+  assert.deepEqual(mapSentenceIndexAcrossLanguages(2, merged, source), [2]);
+  // 反向覆盖约 45%、100%、39%，都达到阈值。
+  assert.deepEqual(mapSentenceIndexAcrossLanguages(5, merged, source), [5, 6, 7]);
+});
+
+test('12↔11 句图注只覆盖比例尺句的 10% 时不扩散到第三句', () => {
+  const en = Array.from({ length: 12 }, (_, i) => ('Panel ' + i).padEnd(19, 'x') + '.');
+  en[2] = 'Scale bar = 200 μm.';
+  const zh = ['图'.repeat(41) + '。', '尺'.repeat(en[2].length - 3) + '。', ...Array(9).fill('图'.repeat(19) + '。')];
+  assert.deepEqual(mapSentenceIndexAcrossLanguages(0, zh, en), [0, 1]);
+  assert.deepEqual(mapSentenceIndexAcrossLanguages(2, en, zh), [1]);
+});
+
+test('覆盖率含 35% 边界，无达标句时取重叠最长的一句', () => {
+  const target = ['甲'.repeat(20), '乙'.repeat(20)];
+  assert.deepEqual(mapSentenceIndexAcrossLanguages(0, ['a'.repeat(27), 'b', 'c'.repeat(12)], target), [0, 1]);
+  assert.deepEqual(mapSentenceIndexAcrossLanguages(1, ['a'.repeat(18), 'b'.repeat(5), 'c'.repeat(17)], target), [1]);
+});
+
+test('滚动请求保留句子 0，重复请求更新 token，长锚点靠顶部对齐', () => {
+  const { requestParagraphScroll } = useStore.getState();
+  requestParagraphScroll('p', 0);
+  const first = useStore.getState().paragraphScrollRequest!;
+  assert.equal(first.id, 'p');
+  assert.equal(first.sentenceIndex, 0);
+  requestParagraphScroll('p');
+  const second = useStore.getState().paragraphScrollRequest!;
+  assert.ok(second.token > first.token);
+  assert.equal(second.sentenceIndex, undefined);
+  for (const height of [24, 300, 301, 1200]) {
+    const calls: ScrollIntoViewOptions[] = [];
+    const target = {
+      getBoundingClientRect: () => ({ height }),
+      scrollIntoView: (options: ScrollIntoViewOptions) => { calls.push(options); }
+    };
+    scrollToReadingAnchor(target as Element, { clientHeight: 500 } as Element);
+    assert.deepEqual(calls, [{ behavior: 'smooth', block: height > 300 ? 'start' : 'nearest' }]);
+  }
+});
+
+test('粗体 scRNA-seq 小标题与紧随的常规正文分段', () => {
+  const heading = 'scRNA-seq identified Cd34, Dpt, and Acta2 as markers for hepatic fibroblasts';
+  const body = 'We aimed to identify the markers of hepatic fibroblasts in the liver using single-cell sequencing.';
+  const items = [heading, body].map((str, i) => ({
+    str, fontName: i ? 'Regular' : 'Bold', height: 10, width: 420,
+    transform: [10, 0, 0, 10, 50, 220 + i * 12], hasEOL: true
+  }));
+  const viewport = { width: 550, height: 800, scale: 1, transform: [1, 0, 0, 1, 0, 0] };
+  const globals = globalThis as any;
+  const { document, pdfjsLib } = globals;
+  try {
+    globals.pdfjsLib = { Util: { transform: (_a: number[], b: number[]) => b } };
+    globals.document = { createElement: () => ({ dataset: {}, style: {} }) };
+    for (const hasStructure of [false, true]) {
+      const content = { items, hasStructure, horizontalRules: [], paragraphBoundaries: [{ start: 0, end: 2, role: 'p' as const }] };
+      const { paragraphs } = buildTextLayer({ appendChild() {} } as HTMLElement, content, viewport);
+      assert.deepEqual(paragraphs.map(p => p.text), [heading, body]);
+    }
+  } finally {
+    Object.assign(globals, { document, pdfjsLib });
   }
 });

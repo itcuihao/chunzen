@@ -270,7 +270,7 @@ export const App: FunctionComponent = () => {
           if (useStore.getState().activeTab !== 'translation') {
             useStore.setState({ activeTab: 'translation' });
           }
-          useStore.getState().requestParagraphScroll(msg.id);
+          useStore.getState().requestParagraphScroll(msg.id, msg.sentenceIndex);
         }
         break;
       }

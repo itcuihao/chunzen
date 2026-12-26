@@ -235,7 +235,7 @@ html, body {
   pointer-events: auto;
 }
 
-#text-layer span {
+#text-layer > span {
   color: transparent;
   position: absolute;
   white-space: pre;
@@ -845,6 +845,11 @@ html body.theme-dark .reflow-cite-link {
   color: var(--text-muted);
   font-family: 'Inter', -apple-system, sans-serif;
   font-size: 13px;
+}
+
+.reflow-para,
+.reflow-sentence {
+  scroll-margin-top: 72px;
 }
 
 .reflow-para {

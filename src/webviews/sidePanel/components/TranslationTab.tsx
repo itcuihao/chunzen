@@ -1,4 +1,5 @@
 import { FunctionComponent, useState, useEffect, useMemo, useRef } from 'react';
+import { scrollToReadingAnchor } from '../../readingScroll';
 import { useStore } from '../store';
 import { 
   Languages, FileCheck, RefreshCw, Compass, Plus, Copy,
@@ -891,10 +892,13 @@ export const TranslationTab: FunctionComponent = () => {
   // 仅当带滚动请求时才滚动到对应段落（悬停仅高亮，不抢滚动条）
   useEffect(() => {
     if (!paragraphScrollRequest) return;
-    const elements = document.querySelectorAll(`[data-paragraph-id="${paragraphScrollRequest.id}"]`);
-    if (elements.length > 0) {
-      (elements[0] as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    const { id, sentenceIndex } = paragraphScrollRequest;
+    const paragraph = document.querySelector(`[data-paragraph-id="${CSS.escape(id)}"]`);
+    if (!paragraph) return;
+    const sentence = sentenceIndex === undefined ? null
+      : paragraph.querySelector('[data-scroll-anchor]') ??
+        paragraph.querySelector(`[data-source-index="${sentenceIndex}"]`);
+    scrollToReadingAnchor(sentence ?? paragraph, paragraph.closest('.tab-content'));
   }, [paragraphScrollRequest?.token]);
 
   const handleParagraphHover = (id: string | null, scroll = false, sentenceIndex?: number) => {
@@ -926,7 +930,8 @@ export const TranslationTab: FunctionComponent = () => {
         handleTranslateSingleParagraph(targetPara);
       }
     }
-    handleParagraphHover(paraId, true);
+    const sourceIndex = Number(target.closest<HTMLElement>('[data-source-index]')?.dataset.sourceIndex);
+    handleParagraphHover(paraId, true, Number.isInteger(sourceIndex) ? sourceIndex : undefined);
   };
 
   const renderEnglishParagraph = (para: AnnotatedPara) => {
@@ -942,6 +947,7 @@ export const TranslationTab: FunctionComponent = () => {
           key={sent.id}
           data-sentence-id={sent.id}
           data-sentence-index={idx}
+          data-source-index={idx}
           onMouseEnter={(e) => {
             if (e.buttons === 1) return;
             handleParagraphHover(para.id, false, idx);
@@ -983,6 +989,10 @@ export const TranslationTab: FunctionComponent = () => {
           ? new Set(mapSentenceIndexAcrossLanguages(activeSentence.index, sourceSentences, targetSentences))
           : null;
 
+      const scrollIndex = paragraphScrollRequest?.id === para.id && paragraphScrollRequest.sentenceIndex !== undefined
+        ? mapSentenceIndexAcrossLanguages(paragraphScrollRequest.sentenceIndex, sourceSentences, targetSentences)[0]
+        : undefined;
+
       return targetSentences.map((sentText, idx) => {
         const isSynced = Boolean(activeTargetIndices?.has(idx));
         const mappedSourceIdx = mapSentenceIndexAcrossLanguages(idx, targetSentences, sourceSentences)[0] ?? 0;
@@ -992,6 +1002,8 @@ export const TranslationTab: FunctionComponent = () => {
             key={`${para.id}-zh-${idx}`}
             data-sentence-id={sentId || undefined}
             data-sentence-index={idx}
+            data-source-index={mappedSourceIdx}
+            data-scroll-anchor={idx === scrollIndex ? true : undefined}
             onMouseEnter={(e) => {
               if (e.buttons === 1) return;
               handleParagraphHover(para.id, false, mappedSourceIdx);

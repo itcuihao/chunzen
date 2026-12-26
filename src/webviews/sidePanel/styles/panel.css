@@ -917,6 +917,11 @@ body {
 }
 
 /* ── Sentence Highlight in translation/bilingual panel ── */
+.translation-tab-paragraph,
+.translation-tab-sentence {
+  scroll-margin-top: 72px;
+}
+
 .translation-tab-paragraph {
   position: relative;
   border-radius: 4px;

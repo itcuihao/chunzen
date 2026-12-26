@@ -64,7 +64,7 @@ test('bilingual: 双语块去掉译文竖线缩进，收紧块间距并区分原
   assert.match(layout, /body: 'font-zhSerif text-\[14px\] leading-\[1\.9\] font-medium tracking-wide text-left text-foreground'/);
 });
 
-test('hover: 悬停只同步高亮，不触发 scrollIntoView；点击段落才请求居中滚动', () => {
+test('hover: 悬停只同步高亮，不触发 scrollIntoView；点击段落才请求锚点滚动', () => {
   // 消息契约带可选 scroll
   assert.match(messages, /export interface PanelHoverMessage \{[^}]*scroll\?: boolean/s);
   assert.match(messages, /export interface SyncPanelHoverMessage \{[^}]*scroll\?: boolean/s);
@@ -75,22 +75,24 @@ test('hover: 悬停只同步高亮，不触发 scrollIntoView；点击段落才�
   assert.match(translationTab, /onMouseLeave=\{\(e\) => \{[\s\S]*?handleParagraphHover\(null, false\)/);
   // 点击段落空白处（排除选中文本与高亮/引用/图表跳转）触发 scroll=true
   assert.match(translationTab, /const handleParagraphClick/);
-  const clickHandler = translationTab.slice(translationTab.indexOf('const handleParagraphClick'));
-  assert.match(clickHandler.slice(0, 1300), /handleParagraphHover\(paraId, true\)/);
-  assert.match(clickHandler.slice(0, 1300), /getSelection\(\)/);
-  assert.match(clickHandler.slice(0, 1300), /\[data-highlight-id\], \[data-jump-citation\], \[data-jump-caption\]/);
+  const clickHandler = translationTab.slice(
+    translationTab.indexOf('const handleParagraphClick'),
+    translationTab.indexOf('const renderEnglishParagraph')
+  );
+  assert.match(clickHandler, /handleParagraphHover\(paraId, true, Number\.isInteger\(sourceIndex\) \? sourceIndex : undefined\)/);
+  assert.match(clickHandler, /getSelection\(\)/);
+  assert.match(clickHandler, /\[data-highlight-id\], \[data-jump-citation\], \[data-jump-caption\]/);
   assert.match(translationTab, /onClick=\{\(e\) => handleParagraphClick\(e, para\.id\)\}/);
-  // 侧边栏被动激活只在带 scroll 请求时滚动，且使用 block: 'center'
+  // 侧边栏被动激活只在带 scroll 请求时滚动，并传递句子索引
   assert.match(app, /msg\.scroll === true && msg\.id/);
-  assert.match(app, /requestParagraphScroll\(msg\.id\)/);
-  assert.match(translationTab, /scrollIntoView\(\{ behavior: 'smooth', block: 'center' \}\)/);
-  // 段落悬停/点击联动逻辑不再用 block: 'nearest' 滚动
+  assert.match(app, /requestParagraphScroll\(msg\.id, msg\.sentenceIndex\)/);
+  assert.match(translationTab, /scrollToReadingAnchor\(sentence \?\? paragraph,/);
+  // 悬停只负责高亮
   const paragraphHoverBody = translationTab.slice(
     translationTab.indexOf('const handleParagraphHover'),
     translationTab.indexOf('const handleParagraphClick')
   );
   assert.ok(paragraphHoverBody.length > 0, '缺少 handleParagraphHover');
-  assert.ok(!/block: 'nearest'/.test(paragraphHoverBody), '段落联动不应再用 block: nearest 滚动');
   assert.ok(!/scrollIntoView/.test(paragraphHoverBody), '悬停只同步高亮，不直接触发滚动');
 
   // 宿主透传 scroll（与可选 sentenceIndex）

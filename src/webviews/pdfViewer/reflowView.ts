@@ -5,6 +5,7 @@
  * slicer so both panes share identical semantics and stay 100% in sync via
  * Extension Host HighlightService.
  */
+import { scrollToReadingAnchor } from '../readingScroll';
 import { parseAuthorYearCitations, parseCitationKeys } from '../../utils/academicHelper';
 import type { Paragraph } from './textLayer';
 import type { SelectionHighlight } from '../../types/models';
@@ -170,13 +171,10 @@ export class ReflowView {
       ) as HTMLElement | null;
       if (target) {
         target.classList.add('active');
-        if (nextSentIdx !== null) {
-          const sentEl = target.querySelector(`.reflow-sentence[data-sentence-index="${nextSentIdx}"]`);
-          sentEl?.classList.add('sentence-sync-hover');
-        }
-        if (scroll) {
-          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
+        const sentEl = nextSentIdx === null ? null
+          : target.querySelector(`.reflow-sentence[data-sentence-index="${nextSentIdx}"]`);
+        sentEl?.classList.add('sentence-sync-hover');
+        if (scroll) scrollToReadingAnchor(sentEl ?? target, this.container);
       }
     }
   }
@@ -367,7 +365,8 @@ export class ReflowView {
           }
           return;
         }
-        this.cb.onParagraphHover(para.id, true);
+        const sIdx = Number(target?.closest<HTMLElement>('.reflow-sentence')?.dataset.sentenceIndex);
+        this.cb.onParagraphHover(para.id, true, Number.isInteger(sIdx) ? sIdx : undefined);
       });
       return el;
     };
