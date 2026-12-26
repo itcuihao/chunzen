@@ -4,11 +4,11 @@ import { scrollToReadingAnchor } from '../../readingScroll';
 import { useStore } from '../store';
 import { 
   Languages, FileCheck, RefreshCw, Compass, Plus, Copy,
-  Highlighter, MessageSquareText, Sparkles, Trash2, X, Loader2,
+  Highlighter, MessageSquareText, Sparkles, Trash2, X,
   Maximize2, Minimize2, MoreHorizontal, Zap, MousePointerClick
 } from 'lucide-react';
 import { onMessage, postMessage } from '../vscode';
-import type { FigurePreviewRequest, FigurePreviewResult } from '../../../types/messages';
+import { PagePreviewModal, usePagePreview } from './PagePreviewModal';
 import { SelectionHighlight } from '../../../types/models';
 import { TARGET_LANGUAGES, getTargetLanguageDefinition } from '../../../services/engines/targetLanguages';
 import { requestTargetLanguageSwitch } from '../languageSwitch';
@@ -55,57 +55,6 @@ function isGlossaryCandidate(text: string): boolean {
   if (!trimmed || trimmed.length > 60) return false;
   if (/[\r\n.!?。！？;；]/.test(trimmed)) return false;
   return trimmed.split(/\s+/).length <= 6;
-}
-
-let previewRequestId = Date.now();
-
-function FigurePreview({ preview, close }: {
-  preview: FigurePreviewRequest | FigurePreviewResult;
-  close: () => void;
-}) {
-  const { t } = useI18n();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  const caption = useStore(state => findTriageCaption(state.triageCaptions, preview.query));
-  const translation = useStore(state => caption && state.triageCaptionTranslations[caption.id]?.text);
-  const result = preview.type === 'figure-preview-result' ? preview : undefined;
-  const text = caption?.text || result?.text;
-
-  return (
-    <dialog ref={dialog} aria-labelledby="figure-preview-title" onCancel={close}
-      onClick={e => { if (e.target === e.currentTarget) close(); }}
-      className="fixed inset-0 m-0 h-full w-full max-h-none max-w-none border-0 bg-black/35 backdrop:bg-transparent open:flex items-center justify-center p-3 text-editor-fg text-xs">
-      <div className="flex flex-col w-full max-w-3xl max-h-full rounded-xl border border-amber-600/30 bg-editor-bg shadow-2xl overflow-hidden">
-        <header className="flex shrink-0 items-center gap-2 border-b border-amber-600/20 bg-amber-500/10 px-3 py-2">
-          <h2 id="figure-preview-title" className="font-semibold text-sm">{preview.query}</h2>
-          {preview.pageNumber && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-800 dark:text-amber-200">
-            {t('translation.figurePreview.page', { page: preview.pageNumber })}
-          </span>}
-          <button type="button" aria-label={t('translation.figurePreview.close')} onClick={close}
-            className="ml-auto rounded-md p-1.5 hover:bg-amber-500/15"><X size={16} /></button>
-        </header>
-        <div className="cz-thin-scroll min-h-0 overflow-y-auto overscroll-contain p-3">
-          {!result ? (
-            <div role="status" className="flex justify-center items-center gap-2 py-8">
-              <Loader2 size={16} className="animate-spin text-amber-600" />{t('translation.figurePreview.loading')}
-            </div>
-          ) : result.ok && result.dataUrl ? (
-            <figure>
-              <img src={result.dataUrl} alt={preview.query} className="mx-auto max-w-full rounded border border-border" />
-              {(text || translation) && <figcaption className="mt-3 space-y-1.5 leading-relaxed break-words">
-                <h3 className="font-semibold">{t('translation.figurePreview.caption')}</h3>
-                {text && <p>{text}</p>}
-                {translation && <p className="border-l-2 border-amber-500/60 pl-2">{translation}</p>}
-              </figcaption>}
-            </figure>
-          ) : (
-            <p role="alert" className="text-center py-8">{result.reason === 'not-found'
-              ? t('translation.figurePreview.notFound') : t('translation.figurePreview.error')}</p>
-          )}
-        </div>
-      </div>
-    </dialog>
-  );
 }
 
 export const TranslationTab: FunctionComponent = () => {
@@ -954,7 +903,7 @@ export const TranslationTab: FunctionComponent = () => {
     scrollToReadingAnchor(sentence ?? paragraph, paragraph.closest('.tab-content'));
   }, [paragraphScrollRequest?.token]);
 
-  const handleParagraphHover = (id: string | null, scroll = false, sentenceIndex?: number) => {
+  const handleParagraphHover = (id: string | null, sentenceIndex?: number) => {
     useStore.setState({
       activeParagraphId: id,
       activeSentence: id && sentenceIndex !== undefined ? { paragraphId: id, index: sentenceIndex } : null
@@ -962,18 +911,17 @@ export const TranslationTab: FunctionComponent = () => {
     postMessage({
       type: 'panel-hover',
       id: id || undefined,
-      ...(scroll ? { scroll: true } : {}),
       ...(sentenceIndex !== undefined ? { sentenceIndex } : {})
     });
   };
 
   const handleParagraphClick = (e: React.MouseEvent, paraId: string) => {
-    // 选中文本时不触发定位，避免划词操作引发滚动
+    // 选中文本时不触发段落高亮或按需翻译
     const selection = window.getSelection();
     if (selection && selection.toString().trim().length > 0) return;
     const target = e.target as HTMLElement | null;
     if (!target) return;
-    // 高亮/引用/图表跳转与内联表单、按钮等交互元素不触发段落定位
+    // 高亮/引用/图表跳转与内联表单、按钮等交互元素不触发段落高亮
     if (target.closest('[data-highlight-id], [data-jump-citation], [data-jump-caption]')) return;
     if (target.closest('button, input, textarea, select, a, label, [data-no-paragraph-click]')) return;
     // 点击翻译模式下，点击尚未翻译的段落直接按需翻译本段
@@ -984,7 +932,7 @@ export const TranslationTab: FunctionComponent = () => {
       }
     }
     const sourceIndex = Number(target.closest<HTMLElement>('[data-source-index]')?.dataset.sourceIndex);
-    handleParagraphHover(paraId, true, Number.isInteger(sourceIndex) ? sourceIndex : undefined);
+    handleParagraphHover(paraId, Number.isInteger(sourceIndex) ? sourceIndex : undefined);
   };
 
   const renderEnglishParagraph = (para: AnnotatedPara) => {
@@ -1003,7 +951,7 @@ export const TranslationTab: FunctionComponent = () => {
           data-source-index={idx}
           onMouseEnter={(e) => {
             if (e.buttons === 1) return;
-            handleParagraphHover(para.id, false, idx);
+            handleParagraphHover(para.id, idx);
           }}
           className={`translation-tab-sentence transition-colors duration-100 ${
             isSentenceSynced
@@ -1059,7 +1007,7 @@ export const TranslationTab: FunctionComponent = () => {
             data-scroll-anchor={idx === scrollIndex ? true : undefined}
             onMouseEnter={(e) => {
               if (e.buttons === 1) return;
-              handleParagraphHover(para.id, false, mappedSourceIdx);
+              handleParagraphHover(para.id, mappedSourceIdx);
             }}
             className={`translation-tab-sentence transition-colors duration-100 ${
               isSynced
@@ -1197,11 +1145,11 @@ export const TranslationTab: FunctionComponent = () => {
         data-paragraph-id={para.id}
         onMouseEnter={(e) => {
           if (e.buttons === 1) return; // Do not hover while selecting/dragging
-          handleParagraphHover(para.id, false);
+          handleParagraphHover(para.id);
         }}
         onMouseLeave={(e) => {
           if (e.buttons === 1) return; // Do not hover while selecting/dragging
-          handleParagraphHover(null, false);
+          handleParagraphHover(null);
         }}
         onClick={(e) => handleParagraphClick(e, para.id)}
         className={`translation-tab-paragraph relative ${activeParagraphId === para.id ? 'active' : ''}`}
@@ -1575,13 +1523,9 @@ export const TranslationTab: FunctionComponent = () => {
       </div>
     );
   };
-  const [preview, setPreview] = useState<FigurePreviewRequest | FigurePreviewResult | null>(null);
-  useEffect(() => { setPreview(null); }, [activePdfUri]);
-  useEffect(() => onMessage(msg => {
-    if (msg.type !== 'figure-preview-result') return;
-    setPreview(current => current?.type === 'request-figure-preview' &&
-      current.requestId === msg.requestId && current.pdfUri === msg.pdfUri ? msg : current);
-  }), []);
+  const { openPreview, preview } = usePagePreview();
+  const previewCaption = useStore(state => preview ? findTriageCaption(state.triageCaptions, preview.title) : undefined);
+  const previewTranslation = useStore(state => previewCaption && state.triageCaptionTranslations[previewCaption.id]?.text);
 
   const handleArticleClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -1622,12 +1566,10 @@ export const TranslationTab: FunctionComponent = () => {
       window.getSelection()?.removeAllRanges();
       if (scrollToLocalCaption(e.currentTarget, captionSpan, query)) return;
       const caption = findTriageCaption(useStore.getState().triageCaptions, query);
-      const request: FigurePreviewRequest = {
-        type: 'request-figure-preview', requestId: ++previewRequestId, query,
+      openPreview({
+        type: 'request-figure-preview', query,
         pageNumber: caption?.pageNumber, pdfUri: activePdfUri ?? undefined
-      };
-      setPreview(request);
-      postMessage(request);
+      });
       return;
     }
   };
@@ -1697,9 +1639,7 @@ export const TranslationTab: FunctionComponent = () => {
   };
   return (
     <div className="flex flex-col gap-2.5 animate-in fade-in duration-200">
-      {preview && preview.pdfUri === (activePdfUri ?? undefined) && (
-        <FigurePreview preview={preview} close={() => setPreview(null)} />
-      )}
+      {preview && <PagePreviewModal {...preview} text={previewCaption?.text || preview.text} translation={previewTranslation} />}
       {targetLanguageNotice && (
         <div className="flex items-start justify-between gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">
           <span className="break-all">

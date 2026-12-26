@@ -23,7 +23,7 @@ export interface PageOverlayViewProps {
   error: string;
   pageHasTranslations: boolean;
   missingCount: number;
-  onHover: (id: string | null, scroll?: boolean) => void;
+  onHover: (id: string | null) => void;
   onParagraphClick: (e: ReactMouseEvent, paraId: string) => void;
   onTranslatePage: () => void;
   onTranslateMissing: () => void;
@@ -303,12 +303,12 @@ export const PageOverlayView: FunctionComponent<PageOverlayViewProps> = ({
                   onMouseEnter={(e) => {
                     if (e.buttons === 1) return;
                     setExpandedId(para.id);
-                    onHover(para.id, false);
+                    onHover(para.id);
                   }}
                   onMouseLeave={(e) => {
                     if (e.buttons === 1) return;
                     setExpandedId((prev) => (prev === para.id ? null : prev));
-                    onHover(null, false);
+                    onHover(null);
                   }}
                   onFocus={() => setExpandedId(para.id)}
                   onBlur={(e) => {

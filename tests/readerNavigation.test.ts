@@ -1,3 +1,5 @@
+import ts from 'typescript';
+import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -72,13 +74,48 @@ test('图表预览和图注查找只读取页面，不触发左栏导航或修�
   }
 });
 
-test('右栏跨页图表点击请求预览，不发送跳页消息', () => {
-  const tab = readFileSync(new URL('../src/webviews/sidePanel/components/TranslationTab.tsx', import.meta.url), 'utf8');
+test('引文键无需图注匹配，直接离屏渲染指定页', async () => {
+  const viewer = readFileSync(new URL('../src/webviews/pdfViewer/index.ts', import.meta.url), 'utf8');
+  const handler = viewer.match(/async function handleRequestFigurePreview\([\s\S]*?\n}/)?.[0];
+  assert.ok(handler);
+  const calls: unknown[] = [];
+  const { outputText } = ts.transpileModule(handler, { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
+  const render = runInNewContext(outputText + '\nhandleRequestFigurePreview', {
+    totalPages: 12,
+    pdfDoc: {
+      getPage(page: number) {
+        calls.push(page);
+        return {
+          getViewport: () => ({ width: 500, height: 700 }),
+          render: () => ({ promise: Promise.resolve(calls.push('render')) })
+        };
+      }
+    },
+    document: { createElement: () => ({ getContext: () => ({}), toDataURL: () => 'data:image/jpeg;base64,abc' }) },
+    vscode: { postMessage: (msg: { ok: boolean; pageNumber: number }) => calls.push([msg.ok, msg.pageNumber]) }
+  });
+  await render({ type: 'request-figure-preview', requestId: 42, query: 'Smith2023', pageNumber: 9 });
+  assert.deepEqual(calls, [9, 'render', [true, 9]]);
+});
+
+test('右栏图表和三处引文入口共享页面预览，不请求左栏导航', () => {
+  const component = (name: string) => readFileSync(new URL(`../src/webviews/sidePanel/components/${name}.tsx`, import.meta.url), 'utf8');
+  const tab = component('TranslationTab');
+  const citations = component('CitationPanel');
+  for (const source of [tab, citations]) {
+    assert.match(source, /<PagePreviewModal\b/);
+    assert.match(source, /openPreview\(\{\s*type: 'request-figure-preview'/);
+    assert.doesNotMatch(source, /find-and-jump-to-caption|jump-to-page|scroll:\s*true/);
+  }
   const click = tab.match(/const handleArticleClick = [\s\S]*?\n  };/)?.[0];
   assert.ok(click);
-  assert.match(click, /if \(scrollToLocalCaption\(e\.currentTarget, captionSpan, query\)\) return;/);
-  assert.match(click, /type: 'request-figure-preview'[\s\S]*?setPreview\(request\);\s*postMessage\(request\)/);
-  assert.doesNotMatch(click, /find-and-jump-to-caption|jump-to-page/);
+  assert.match(click, /if \(scrollToLocalCaption\(e\.currentTarget, captionSpan, query\)\) return;[\s\S]*?openPreview\(/);
+  assert.equal(citations.match(/previewCitation\(open\.key, local\);\s*closeNow\(\)/g)?.length, 2);
+  assert.match(citations, /previewCitation\(entry\.key, local\)/);
+  assert.match(citations, /pageNumber: local\.pageNumber,[\s\S]*?}, local\.text\)/);
+  const modal = component('PagePreviewModal');
+  assert.match(modal, /postMessage\(request\)/);
+  assert.match(modal, /current\.request\.requestId !== msg\.requestId \|\| current\.request\.pdfUri !== msg\.pdfUri/);
 });
 
 test('图注搜索跳过正文动词，保留标题大小写', () => {

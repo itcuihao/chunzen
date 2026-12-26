@@ -64,22 +64,22 @@ test('bilingual: 双语块去掉译文竖线缩进，收紧块间距并区分原
   assert.match(layout, /body: 'font-zhSerif text-\[14px\] leading-\[1\.9\] font-medium tracking-wide text-left text-foreground'/);
 });
 
-test('hover: 悬停只同步高亮，不触发 scrollIntoView；点击段落才请求锚点滚动', () => {
+test('hover: 右栏悬停和点击只同步高亮，左栏点击可请求右栏滚动', () => {
   // 消息契约带可选 scroll
   assert.match(messages, /export interface PanelHoverMessage \{[^}]*scroll\?: boolean/s);
   assert.match(messages, /export interface SyncPanelHoverMessage \{[^}]*scroll\?: boolean/s);
   assert.match(messages, /export interface PdfHoverMessage \{[^}]*scroll\?: boolean/s);
 
-  // TranslationTab：悬停传 false
-  assert.match(translationTab, /onMouseEnter=\{\(e\) => \{[\s\S]*?handleParagraphHover\(para\.id, false\)/);
-  assert.match(translationTab, /onMouseLeave=\{\(e\) => \{[\s\S]*?handleParagraphHover\(null, false\)/);
-  // 点击段落空白处（排除选中文本与高亮/引用/图表跳转）触发 scroll=true
+  // TranslationTab：悬停只传段落编号
+  assert.match(translationTab, /onMouseEnter=\{\(e\) => \{[\s\S]*?handleParagraphHover\(para\.id\)/);
+  assert.match(translationTab, /onMouseLeave=\{\(e\) => \{[\s\S]*?handleParagraphHover\(null\)/);
+  // 点击段落空白处（排除选中文本与高亮/引用/图表跳转）同步句子索引
   assert.match(translationTab, /const handleParagraphClick/);
   const clickHandler = translationTab.slice(
     translationTab.indexOf('const handleParagraphClick'),
     translationTab.indexOf('const renderEnglishParagraph')
   );
-  assert.match(clickHandler, /handleParagraphHover\(paraId, true, Number\.isInteger\(sourceIndex\) \? sourceIndex : undefined\)/);
+  assert.match(clickHandler, /handleParagraphHover\(paraId, Number\.isInteger\(sourceIndex\) \? sourceIndex : undefined\)/);
   assert.match(clickHandler, /getSelection\(\)/);
   assert.match(clickHandler, /\[data-highlight-id\], \[data-jump-citation\], \[data-jump-caption\]/);
   assert.match(translationTab, /onClick=\{\(e\) => handleParagraphClick\(e, para\.id\)\}/);
@@ -93,7 +93,7 @@ test('hover: 悬停只同步高亮，不触发 scrollIntoView；点击段落才�
     translationTab.indexOf('const handleParagraphClick')
   );
   assert.ok(paragraphHoverBody.length > 0, '缺少 handleParagraphHover');
-  assert.ok(!/scrollIntoView/.test(paragraphHoverBody), '悬停只同步高亮，不直接触发滚动');
+  assert.doesNotMatch(paragraphHoverBody, /scrollIntoView|\bscroll\b/);
 
   // 宿主透传 scroll（与可选 sentenceIndex）
   assert.match(sidePanel, /onPanelHoverRequested\?\.\(msg\.id, msg\.scroll, msg\.sentenceIndex\)/);

@@ -130,6 +130,12 @@ export interface FigurePreviewRequest {
   pdfUri?: string;
 }
 
+export interface DismissPagePreviewMessage {
+  type: 'dismiss-page-preview';
+  requestId: number;
+  pdfUri?: string;
+}
+
 export interface FigurePreviewResult extends Omit<FigurePreviewRequest, 'type'> {
   type: 'figure-preview-result';
   ok: boolean;
@@ -208,6 +214,7 @@ export type PdfViewerToExtMessage =
   | FigureScreenshotErrorMessage
   | PageImageCapturedMessage
   | PdfHoverMessage
+  | DismissPagePreviewMessage
   | PdfHighlightQuadsResultMessage
   | PdfPagesTextResultMessage
   | PdfBibliographyExtractedMessage
@@ -591,6 +598,7 @@ export type ExtToPanelMessage =
   | SyncPageTextMessage
   | SyncPageTranslationMessage
   | PdfHoverMessage
+  | DismissPagePreviewMessage
   | ExportProgressMessage
   | SyncBibliographyMessage
   | SyncCitationsMessage

@@ -2216,16 +2216,29 @@ async function findAndJumpToCaption(query: string): Promise<void> {
   await handleTriageJumpCaption({ pageNumber: caption.pageNumber, label: caption.label, ...caption.anchor });
 }
 
+// 同页滚动或点击也结束右栏预览，每次请求只通知一次。
+let pendingPreview: FigurePreviewRequest | undefined;
+function dismissPagePreview(): void {
+  if (!pendingPreview) return;
+  const { requestId, pdfUri } = pendingPreview;
+  pendingPreview = undefined;
+  vscode.postMessage({ type: 'dismiss-page-preview', requestId, pdfUri });
+}
+document.addEventListener('pointerdown', dismissPagePreview, true);
+document.addEventListener('scroll', event => {
+  if (pendingPreview && event.target === getActiveScrollContainer()) dismissPagePreview();
+}, true);
+
 async function handleRequestFigurePreview(msg: FigurePreviewRequest): Promise<void> {
   const doc = pdfDoc;
   const { pageNumber, query, requestId, pdfUri } = msg;
   const result: FigurePreviewResult = { type: 'figure-preview-result', requestId, query, pdfUri, ok: false };
   try {
-    const known = findTriageCaption(triageCaptions, query);
-    const target = pageNumber !== undefined && Number.isInteger(pageNumber) && pageNumber >= 1 && pageNumber <= totalPages
-      ? (known?.pageNumber === pageNumber ? known : { pageNumber, label: query, text: undefined })
-      : await resolveCaptionTarget(query);
-    if (!doc || !target || doc !== pdfDoc) {
+    const target = pageNumber === undefined
+      ? await resolveCaptionTarget(query)
+      : { pageNumber, label: query, text: undefined };
+    if (!doc || !target || doc !== pdfDoc || !Number.isInteger(target.pageNumber) ||
+        target.pageNumber < 1 || target.pageNumber > totalPages) {
       vscode.postMessage({ ...result, reason: 'not-found' });
       return;
     }
@@ -2593,6 +2606,7 @@ window.addEventListener('message', event => {
       break;
     }
     case 'request-figure-preview':
+      pendingPreview = message;
       void handleRequestFigurePreview(message);
       break;
     case 'find-and-jump-to-caption':

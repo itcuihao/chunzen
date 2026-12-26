@@ -1,3 +1,4 @@
+import { PagePreviewModal, usePagePreview } from './PagePreviewModal';
 import { positionCitationPopover, watchCitationPopover } from '../../citationPopover';
 import { FunctionComponent, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import {
@@ -269,8 +270,20 @@ function WorkMeta({ work, t }: { work: CitationWork; t: (key: any, params?: Reco
 
 // ── Inline citation popover (3 tiers) ──
 
+function useCitationPreview() {
+  const { openPreview, preview } = usePagePreview();
+  const previewCitation = (query: string, local: LocalBibliographyEntry) => {
+    openPreview({
+      type: 'request-figure-preview', query, pageNumber: local.pageNumber,
+      pdfUri: useStore.getState().activePdfUri ?? undefined
+    }, local.text);
+  };
+  return { previewCitation, modal: preview && <PagePreviewModal {...preview} /> };
+}
+
 export const CitationPopover: FunctionComponent = () => {
   const { t } = useI18n();
+  const { previewCitation, modal } = useCitationPreview();
   const activePdfUri = useStore((state) => state.activePdfUri);
   const citationState = useStore((state) => state.citationState);
   const bibliographyEntries = useStore((state) => state.bibliographyEntries);
@@ -382,6 +395,7 @@ export const CitationPopover: FunctionComponent = () => {
     return watchCitationPopover(card, position);
   }, [open]);
 
+  if (modal) return modal;
   if (!open || !resolved) return null;
 
   const local = resolved.local;
@@ -451,18 +465,13 @@ export const CitationPopover: FunctionComponent = () => {
               <button
                 type="button"
                 onClick={() => {
-                  postMessage({
-                    type: 'jump-to-page',
-                    pageNumber: local.pageNumber,
-                    citationKey: open.key,
-                    citationText: local.text.slice(0, 80)
-                  });
+                  previewCitation(open.key, local);
                   closeNow();
                 }}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded border border-accent/40 bg-accent/10 hover:bg-accent/20 text-[10px] font-semibold text-accent transition-colors"
               >
                 <BookOpen className="w-3 h-3" />
-                {t('popover.jumpToPage', { page: local.pageNumber })}
+                {t('citation.previewPage', { page: local.pageNumber })}
               </button>
             )}
             <WorkActions work={work} id={open.key} t={t} copiedKey={copiedKey} onCopy={copyBibTeX} />
@@ -508,18 +517,13 @@ export const CitationPopover: FunctionComponent = () => {
             <button
               type="button"
               onClick={() => {
-                postMessage({
-                  type: 'jump-to-page',
-                  pageNumber: local.pageNumber,
-                  citationKey: open.key,
-                  citationText: local.text.slice(0, 80)
-                });
+                previewCitation(open.key, local);
                 closeNow();
               }}
               className="inline-flex items-center gap-1 px-2 py-1 rounded border border-accent/40 bg-accent/10 hover:bg-accent/20 text-[10px] font-semibold text-accent transition-colors"
             >
               <BookOpen className="w-3 h-3" />
-              {t('popover.jumpToPage', { page: local.pageNumber })}
+              {t('citation.previewPage', { page: local.pageNumber })}
             </button>
             <button
               type="button"
@@ -604,6 +608,7 @@ function LocalTextBlock({
 
 export const CitationPanel: FunctionComponent = () => {
   const { t } = useI18n();
+  const { previewCitation, modal } = useCitationPreview();
   const activePdfUri = useStore((state) => state.activePdfUri);
   const citationState = useStore((state) => state.citationState);
   const bibliographyEntries = useStore((state) => state.bibliographyEntries);
@@ -727,16 +732,11 @@ export const CitationPanel: FunctionComponent = () => {
         {local && (
           <button
             type="button"
-            onClick={() => postMessage({
-              type: 'jump-to-page',
-              pageNumber: local.pageNumber,
-              citationKey: entry.key,
-              citationText: local.text.slice(0, 80)
-            })}
+            onClick={() => previewCitation(entry.key, local)}
             className="inline-flex items-center gap-1 px-2 py-1 rounded border border-accent/40 bg-accent/10 hover:bg-accent/20 text-[10px] font-semibold text-accent transition-colors"
           >
             <BookOpen className="w-3 h-3" />
-            {t('citation.jumpToPage', { page: local.pageNumber })}
+            {t('citation.previewPage', { page: local.pageNumber })}
           </button>
         )}
         {work ? (
@@ -893,6 +893,7 @@ export const CitationPanel: FunctionComponent = () => {
 
   return (
     <div className="flex flex-col gap-3">
+      {modal}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {directionTabs.map((tab) => (

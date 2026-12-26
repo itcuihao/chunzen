@@ -190,6 +190,10 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
             this.sidePanel.updateTriageScanResult(key, msg);
             break;
 
+          case 'dismiss-page-preview':
+            if (this.sessionStore.isActive(key)) this.sidePanel.postMessage(msg);
+            break;
+
           case 'pdf-hover':
             if (this.sessionStore.isActive(key)) {
               this.sidePanel.postMessage({
