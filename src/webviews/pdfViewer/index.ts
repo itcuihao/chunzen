@@ -210,6 +210,7 @@ async function loadPdfDocument() {
     totalPages = pdfDoc.numPages;
     const totalPagesText = `/ ${totalPages}`;
     pageTotalEl.textContent = totalPagesText;
+    updateEdgePageButtons();
 
     // 尽早通知扩展端文档指纹与就绪（同步主题/渲染倍率配置、高亮与右侧面板）
     const fingerprint = pdfDoc.fingerprints?.[0]?.trim();
@@ -1536,7 +1537,8 @@ function attachWheelPageTurn(target: HTMLElement | null): void {
     const isAtTop = target.scrollTop <= 5;
 
     const now = Date.now();
-    const cooldown = 800; // 800ms cooldown
+    const cooldown = 1000; // 1000ms 防误触冷却
+    const threshold = 260; // 提高阈值避免触控板惯性连跳
 
     if (e.deltaY > 0) { // Scroll down
       if (isAtBottom) {
@@ -1545,7 +1547,7 @@ function attachWheelPageTurn(target: HTMLElement | null): void {
           return;
         }
         accumulatedWheelDelta += e.deltaY;
-        if (accumulatedWheelDelta >= 120) {
+        if (accumulatedWheelDelta >= threshold) {
           accumulatedWheelDelta = 0;
           lastWheelPageTurnTime = now;
           goToPage(currentPage + 1, 'top');
@@ -1561,7 +1563,7 @@ function attachWheelPageTurn(target: HTMLElement | null): void {
           return;
         }
         accumulatedWheelDelta += e.deltaY;
-        if (accumulatedWheelDelta <= -120) {
+        if (accumulatedWheelDelta <= -threshold) {
           accumulatedWheelDelta = 0;
           lastWheelPageTurnTime = now;
           goToPage(currentPage - 1, 'bottom');
@@ -1669,6 +1671,30 @@ function locateCitationOnCurrentPage(target: CitationJumpTarget): void {
   }
 }
 
+const edgePrevBtn = document.getElementById('edge-prev-page') as HTMLButtonElement | null;
+const edgeNextBtn = document.getElementById('edge-next-page') as HTMLButtonElement | null;
+edgePrevBtn?.addEventListener('click', () => goToPage(currentPage - 1, 'top'));
+edgeNextBtn?.addEventListener('click', () => goToPage(currentPage + 1, 'top'));
+
+function updateEdgePageButtons(): void {
+  if (edgePrevBtn) edgePrevBtn.disabled = currentPage <= 1;
+  if (edgeNextBtn) edgeNextBtn.disabled = totalPages <= 0 || currentPage >= totalPages;
+}
+
+function triggerPageTurnAnimation(direction: 'next' | 'prev'): void {
+  const targetEl =
+    leftViewMode === 'reflow' && reflowContainer
+      ? (reflowContainer.querySelector('.reflow-sheet') as HTMLElement | null) ?? reflowContainer
+      : wrapper;
+  targetEl.classList.remove('page-turn-next', 'page-turn-prev');
+  // 强制重排以重新触发同一动画
+  void targetEl.offsetWidth;
+  targetEl.classList.add(direction === 'next' ? 'page-turn-next' : 'page-turn-prev');
+  window.setTimeout(() => {
+    targetEl.classList.remove('page-turn-next', 'page-turn-prev');
+  }, 180);
+}
+
 async function goToPage(n: number, scrollPosition?: 'top' | 'bottom' | 'keep', citationTarget?: CitationJumpTarget) {
   if (!pdfDoc) return;
   const oldPage = currentPage;
@@ -1679,7 +1705,9 @@ async function goToPage(n: number, scrollPosition?: 'top' | 'bottom' | 'keep', c
   if (oldPage !== n) {
     currentPage = n;
     pageInputEl.value = String(n);
+    updateEdgePageButtons();
     await renderCurrentPage();
+    triggerPageTurnAnimation(n > oldPage ? 'next' : 'prev');
     if (n === 1) await extractMetaFromFirstPage();
 
     // Handle scroll positioning on page transition

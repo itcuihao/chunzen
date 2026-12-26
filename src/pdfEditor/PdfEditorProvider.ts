@@ -936,6 +936,8 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       <div id="sentence-highlight"></div>
     </div>
     <div id="reflow-container" class="hidden"></div>
+    <button id="edge-prev-page" class="edge-page-btn edge-page-prev" type="button" aria-label="${dict['pdf.toolbar.prev']}" title="${dict['pdf.toolbar.prev']}">‹</button>
+    <button id="edge-next-page" class="edge-page-btn edge-page-next" type="button" aria-label="${dict['pdf.toolbar.next']}" title="${dict['pdf.toolbar.next']}">›</button>
   </div>
 
   <div id="loading-overlay">

@@ -1172,3 +1172,87 @@ html body.theme-dark .reflow-note-badge {
 .reflow-table tbody tr + tr td {
   border-top: 1px solid rgba(139, 128, 114, 0.16);
 }
+
+/* ── 左右边缘轻浮现翻页按钮 ── */
+.edge-page-btn {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 56px;
+  border-radius: 10px;
+  border: 1px solid var(--toolbar-border);
+  background: var(--toolbar-bg);
+  color: var(--text);
+  font-size: 22px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 90;
+  opacity: 0;
+  transition: opacity 160ms ease, background 150ms ease, border-color 150ms ease, transform 150ms ease;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+}
+
+.edge-page-prev {
+  left: 10px;
+}
+
+.edge-page-next {
+  right: 10px;
+}
+
+#main-layout:hover .edge-page-btn {
+  opacity: 0.38;
+}
+
+.edge-page-btn:hover {
+  opacity: 0.96 !important;
+  border-color: var(--accent);
+  background: var(--btn-hover);
+}
+
+.edge-page-btn:disabled {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+/* ── 轻量 150ms 水平滑动 + 淡入翻页动效 ── */
+@keyframes pageTurnNext {
+  from {
+    opacity: 0.35;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pageTurnPrev {
+  from {
+    opacity: 0.35;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.page-turn-next {
+  animation: pageTurnNext 150ms ease-out;
+}
+
+.page-turn-prev {
+  animation: pageTurnPrev 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-turn-next,
+  .page-turn-prev {
+    animation: none;
+  }
+}
