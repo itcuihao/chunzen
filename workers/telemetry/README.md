@@ -9,6 +9,16 @@ POST JSON `{"events":[...]}` to `/v1/events`. The [shared schema](../../src/tele
 
 `index1` is the random installation UUID. Blobs 1–7 hold event, extension version, platform, app name, UI language, engine/error type/feature (otherwise empty), and editor version. `double1` is client Unix time in milliseconds. SQL `timestamp` is ingestion time. [Retention is three months](https://developers.cloudflare.com/analytics/analytics-engine/limits/). Sampling, opt-outs and dropped batches limit accuracy. Installations are not people.
 
+## CI deployment
+
+1. Enable Workers Analytics Engine for the target Cloudflare account. Create a dedicated [API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) scoped to that account only. Grant **Account > Workers Scripts > Edit** for deployment and **Account > Account Analytics > Read** for analytics queries. The [Analytics Engine dataset](https://developers.cloudflare.com/analytics/analytics-engine/get-started/) is created automatically on the first write.
+2. In the GitHub repository, open **Settings > Secrets and variables > Actions > New repository secret**. Add the token as `CLOUDFLARE_API_TOKEN` and the Cloudflare account ID as `CLOUDFLARE_ACCOUNT_ID`. Leave `account_id` commented out in `wrangler.toml`. The [Wrangler action](https://github.com/cloudflare/wrangler-action) supplies the account ID and installs the pinned CLI.
+3. GitHub requires the [workflow file on the default branch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) before manual runs are available. To deploy before merging the feature, land the workflow file on `main` first. That push also triggers deployment, which requires the Worker and its shared schema on `main` to succeed.
+4. Open **Actions > Deploy Telemetry Worker > Run workflow**, select a trusted branch such as `feat/telemetry`, then click **Run workflow**. This deploys to the same Worker as `main`. Copy the HTTPS `workers.dev` URL from the deploy step and verify it belongs to your account.
+5. Set `DEFAULT_TELEMETRY_ENDPOINT` in [src/telemetry/index.ts](../../src/telemetry/index.ts) to `<url>/v1/events` before building the extension. Leave it empty until the URL is verified.
+
+Pushes to `main` that change `workers/telemetry/**` or [the deployment workflow](../../.github/workflows/deploy-telemetry.yml) trigger deployment. Pull requests do not. If only [the shared schema](../../src/telemetry/schema.ts) changes, run the workflow manually to update the Worker.
+
 ## Daily active installations (any event, UTC)
 
 ```sql
