@@ -2,11 +2,7 @@
 
 import type { ParagraphRole } from './textProcessing';
 import type { TableCitationHotspot } from '../pdfViewer/tableRegions';
-import {
-  isCjkTargetLanguage,
-  normalizeTargetLanguage,
-  type TargetLanguage
-} from '../../services/engines/targetLanguages';
+import type { TargetLanguage } from '../../services/engines/targetLanguages';
 
 export interface AnnotatedPara {
   id: string;
@@ -188,20 +184,7 @@ export function groupParagraphsIntoBlocks(paragraphs: AnnotatedPara[], columnsCo
 }
 
 export function splitChineseSentences(text: string): string[] {
-  const results: string[] = [];
-  // 中文句末标点后通常不跟空白，不能要求空白才断句
-  const re = /[^。！？]*[。！？]+\s*/g;
-  let m: RegExpExecArray | null;
-  let last = 0;
-  while ((m = re.exec(text)) !== null) {
-    results.push(m[0]);
-    last = re.lastIndex;
-  }
-  if (last < text.length) {
-    const rest = text.slice(last).trim();
-    if (rest) results.push(rest);
-  }
-  return results.filter(s => s.trim().length > 0);
+  return splitTranslatedSentences(text, 'zh-CN');
 }
 
 /**
@@ -235,7 +218,11 @@ export function takeTranslationPrefix(text: string, units: number): string {
   return all.slice(0, units).join('');
 }
 
-function splitNonCjkSentences(text: string): string[] {
+/** 混排图注按标点判断边界，保留目标语言参数以兼容现有调用。 */
+export function splitTranslatedSentences(
+  text: string,
+  _targetLanguage: TargetLanguage = 'zh-CN'
+): string[] {
   if (!text) return [];
   const store: string[] = [];
   const mask = (match: string): string => {
@@ -254,12 +241,11 @@ function splitNonCjkSentences(text: string): string[] {
     .replace(/\[[0-9,\-–]+\]/g, mask);
 
   const results: string[] = [];
-  // 西文/韩文：句末标点后必须有空白或行尾才算断句；同时吃掉引号/括号与后续空白
-  const re = /[^.!?。！？]*(?:[.!?]+["'”’»)\]]*(?=\s|$)\s*|[。！？]+["'”’」』）】]*\s*)/g;
-  let m: RegExpExecArray | null;
+  // 只匹配句尾，从上一处边界切片，避免漏掉 URL 等含句点的文本。
+  const re = /(?:[.!?]+["'”’»」』）】)\]]*(?=\s|$)|[。！？]+["'”’»」』）】)\]]*)\s*/g;
   let last = 0;
-  while ((m = re.exec(protectedText)) !== null) {
-    results.push(m[0]);
+  while (re.exec(protectedText)) {
+    results.push(protectedText.slice(last, re.lastIndex));
     last = re.lastIndex;
   }
   if (last < protectedText.length) {
@@ -270,16 +256,6 @@ function splitNonCjkSentences(text: string): string[] {
   return results
     .map((sentence) => sentence.replace(/\uE000(\d+)\uE001/g, (_, idx: string) => store[Number(idx)]))
     .filter((sentence) => sentence.trim().length > 0);
-}
-
-/** 按目标语言拆分译文句子；中文保留原有 splitChineseSentences 行为 */
-export function splitTranslatedSentences(
-  text: string,
-  targetLanguage: TargetLanguage = 'zh-CN'
-): string[] {
-  const lang = normalizeTargetLanguage(targetLanguage);
-  if (isCjkTargetLanguage(lang)) return splitChineseSentences(text);
-  return splitNonCjkSentences(text);
 }
 
 export function alignSentences(
@@ -311,7 +287,7 @@ export function alignSentences(
 /**
  * 跨语言句级索引映射（用于左右句级 Hover 波浪线双向联动）：
  * - 句数一致时直接 1:1 映射；
- * - 句数不一致时按字符占比区间映射，返回覆盖该区间的 1~N 个目标句索引。
+ * - 句数不一致时只选字符位置归一化后中点最近的目标句。
  */
 export function mapSentenceIndexAcrossLanguages(
   sourceIndex: number,
@@ -328,28 +304,23 @@ export function mapSentenceIndexAcrossLanguages(
   const totalSource = sourceLengths.reduce((a, b) => a + b, 0);
   let sStart = 0;
   for (let i = 0; i < sourceIndex; i++) sStart += sourceLengths[i];
-  const sEnd = sStart + sourceLengths[sourceIndex];
-  const startRatio = sStart / totalSource;
-  const endRatio = sEnd / totalSource;
+  const midRatio = (sStart + sourceLengths[sourceIndex] / 2) / totalSource;
 
   const targetLengths = targetSentences.map((s) => Math.max(1, s.trim().length));
   const totalTarget = targetLengths.reduce((a, b) => a + b, 0);
-  const matched: number[] = [];
+  let bestIdx = 0;
+  let bestDistance = Infinity;
   let tCursor = 0;
   for (let j = 0; j < tLen; j++) {
-    const tStart = tCursor / totalTarget;
-    tCursor += targetLengths[j];
-    const tEnd = tCursor / totalTarget;
-    // 区间有实质重叠即命中
-    if (tEnd > startRatio + 0.001 && tStart < endRatio - 0.001) {
-      matched.push(j);
+    const targetMid = (tCursor + targetLengths[j] / 2) / totalTarget;
+    const distance = Math.abs(targetMid - midRatio);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestIdx = j;
     }
+    tCursor += targetLengths[j];
   }
-  if (matched.length > 0) return matched;
-  // 极短句边界兜底：按中点比例取最接近的目标句
-  const midRatio = (startRatio + endRatio) / 2;
-  const fallbackIdx = Math.min(tLen - 1, Math.max(0, Math.floor(midRatio * tLen)));
-  return [fallbackIdx];
+  return [bestIdx];
 }
 
 export function paraClass(

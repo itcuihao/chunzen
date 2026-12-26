@@ -5,6 +5,7 @@
  * slicer so both panes share identical semantics and stay 100% in sync via
  * Extension Host HighlightService.
  */
+import { parseAuthorYearCitations, parseCitationKeys } from '../../utils/academicHelper';
 import type { Paragraph } from './textLayer';
 import type { SelectionHighlight } from '../../types/models';
 import {
@@ -22,6 +23,9 @@ import {
 import type { MessageKey, MessageParams } from '../sidePanel/i18n/dictionary';
 
 export interface ReflowViewCallbacks {
+  onCitationHover?: (key: string, rect: DOMRect) => void;
+  onCitationLeave?: () => void;
+  onCitationClick?: (key: string, rect: DOMRect) => void;
   postMessage: (msg: unknown) => void;
   onParagraphHover: (paragraphId: string | null, scroll: boolean, sentenceIndex?: number) => void;
   getTranslate: () => (key: MessageKey, params?: MessageParams) => string;
@@ -44,20 +48,47 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function citationSpan(key: string, label: string): string {
+  return `<span class="reflow-cite-link" data-citation-key="${escapeHtml(key)}">${escapeHtml(label)}</span>`;
+}
+
+function renderAuthorYearItem(item: string): string {
+  const citations = parseAuthorYearCitations(item);
+  if (!citations.length) return escapeHtml(item);
+  if (citations.length === 1) {
+    return item.replace(/\S(?:[\s\S]*\S)?/, label => citationSpan(citations[0].key, label));
+  }
+
+  let html = '';
+  let offset = 0;
+  for (const { key, rawText } of citations) {
+    const start = item.indexOf(rawText, offset);
+    if (start < 0) continue;
+    html += escapeHtml(item.slice(offset, start)) + citationSpan(key, rawText);
+    offset = start + rawText.length;
+  }
+  return html + escapeHtml(item.slice(offset));
+}
+
 /** Allow only safe inline academic formatting tags (`<i>`, `<sup>`, `<sub>`). */
 function sanitizeInlineAcademicHtml(raw: string): string {
-  const escaped = escapeHtml(raw);
-  return escaped
+  return raw
+    .split(/(\([^()]*\b(?:18|19|20)\d{2}[a-z]?[^()]*\))/g)
+    .map((part, index) => {
+      if (index % 2 === 0) return escapeHtml(part);
+      const items = part.slice(1, -1).split(/([;；])/);
+      return `(${items.map(renderAuthorYearItem).join('')})`;
+    })
+    .join('')
     .replace(/&lt;(\/?)(i|sup|sub)&gt;/gi, '<$1$2>')
-    // 高亮正文中的学术引文与图表引用，视觉与右侧原版保持一致
     .replace(
-      /(\b(?:Figure|Fig\.|Table)\s*(?:S\d+|\d+)(?:\s*[a-zA-Z])?\b|\[\d+(?:\s*[-–,]\s*\d+)*\])/gi,
+      /(\b(?:Figure|Fig\.|Table)\s*(?:S\d+|\d+)(?:\s*[a-zA-Z])?\b)/gi,
       '<span class="reflow-cite-link">$1</span>'
     )
-    .replace(
-      /(\((?:[A-Z][a-zA-Z-]+(?:\s+(?:et\s+al\.?|and\s+[A-Z][a-zA-Z-]+))?,\s*\d{4}[a-z]?(?:;\s*)?)+\))/g,
-      '<span class="reflow-cite-link">$1</span>'
-    );
+    .replace(/\[(\d+(?:\s*[-–—,]\s*\d+)*)\]/g, (match, body: string) => {
+      const keys = parseCitationKeys(body);
+      return keys.length ? `[${keys.map(key => citationSpan(key, key)).join(',')}]` : match;
+    });
 }
 
 export class ReflowView {
@@ -313,6 +344,7 @@ export class ReflowView {
         if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
 
         const target = e.target as HTMLElement | null;
+        if (target?.closest('[data-citation-key]')) return;
         const noteBadge = target?.closest('[data-reflow-note-badge="true"]') as HTMLElement | null;
         if (noteBadge) {
           e.stopPropagation();
@@ -512,6 +544,27 @@ export class ReflowView {
   }
 
   private bindGlobalEvents(): void {
+    const citationTarget = (target: EventTarget | null) =>
+      target instanceof Element ? target.closest<HTMLElement>('[data-citation-key]') : null;
+
+    this.container.addEventListener('mouseover', (e) => {
+      const el = citationTarget(e.target);
+      if (!el?.dataset.citationKey || citationTarget(e.relatedTarget) === el) return;
+      this.cb.onCitationHover?.(el.dataset.citationKey, el.getBoundingClientRect());
+    });
+    this.container.addEventListener('mouseout', (e) => {
+      if (!citationTarget(e.target) || citationTarget(e.relatedTarget)) return;
+      this.cb.onCitationLeave?.();
+    });
+    this.container.addEventListener('click', (e) => {
+      const el = citationTarget(e.target);
+      if (!el?.dataset.citationKey) return;
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && selection.toString().length) return;
+      e.stopPropagation();
+      this.cb.onCitationClick?.(el.dataset.citationKey, el.getBoundingClientRect());
+    });
+
     this.container.addEventListener('mouseup', () => {
       window.requestAnimationFrame(() => this.handleSelectionChange());
     });

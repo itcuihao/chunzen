@@ -88,8 +88,8 @@ export function splitIntoSentences(text: string): string[] {
   const DOT_PLACEHOLDER = '__DOT_ABBR__';
   const protectedText = text
     // Common academic abbreviations that should not terminate a sentence.
-    .replace(/\bet al\./gi, (m) => m.replace('.', DOT_PLACEHOLDER))
-    .replace(/\b(fig|figs|eq|eqs|ref|refs|no|nos|dr|mr|mrs|ms|prof|inc|vs)\./gi, (m) => m.replace('.', DOT_PLACEHOLDER))
+    .replace(/\bet\s+al\./gi, (m) => m.replaceAll('.', DOT_PLACEHOLDER))
+    .replace(/\b(e\.g|i\.e|fig|figs|eq|eqs|ref|refs|no|nos|dr|mr|mrs|ms|prof|inc|vs)\./gi, (m) => m.replaceAll('.', DOT_PLACEHOLDER))
     // Single-letter initials (e.g. "S.-S. Wang", "A. B. Smith")
     .replace(/\b([A-Z])\./g, `$1${DOT_PLACEHOLDER}`);
 
@@ -97,14 +97,9 @@ export function splitIntoSentences(text: string): string[] {
   // 英文句末标点需后跟空白/结尾（或紧跟右括号/右方括号后的大写句首，如 "(Figure 2c).Although"、"[33,34].In"），
   // 避免切开 3.14、e.g.、URL；中文标点后通常无空格，直接断句。
   // 每次匹配均从 last 切片到 re.lastIndex，确保任何被跳过的字符（如小数、URL 内的点）绝不丢失。
-  const re = /[^.!?。！？]*(?:[.!?]+(?:\s+|$)|(?<=[)\]])[.!?]+(?=[A-Z])|[。！？]+\s*)/g;
-  let m: RegExpExecArray | null;
+  const re = /(?:[.!?]+["'”’»」』）】)\]]*(?=\s|$)|(?<=[)\]])[.!?]+(?=[A-Z])|[。！？]+["'”’»」』）】)\]]*)\s*/g;
   let last = 0;
-  while ((m = re.exec(protectedText)) !== null) {
-    if (m[0].length === 0) {
-      re.lastIndex++;
-      continue;
-    }
+  while (re.exec(protectedText)) {
     results.push(protectedText.slice(last, re.lastIndex));
     last = re.lastIndex;
   }

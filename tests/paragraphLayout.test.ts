@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { splitIntoSentences } from '../src/webviews/pdfViewer/textRules.ts';
 import type { AnnotatedPara } from '../src/webviews/sidePanel/paragraphLayout.ts';
 import {
   isHeadingContinuation,
@@ -187,6 +189,26 @@ test('splitTranslatedSentences: 保护小数、缩写、引用与占位符', () 
   assert.match(sents[2], /Done\./);
 });
 
+test('splitTranslatedSentences: 中文图注分句保留图号和 HTML 占位符的段落索引', () => {
+  assert.deepEqual(splitTranslatedSentences('[[CZFIG_0]]显示细胞分布。红色表示[[CZHTML_1]]阳性细胞。', 'zh-CN'), [
+    '[[CZFIG_0]]显示细胞分布。',
+    '红色表示[[CZHTML_1]]阳性细胞。'
+  ]);
+});
+
+test('renderChineseParagraph: 含占位符的译文先分句，再在联动 span 内渲染', () => {
+  const source = readFileSync(new URL('../src/webviews/sidePanel/components/TranslationTab.tsx', import.meta.url), 'utf8');
+  const start = source.indexOf('const renderChineseParagraph =');
+  const split = source.indexOf('splitTranslatedSentences(translation, targetLanguage)', start);
+  const fallback = source.indexOf('const aligned = alignSentences', split);
+  assert.ok(start >= 0 && split > start && fallback > split);
+  assert.doesNotMatch(source.slice(start, split), /hasPlaceholders|renderTextWithPlaceholders/);
+  const body = source.slice(split, fallback);
+  assert.match(body, /renderTextWithPlaceholders\(sentText, para, bibliography, t\)/);
+  assert.match(body, /data-sentence-index=\{idx\}[\s\S]*?decoration-wavy[\s\S]*?\{renderSentenceText\(sentText\)\}\s*<\/span>/);
+  assert.match(source.slice(fallback), /\{renderSentenceText\(sent\.text\)\}/);
+});
+
 test('alignSentences: 非中文目标语言逐句对齐，句数不一致时保守整段回退', () => {
   const en = [{ id: 's1', text: 'A.' }, { id: 's2', text: 'B.' }];
   assert.deepEqual(
@@ -235,7 +257,7 @@ test('findMissingTranslatableParagraphs: 筛选可翻译且尚无有效译文的
   assert.deepEqual(findMissingTranslatableParagraphs([], undefined), []);
 });
 
-test('mapSentenceIndexAcrossLanguages: 句数一致时 1:1 映射，句数不等时按字符比例区间映射', () => {
+test('mapSentenceIndexAcrossLanguages: 句数一致时 1:1 映射，句数不等时只选相对中点最近的一句', () => {
   // 1:1 精确映射
   assert.deepEqual(
     mapSentenceIndexAcrossLanguages(1, ['First.', 'Second.', 'Third.'], ['第一句。', '第二句。', '第三句。']),
@@ -248,11 +270,60 @@ test('mapSentenceIndexAcrossLanguages: 句数一致时 1:1 映射，句数不等
   );
   // 1 句长英文拆为 2 句中文
   assert.deepEqual(
-    mapSentenceIndexAcrossLanguages(0, ['Long sentence split into two.'], ['前半句。', '后半句。']),
-    [0, 1]
+    mapSentenceIndexAcrossLanguages(0, ['Long sentence split into two.'], ['短句。', '较长的后半句。']),
+    [1]
   );
   // 越界与空输入保护
   assert.deepEqual(mapSentenceIndexAcrossLanguages(-1, ['A.'], ['甲。']), []);
   assert.deepEqual(mapSentenceIndexAcrossLanguages(2, ['A.'], ['甲。']), []);
   assert.deepEqual(mapSentenceIndexAcrossLanguages(0, [], ['甲。']), []);
+});
+
+test('中英文分句保留闭合符号、缩写、小数和占位符', () => {
+  const parts = [
+    '“信号增强！”', '（结果可重复。）', '「是否显著？」', '『显著。』', '(对照组。)',
+    '见 Dr. A. Li et al. 的 Fig. S4 J，e.g. No. 3 vs. No. 4，i.e. 3.14 倍，P < 0.05. ',
+    'Group [[CZNUM_1]]? ', '(Yes!) ', '"Confirmed." ', '结束。'
+  ];
+  for (const split of [splitChineseSentences, splitIntoSentences]) {
+    assert.deepEqual(split(parts.join('')), parts);
+  }
+});
+
+test('12 句生物医学图注逐句对应，合并一句后双向悬停仍只高亮一句', () => {
+  const en = [
+    'Figure 4 | Treatment reduces tumor vascularity.',
+    '(A) Representative CD31 staining of tumor sections.',
+    'Scale bar = 200 μm.',
+    '(B) Vessel density was measured in five fields per tumor.',
+    '(See Fig. S4 J for the segmentation procedure.)',
+    '(C) Red dots indicate individual mice.',
+    'Black lines indicate group means.',
+    'Each group contained six mice.',
+    'Data are shown as mean ± SD.',
+    'Groups were compared using a two-sided t test.',
+    'Asterisks indicate P < 0.05.',
+    'Results were replicated in three independent experiments.'
+  ];
+  const zh = [
+    '图 4 治疗降低肿瘤血管密度。', '（A）肿瘤切片的代表性 CD31 染色。', '比例尺 = 200 μm。',
+    '（B）每个肿瘤选取五个视野测量血管密度。', '（分割方法见 Fig. S4 J。）',
+    '（C）每个红点代表一只小鼠。', '黑线表示组均值。', '每组六只小鼠。',
+    '数据以均值 ± SD 表示。', '组间采用双侧 t 检验。', '星号表示 P < 0.05。', '三次独立实验均重复得到上述结果。'
+  ];
+  const source = splitIntoSentences(en.join(' '));
+  const target = splitChineseSentences(zh.join(''));
+  assert.deepEqual(source.map(s => s.trim()), en);
+  assert.deepEqual(target, zh);
+  source.forEach((_, i) => assert.deepEqual(mapSentenceIndexAcrossLanguages(i, source, target), [i]));
+
+  const merged = splitChineseSentences(zh.join('').replace('小鼠。黑线', '小鼠，黑线'));
+  assert.equal(merged.length, 11);
+  for (const [from, to] of [[source, merged], [merged, source]]) {
+    from.forEach((_, i) => {
+      const indices = mapSentenceIndexAcrossLanguages(i, from, to);
+      assert.equal(indices.length, 1);
+      assert.ok(indices[0] >= 0 && indices[0] < to.length);
+    });
+  }
 });

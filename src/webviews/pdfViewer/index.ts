@@ -83,16 +83,18 @@ function applyUiLanguage(language: unknown): void {
 }
 
 function applyToolbarLabels(): void {
-  const setTitle = (id: string, key: MessageKey) => {
+  const setTitle = (id: string, key: MessageKey, shortcut = '') => {
     const el = document.getElementById(id);
     if (!el) return;
     const label = translate(key);
-    el.title = label;
+    el.title = label + shortcut;
     el.setAttribute('aria-label', label);
   };
   setTitle('btn-outline', 'pdf.toolbar.outline');
   setTitle('btn-prev', 'pdf.toolbar.prev');
   setTitle('btn-next', 'pdf.toolbar.next');
+  setTitle('btn-nav-back', 'pdf.toolbar.navBack', ' (Alt+←)');
+  setTitle('btn-nav-forward', 'pdf.toolbar.navForward', ' (Alt+→)');
   setTitle('btn-zoom-out', 'pdf.toolbar.zoomOut');
   setTitle('btn-zoom-in', 'pdf.toolbar.zoomIn');
   setTitle('btn-fit', 'pdf.toolbar.fit');
@@ -167,6 +169,9 @@ const reflowContainer = document.getElementById('reflow-container');
 let leftViewMode: 'pdf' | 'reflow' = 'pdf';
 const reflowView = reflowContainer
   ? new ReflowView(reflowContainer, {
+      onCitationHover: schedulePdfCitationHover,
+      onCitationLeave: leavePdfCitation,
+      onCitationClick: pinPdfCitation,
       postMessage: (msg) => vscode.postMessage(msg),
       onParagraphHover: (paragraphId, scroll, sentenceIndex) => {
         vscode.postMessage({
@@ -201,7 +206,90 @@ function setLeftViewMode(mode: 'pdf' | 'reflow'): void {
 document.getElementById('btn-mode-pdf')?.addEventListener('click', () => setLeftViewMode('pdf'));
 document.getElementById('btn-mode-reflow')?.addEventListener('click', () => setLeftViewMode('reflow'));
 
+interface NavSnapshot {
+  page: number;
+  scrollTop: number;
+  viewMode: 'pdf' | 'reflow';
+}
+
+const navBackBtn = document.getElementById('btn-nav-back') as HTMLButtonElement;
+const navForwardBtn = document.getElementById('btn-nav-forward') as HTMLButtonElement;
+const navBackStack: NavSnapshot[] = [];
+const navForwardStack: NavSnapshot[] = [];
+let pendingScrollRestore: NavSnapshot | null = null;
+let navigationId = 0;
+
+function captureNavSnapshot(): NavSnapshot {
+  // 连续返回时，容器可能还停留在上一页的滚动位置。
+  if (pendingScrollRestore?.page === currentPage && pendingScrollRestore.viewMode === leftViewMode) {
+    return pendingScrollRestore;
+  }
+  return { page: currentPage, scrollTop: getActiveScrollContainer().scrollTop, viewMode: leftViewMode };
+}
+
+function updateNavButtons(): void {
+  navBackBtn.disabled = navBackStack.length === 0;
+  navForwardBtn.disabled = navForwardStack.length === 0;
+}
+
+function pushNavSnapshot(stack: NavSnapshot[], snapshot: NavSnapshot): void {
+  stack.push(snapshot);
+  if (stack.length > 20) stack.shift();
+}
+
+function recordJumpBefore(targetPage: number): void {
+  if (!pdfDoc || !Number.isInteger(targetPage) || targetPage < 1 || targetPage > totalPages) return;
+  const snapshot = captureNavSnapshot();
+  const top = navBackStack[navBackStack.length - 1];
+  if (!top || top.page !== snapshot.page || top.viewMode !== snapshot.viewMode ||
+      Math.abs(top.scrollTop - snapshot.scrollTop) > 40) {
+    pushNavSnapshot(navBackStack, snapshot);
+  }
+  navForwardStack.length = 0;
+  updateNavButtons();
+}
+
+function jumpToPage(page: number, citationTarget?: CitationJumpTarget): void {
+  if (!pdfDoc || !Number.isInteger(page)) return;
+  const target = Math.max(1, Math.min(totalPages, page));
+  if (target === currentPage && !citationTarget?.key && !citationTarget?.text) return;
+  recordJumpBefore(target);
+  void goToPage(target, undefined, citationTarget);
+}
+
+function restorePendingScroll(): void {
+  if (pendingScrollRestore?.page !== currentPage) return;
+  if (leftViewMode === pendingScrollRestore.viewMode) {
+    getActiveScrollContainer().scrollTop = pendingScrollRestore.scrollTop;
+  }
+  pendingScrollRestore = null;
+}
+
+function navigateHistory(direction: 'back' | 'forward'): void {
+  const back = direction === 'back';
+  const target = (back ? navBackStack : navForwardStack).pop();
+  if (!target) return;
+  pushNavSnapshot(back ? navForwardStack : navBackStack, captureNavSnapshot());
+  updateNavButtons();
+  if (leftViewMode !== target.viewMode) setLeftViewMode(target.viewMode);
+  pendingScrollRestore = target;
+  if (target.page === currentPage) {
+    navigationId++;
+    restorePendingScroll();
+  } else {
+    void goToPage(target.page, 'keep');
+  }
+}
+
+navBackBtn.addEventListener('click', () => navigateHistory('back'));
+navForwardBtn.addEventListener('click', () => navigateHistory('forward'));
+
 async function loadPdfDocument() {
+  navBackStack.length = 0;
+  navForwardStack.length = 0;
+  pendingScrollRestore = null;
+  navigationId++;
+  updateNavButtons();
   try {
     const t0 = performance.now();
     repeatCandidateSignaturesByPage.clear();
@@ -406,6 +494,8 @@ async function renderCurrentPage() {
     reflowView.setFontScale(scale / 1.2);
     reflowView.setData(renderedPage, newParagraphs, columnsCount);
   }
+
+  restorePendingScroll();
 
   // Send page text loaded message to extension host
   vscode.postMessage({
@@ -1150,7 +1240,7 @@ function renderPdfCitationPopover(): void {
         'primary',
         () => {
           hidePdfCitationPopover();
-          void goToPage(local.pageNumber, undefined, { key: state.key, text: local.text.slice(0, 80) });
+          jumpToPage(local.pageNumber, { key: state.key, text: local.text.slice(0, 80) });
         }
       ));
     }
@@ -1226,7 +1316,7 @@ function renderPdfCitationPopover(): void {
       'primary',
       () => {
         hidePdfCitationPopover();
-        void goToPage(local.pageNumber, undefined, { key: state.key, text: local.text.slice(0, 80) });
+        jumpToPage(local.pageNumber, { key: state.key, text: local.text.slice(0, 80) });
       }
     ));
     const llmBtn = makePdfPopoverButton(
@@ -1351,27 +1441,33 @@ function annotateCitationSpans(): void {
   }
 }
 
-// Citation hover/click listeners on textLayer (preview/pin only, never direct page jump)
-textLayer.addEventListener('mouseover', (e) => {
-  const target = (e.target as HTMLElement | null)?.closest?.('span[data-citation-key]') as HTMLElement | null;
-  if (!target) return;
-  const key = target.dataset.citationKey;
-  if (!key) return;
+function schedulePdfCitationHover(key: string, rect: DOMRect): void {
   clearPdfCitationHoverTimer();
   clearPdfCitationCloseTimer();
-  const rect = target.getBoundingClientRect();
-  const rectCopy = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
   pdfCitationHoverTimer = window.setTimeout(() => {
     pdfCitationHoverTimer = null;
-    showPdfCitationPopover(key, rectCopy, false);
+    showPdfCitationPopover(key, rect, false);
   }, 200);
+}
+
+function leavePdfCitation(): void {
+  clearPdfCitationHoverTimer();
+  schedulePdfCitationClose(150);
+}
+
+function pinPdfCitation(key: string, rect: DOMRect): void {
+  clearPdfCitationHoverTimer();
+  showPdfCitationPopover(key, rect, true);
+}
+
+// Citation hover/click listeners on textLayer (preview/pin only, never direct page jump)
+textLayer.addEventListener('mouseover', (e) => {
+  const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('span[data-citation-key]');
+  if (target?.dataset.citationKey) schedulePdfCitationHover(target.dataset.citationKey, target.getBoundingClientRect());
 });
 
 textLayer.addEventListener('mouseout', (e) => {
-  const target = (e.target as HTMLElement | null)?.closest?.('span[data-citation-key]');
-  if (!target) return;
-  clearPdfCitationHoverTimer();
-  schedulePdfCitationClose(150);
+  if ((e.target as HTMLElement | null)?.closest?.('span[data-citation-key]')) leavePdfCitation();
 });
 
 textLayer.addEventListener('click', (e) => {
@@ -1381,9 +1477,7 @@ textLayer.addEventListener('click', (e) => {
   if (!key) return;
   const selection = window.getSelection();
   if (selection && selection.toString().trim().length > 0) return;
-  clearPdfCitationHoverTimer();
-  const rect = target.getBoundingClientRect();
-  showPdfCitationPopover(key, { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height }, true);
+  pinPdfCitation(key, target.getBoundingClientRect());
 });
 
 document.addEventListener('click', (e) => {
@@ -1469,12 +1563,21 @@ document.getElementById('btn-fullscreen')?.addEventListener('click', () => {
   }
   vscode.postMessage({ type: 'toggle-pdf-fullscreen' });
 });
-pageInputEl.addEventListener('change', e => goToPage(parseInt((e.target as HTMLInputElement).value, 10)));
+pageInputEl.addEventListener('change', () => {
+  jumpToPage(pageInputEl.valueAsNumber);
+  pageInputEl.value = String(currentPage);
+});
 
 // Keydown Navigation Event Listener
 document.addEventListener('keydown', e => {
   const activeEl = document.activeElement;
   if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || (activeEl as HTMLElement).isContentEditable)) {
+    return;
+  }
+
+  if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    navigateHistory(e.key === 'ArrowLeft' ? 'back' : 'forward');
     return;
   }
 
@@ -1710,14 +1813,18 @@ async function goToPage(n: number, scrollPosition?: 'top' | 'bottom' | 'keep', c
   const hasCitationTarget = !!(citationTarget && (citationTarget.key || citationTarget.text));
   if (oldPage === n && !hasCitationTarget) return;
 
+  const id = ++navigationId;
+  if (scrollPosition !== 'keep') pendingScrollRestore = null;
   if (oldPage !== n) {
     currentPage = n;
     pageInputEl.value = String(n);
     updateEdgePageButtons();
     await renderCurrentPage();
+    if (id !== navigationId) return;
     triggerPageTurnAnimation(n > oldPage ? 'next' : 'prev');
     if (n === 1) await extractMetaFromFirstPage();
 
+    if (id !== navigationId) return;
     // Handle scroll positioning on page transition
     const activeScroller = getActiveScrollContainer();
     if (scrollPosition === 'top') {
@@ -1736,7 +1843,7 @@ async function goToPage(n: number, scrollPosition?: 'top' | 'bottom' | 'keep', c
   if (hasCitationTarget) {
     const epochAtJump = renderEpoch;
     await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
-    if (epochAtJump !== renderEpoch) return;
+    if (id !== navigationId || epochAtJump !== renderEpoch) return;
     locateCitationOnCurrentPage(citationTarget);
   }
 }
@@ -2074,12 +2181,13 @@ async function handleTriageJumpCaption(message: {
 }): Promise<void> {
   if (!pdfDoc) return;
   const targetPage = Math.max(1, Math.min(totalPages, message.pageNumber));
-  if (currentPage !== targetPage) {
-    await goToPage(targetPage);
-  }
+  recordJumpBefore(targetPage);
+  const jump = goToPage(targetPage);
+  const id = navigationId;
+  await jump;
   const epoch = renderEpoch;
   await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
-  if (epoch !== renderEpoch) return;
+  if (id !== navigationId || epoch !== renderEpoch) return;
 
   const labelNorm = normalizeCaptionMatchText(message.label);
   const prefixNorm = normalizeCaptionMatchText(message.normalizedPrefix || '');
@@ -2348,7 +2456,7 @@ window.addEventListener('message', event => {
     }
     case 'jump-to-page': {
       if (message.pageNumber) {
-        void goToPage(message.pageNumber, undefined, {
+        jumpToPage(message.pageNumber, {
           key: typeof message.citationKey === 'string' ? message.citationKey : undefined,
           text: typeof message.citationText === 'string' ? message.citationText : undefined
         });
@@ -2451,7 +2559,7 @@ window.addEventListener('message', event => {
 
         if (matchedPage !== -1) {
           console.log(`[PDF Viewer] Caption matched on page ${matchedPage}`);
-          goToPage(matchedPage);
+          jumpToPage(matchedPage);
         }
       })();
       break;
@@ -2508,7 +2616,7 @@ function renderOutlineNode(items: any[], container: HTMLElement) {
         if (Array.isArray(dest)) {
           const pageRef = dest[0];
           const pageIndex = await pdfDoc!.getPageIndex(pageRef);
-          goToPage(pageIndex + 1);
+          jumpToPage(pageIndex + 1);
         }
       } catch (err) {
         console.error('[PDF Viewer] Failed to navigate to bookmark:', err);

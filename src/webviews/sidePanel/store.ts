@@ -94,10 +94,6 @@ interface PanelState {
   paragraphScrollRequest: { id: string; token: number } | null;
   requestParagraphScroll: (id: string) => void;
 
-  // Breadcrumbs alignment state（独立于翻译/语言状态，仅影响顶栏高度补偿）
-  breadcrumbsEnabled: boolean;
-  setBreadcrumbsEnabled: (enabled: boolean) => void;
-
   // Target Language State (host epoch isolates stale responses)
   targetLanguage: TargetLanguage;
   languageEpoch: number;
@@ -306,10 +302,6 @@ export const useStore = create<PanelState>((set) => ({
   setTranslationTrigger: (translationTrigger) => set({ translationTrigger }),
   paragraphScrollRequest: null,
   requestParagraphScroll: (id) => set({ paragraphScrollRequest: { id, token: ++paragraphScrollToken } }),
-
-  // Breadcrumbs alignment initial（VS Code breadcrumbs.enabled 默认 true，TabBar 预留 22px 顶部补偿）
-  breadcrumbsEnabled: true,
-  setBreadcrumbsEnabled: (breadcrumbsEnabled) => set({ breadcrumbsEnabled }),
 
   // Target Language State initial
   targetLanguage: 'zh-CN',

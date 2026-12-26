@@ -947,6 +947,8 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         <span id="page-total">/ ?</span>
       </span>
       <button id="btn-next" title="${dict['pdf.toolbar.next']}">›</button>
+      <button id="btn-nav-back" class="toolbar-nav-btn" title="${dict['pdf.toolbar.navBack']} (Alt+←)" aria-label="${dict['pdf.toolbar.navBack']}" disabled>↶</button>
+      <button id="btn-nav-forward" class="toolbar-nav-btn" title="${dict['pdf.toolbar.navForward']} (Alt+→)" aria-label="${dict['pdf.toolbar.navForward']}" disabled>↷</button>
     </div>
     <div class="toolbar-center">
       <span id="pdf-title" class="pdf-title"></span>

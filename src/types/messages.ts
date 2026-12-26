@@ -228,8 +228,6 @@ export interface InitStateMessage {
   languageEpoch: number;
   uiLanguage?: UiLanguage;
   resolvedUiLanguage?: ResolvedUiLanguage;
-  /** VS Code 面包屑是否开启：侧边栏顶栏据此做高度对齐补偿 */
-  breadcrumbsEnabled?: boolean;
 }
 
 export interface UiLanguageChangedMessage extends UiLanguageState {
@@ -246,12 +244,6 @@ export interface LayoutProfileStateMessage {
 export interface SetLayoutProfileMessage {
   type: 'set-layout-profile';
   profile: LayoutProfileId;
-}
-
-/** 宿主 → 侧边栏：VS Code 面包屑开关变更（只影响顶栏高度补偿，不触碰翻译/语言状态） */
-export interface BreadcrumbsChangedMessage {
-  type: 'breadcrumbs-changed';
-  enabled: boolean;
 }
 
 /** 宿主 → PDF 阅读器：侧边栏段落联动（始终高亮，仅 scroll 为 true 时滚动定位） */
@@ -571,7 +563,6 @@ export type ExtToPanelMessage =
   | TargetLanguageResultMessage
   | UiLanguageChangedMessage
   | UiLanguageResultMessage
-  | BreadcrumbsChangedMessage
   | LayoutProfileStateMessage
   | TriageStateMessage
   | TriageOperationResultMessage

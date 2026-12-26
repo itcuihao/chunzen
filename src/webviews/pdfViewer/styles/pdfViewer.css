@@ -139,12 +139,17 @@ html, body {
   transition: background 0.15s, border-color 0.15s;
 }
 
-#toolbar button:hover {
+#toolbar .toolbar-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#toolbar button:enabled:hover {
   background: var(--btn-hover);
   border-color: var(--accent);
 }
 
-#toolbar button:active {
+#toolbar button:enabled:active {
   background: var(--btn-active);
 }
 

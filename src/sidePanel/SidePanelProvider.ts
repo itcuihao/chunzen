@@ -270,16 +270,6 @@ export class SidePanelProvider {
     this.postMessage({ type: 'ui-language-changed', ...this.getUiLanguageState() });
   }
 
-  /** VS Code 面包屑开关：决定侧边栏顶栏是否需要 22px 高度对齐补偿 */
-  getBreadcrumbsEnabled(): boolean {
-    return vscode.workspace.getConfiguration('breadcrumbs').get<boolean>('enabled', true);
-  }
-
-  /** 仅广播面包屑开关，不触碰翻译/目标语言/界面语言状态 */
-  syncBreadcrumbsState(): void {
-    this.postMessage({ type: 'breadcrumbs-changed', enabled: this.getBreadcrumbsEnabled() });
-  }
-
   /** 面板选择界面语言：保存到全局设置后回传实际生效值；不清空译文也不重置目标语言 */
   private async handleSetUiLanguage(requested: unknown, requestId: string): Promise<void> {
     const requestedLanguage = normalizeUiLanguage(requested);
@@ -1947,7 +1937,6 @@ export class SidePanelProvider {
       academicDataConfig: this.configService.getAcademicDataConfig(),
       targetLanguage: this.targetLanguage,
       languageEpoch: this.languageEpoch,
-      breadcrumbsEnabled: this.getBreadcrumbsEnabled(),
       ...this.getUiLanguageState()
     });
   }

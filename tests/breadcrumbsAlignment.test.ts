@@ -2,7 +2,7 @@
  * 阅读对齐与联动体验的接线测试（纯源码断言，不加载 React / vscode）。
  *
  * 覆盖三件事：
- * 1. VS Code breadcrumbs.enabled → init-state / breadcrumbs-changed → TabBar 顶部 22px 补偿
+ * 1. TabBar 始终与 PDF 工具栏等高
  * 2. 翻译页头部与卡片密度压缩（单行控件、p-4、去掉装饰英文页眉）
  * 3. 段落联动：悬停只高亮，点击才带 scroll 请求并居中平滑滚动
  */
@@ -17,48 +17,14 @@ const sidePanel = read('../src/sidePanel/SidePanelProvider.ts');
 const pdfProvider = read('../src/pdfEditor/PdfEditorProvider.ts');
 const pdfViewer = read('../src/webviews/pdfViewer/index.ts');
 const messages = read('../src/types/messages.ts');
-const store = read('../src/webviews/sidePanel/store.ts');
 const app = read('../src/webviews/sidePanel/App.tsx');
 const tabBar = read('../src/webviews/sidePanel/components/TabBar.tsx');
 const translationTab = read('../src/webviews/sidePanel/components/TranslationTab.tsx');
 
-test('breadcrumbs: 宿主读取并监听 breadcrumbs.enabled，经 init-state 与独立消息下发', () => {
-  // messages.ts 契约
-  assert.match(messages, /breadcrumbsEnabled\?:\s*boolean/);
-  assert.match(messages, /type:\s*'breadcrumbs-changed';\s*\n\s*enabled:\s*boolean/);
-  assert.match(messages, /BreadcrumbsChangedMessage/);
-
-  // 宿主读取配置（默认 true）
-  assert.match(sidePanel, /getConfiguration\('breadcrumbs'\)\.get<boolean>\('enabled', true\)/);
-  // syncSettingsState 下发 breadcrumbsEnabled
-  assert.match(sidePanel, /breadcrumbsEnabled:\s*this\.getBreadcrumbsEnabled\(\)/);
-  // 独立轻量广播
-  const syncBreadcrumbs = sidePanel.slice(sidePanel.indexOf('syncBreadcrumbsState(): void'));
-  assert.ok(syncBreadcrumbs.length > 0, '缺少 syncBreadcrumbsState');
-  assert.match(syncBreadcrumbs.slice(0, 200), /type:\s*'breadcrumbs-changed',\s*enabled:\s*this\.getBreadcrumbsEnabled\(\)/);
-
-  // extension 监听 breadcrumbs.enabled 并调用 syncBreadcrumbsState
-  const branch = extension.slice(extension.indexOf("affectsConfiguration('breadcrumbs.enabled')"));
-  assert.ok(branch.length > 0, 'extension.ts 未监听 breadcrumbs.enabled');
-  const branchBody = branch.slice(0, branch.indexOf("affectsConfiguration('chunzen')"));
-  assert.match(branchBody, /syncBreadcrumbsState\(\)/);
-  // 该分支不触碰目标语言 / 界面语言 / 缓存
-  assert.ok(!/handleExternalTargetLanguageChange|syncUiLanguageState|trimCache|clearCache/.test(branchBody));
-});
-
-test('breadcrumbs: 侧边栏 store/App 保持状态同步，TabBar 按 breadcrumbsEnabled 动态补偿 22px/66px', () => {
-  assert.match(store, /breadcrumbsEnabled:\s*boolean/);
-  assert.match(store, /breadcrumbsEnabled:\s*true/);
-  assert.ok(!/breadcrumbsEnabled:\s*false/.test(store), 'breadcrumbsEnabled 初始值应与 VS Code 默认值 true 一致');
-  assert.match(store, /setBreadcrumbsEnabled/);
-  assert.match(app, /case 'breadcrumbs-changed':\s*\n\s*setBreadcrumbsEnabled\(msg\.enabled\)/);
-  assert.match(app, /msg\.breadcrumbsEnabled/);
-  // TabBar 重新读取 store.breadcrumbsEnabled，开启时总高 66px（22px paddingTop + 44px 导航区），关闭时 44px
-  assert.match(tabBar, /const breadcrumbsEnabled = useStore\(\(state\) => state\.breadcrumbsEnabled\)/);
-  assert.ok(!/h-\[44px\]/.test(tabBar), 'TabBar 不应再写死 h-[44px]');
+test('TabBar 始终与 PDF 工具栏等高，无顶部补偿', () => {
   assert.match(tabBar, /boxSizing:\s*'border-box'/);
-  assert.match(tabBar, /height:\s*breadcrumbsEnabled \? '66px' : '44px'/);
-  assert.match(tabBar, /paddingTop:\s*breadcrumbsEnabled \? '22px' : '0px'/);
+  assert.match(tabBar, /height:\s*'44px'/);
+  assert.match(tabBar, /paddingTop:\s*'0px'/);
 });
 
 test('compact-bilingual: 翻译页收紧间距、卡片 p-4、单行控件、去掉装饰英文页眉', () => {

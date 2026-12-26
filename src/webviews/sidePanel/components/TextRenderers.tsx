@@ -64,7 +64,7 @@ function citationInteractionProps(key: string) {
   };
 }
 
-function renderCitationKeySpan(key: string, hasRef: boolean, t: TranslateFn): ReactNode {
+function renderCitationKeySpan(key: string, hasRef: boolean): ReactNode {
   const className = hasRef
     ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-mono font-bold px-0.5"
     : "text-zinc-600 dark:text-zinc-400 font-mono px-0.5 cursor-pointer hover:underline";
@@ -72,7 +72,6 @@ function renderCitationKeySpan(key: string, hasRef: boolean, t: TranslateFn): Re
     <span
       {...citationInteractionProps(key)}
       className={className}
-      title={t('renderer.citationPreview', { key })}
     >
       {key}
     </span>
@@ -142,7 +141,7 @@ function renderTextSegmentWithJumps(
           {keys.map((key, idx) => (
             <span key={idx}>
               {idx > 0 && ','}
-              {renderCitationKeySpan(key, !!bibliography[key], t)}
+              {renderCitationKeySpan(key, !!bibliography[key])}
             </span>
           ))}
           ]
@@ -180,7 +179,6 @@ function renderTextSegmentWithJumps(
           className={hasRef
             ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5"
             : "text-zinc-600 dark:text-zinc-400 px-0.5 cursor-pointer hover:underline"}
-          title={t('renderer.citationPreview', { key })}
         >
           {renderFormattedContent(taggedMatchText)}
         </span>
@@ -225,7 +223,6 @@ function renderTextSegmentWithJumps(
                   className={hasRef
                     ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5"
                     : "text-zinc-600 dark:text-zinc-400 px-0.5 cursor-pointer hover:underline"}
-                  title={t('renderer.citationPreview', { key: cite.key })}
                 >
                   {cite.rawText}
                 </span>
@@ -247,7 +244,6 @@ function renderTextSegmentWithJumps(
               className={hasRef
                 ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5"
                 : "text-zinc-600 dark:text-zinc-400 px-0.5 cursor-pointer hover:underline"}
-              title={t('renderer.citationPreview', { key })}
             >
               {renderFormattedContent(itemTaggedText.trim())}
             </span>
@@ -306,7 +302,7 @@ function renderTextSegmentWithJumps(
           {keys.map((key, idx) => (
             <span key={idx}>
               {idx > 0 && ','}
-              {renderCitationKeySpan(key, !!bibliography[key], t)}
+              {renderCitationKeySpan(key, !!bibliography[key])}
             </span>
           ))}
         </sup>
@@ -614,7 +610,7 @@ export function renderTextWithPlaceholders(
               {keys.map((key, keyIdx) => (
                 <span key={keyIdx}>
                   {keyIdx > 0 && ','}
-                  {renderCitationKeySpan(key, !!bibliography[key], t)}
+                  {renderCitationKeySpan(key, !!bibliography[key])}
                 </span>
               ))}
             </sup>
@@ -632,7 +628,7 @@ export function renderTextWithPlaceholders(
               {keys.map((key, keyIdx) => (
                 <span key={keyIdx}>
                   {keyIdx > 0 && ','}
-                  {renderCitationKeySpan(key, !!bibliography[key], t)}
+                  {renderCitationKeySpan(key, !!bibliography[key])}
                 </span>
               ))}
               ]
@@ -676,7 +672,6 @@ export function renderTextWithPlaceholders(
               className={hasRef
                 ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5"
                 : "text-zinc-600 dark:text-zinc-400 px-0.5 cursor-pointer hover:underline"}
-              title={t('renderer.citationPreview', { key })}
             >
               {renderFormattedContent(data.match)}
             </span>
@@ -709,7 +704,6 @@ export function renderTextWithPlaceholders(
                   className={hasRef
                     ? "text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold px-0.5"
                     : "text-zinc-600 dark:text-zinc-400 px-0.5 cursor-pointer hover:underline"}
-                  title={t('renderer.citationPreview', { key })}
                 >
                   {renderFormattedContent(itemObj.taggedText.trim())}
                 </span>

@@ -153,10 +153,6 @@ export async function activate(context: vscode.ExtensionContext) {
         sidePanel.syncUiLanguageState();
         pdfProvider.syncUiLanguageToAllViewers();
       }
-      if (e.affectsConfiguration('breadcrumbs.enabled')) {
-        // 面包屑开关只影响侧边栏顶栏高度对齐，不触碰任何翻译/语言状态
-        sidePanel.syncBreadcrumbsState();
-      }
       if (e.affectsConfiguration('chunzen')) {
         sidePanel.syncSettingsState();
       }

@@ -965,16 +965,17 @@ export const TranslationTab: FunctionComponent = () => {
   ) => {
     if (!translation) return '';
 
-    // If translation has CZ placeholders, use renderTextWithPlaceholders
-    const hasPlaceholders = /\[\[(?:CZNUM|CZFIG|CZNAR|CZPAR|CZHTML|CZURL|CZDOI|CZSUP)_\d+\]\]/.test(translation);
-    if (hasPlaceholders) {
-      return renderTextWithPlaceholders(translation, para, bibliography, t);
-    }
-
     const sourceSentences = (para.sentences && para.sentences.length > 0)
       ? para.sentences.map((s) => s.text)
       : [para.text];
     const targetSentences = splitTranslatedSentences(translation, targetLanguage);
+
+    const renderSentenceText = (sentText: string) => {
+      const hasPlaceholders = /\[\[(?:CZNUM|CZFIG|CZNAR|CZPAR|CZHTML|CZURL|CZDOI|CZSUP)_\d+\]\]/.test(sentText);
+      return hasPlaceholders
+        ? renderTextWithPlaceholders(sentText, para, bibliography, t)
+        : renderTextWithHighlightsAndCitations(sentText, para.id, bibliography, displayHighlights, handleHighlightClick, t);
+    };
 
     if (targetSentences.length > 0) {
       const activeTargetIndices =
@@ -1001,7 +1002,7 @@ export const TranslationTab: FunctionComponent = () => {
                 : ''
             }`}
           >
-            {renderTextWithHighlightsAndCitations(sentText, para.id, bibliography, displayHighlights, handleHighlightClick, t)}
+            {renderSentenceText(sentText)}
           </span>
         );
       });
@@ -1015,11 +1016,11 @@ export const TranslationTab: FunctionComponent = () => {
           data-sentence-id={sent.id || undefined}
           className="translation-tab-sentence"
         >
-          {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, displayHighlights, handleHighlightClick, t)}
+          {renderSentenceText(sent.text)}
         </span>
       ));
     }
-    return renderTextWithHighlightsAndCitations(translation, para.id, bibliography, displayHighlights, handleHighlightClick, t);
+    return renderSentenceText(translation);
   };
 
   const handleSelectLayoutMode = (mode: typeof layoutMode) => {
@@ -1651,31 +1652,41 @@ export const TranslationTab: FunctionComponent = () => {
           >
             <button
               type="button"
-              title={t('translation.trigger.auto')}
               aria-label={t('translation.trigger.auto')}
               aria-pressed={translationTrigger === 'auto'}
               onClick={() => setTranslationTrigger('auto')}
-              className={`inline-flex items-center justify-center w-7 h-6 rounded-md cursor-pointer transition-all duration-150 ${
+              className={`relative group/tip inline-flex items-center justify-center w-7 h-6 rounded-md cursor-pointer transition-all duration-150 ${
                 translationTrigger === 'auto'
                   ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-secondary-foreground hover:text-foreground'
               }`}
             >
               <Zap className="w-3.5 h-3.5" aria-hidden />
+              <span
+                aria-hidden
+                className="absolute top-full left-0 mt-1.5 pointer-events-none whitespace-nowrap z-50 px-2 py-0.5 rounded bg-foreground text-background text-[11px] font-medium shadow-md opacity-0 group-hover/tip:opacity-100 group-focus-visible/tip:opacity-100 transition-opacity duration-75"
+              >
+                {t('translation.trigger.auto')}
+              </span>
             </button>
             <button
               type="button"
-              title={t('translation.trigger.click')}
               aria-label={t('translation.trigger.click')}
               aria-pressed={translationTrigger === 'click'}
               onClick={() => setTranslationTrigger('click')}
-              className={`inline-flex items-center justify-center w-7 h-6 rounded-md cursor-pointer transition-all duration-150 ${
+              className={`relative group/tip inline-flex items-center justify-center w-7 h-6 rounded-md cursor-pointer transition-all duration-150 ${
                 translationTrigger === 'click'
                   ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-secondary-foreground hover:text-foreground'
               }`}
             >
               <MousePointerClick className="w-3.5 h-3.5" aria-hidden />
+              <span
+                aria-hidden
+                className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 pointer-events-none whitespace-nowrap z-50 px-2 py-0.5 rounded bg-foreground text-background text-[11px] font-medium shadow-md opacity-0 group-hover/tip:opacity-100 group-focus-visible/tip:opacity-100 transition-opacity duration-75"
+              >
+                {t('translation.trigger.click')}
+              </span>
             </button>
           </div>
 

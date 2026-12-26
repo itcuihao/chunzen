@@ -57,7 +57,6 @@ export const App: FunctionComponent = () => {
   const setMineruConfig = useStore((state) => state.setMineruConfig);
   const hydrateLanguageState = useStore((state) => state.hydrateLanguageState);
   const hydrateUiLanguageState = useStore((state) => state.hydrateUiLanguageState);
-  const setBreadcrumbsEnabled = useStore((state) => state.setBreadcrumbsEnabled);
 
   const handleInitState = useCallback((msg: InitStateMessage) => {
     if (msg.glossary) setGlossaryTerms(msg.glossary);
@@ -82,9 +81,6 @@ export const App: FunctionComponent = () => {
     if (msg.uiLanguage && msg.resolvedUiLanguage) {
       hydrateUiLanguageState(msg.uiLanguage, msg.resolvedUiLanguage);
     }
-    if (typeof msg.breadcrumbsEnabled === 'boolean') {
-      setBreadcrumbsEnabled(msg.breadcrumbsEnabled);
-    }
   }, [
     setGlossaryTerms,
     setTranslationHistory,
@@ -101,8 +97,7 @@ export const App: FunctionComponent = () => {
     setLayoutConfig,
     setMineruConfig,
     hydrateLanguageState,
-    hydrateUiLanguageState,
-    setBreadcrumbsEnabled
+    hydrateUiLanguageState
   ]);
 
   const layoutConfig = useStore((state) => state.layoutConfig);
@@ -162,9 +157,6 @@ export const App: FunctionComponent = () => {
         break;
       case 'ui-language-result':
         useStore.getState().applyUiLanguageResult(msg);
-        break;
-      case 'breadcrumbs-changed':
-        setBreadcrumbsEnabled(msg.enabled);
         break;
       case 'layout-profile-state':
         useStore.getState().setLayoutProfileState({
@@ -437,7 +429,6 @@ export const App: FunctionComponent = () => {
     setTranslationHistory,
     setCurrentPageText,
     setCacheSize,
-    setBreadcrumbsEnabled,
     setBibliographyEntries,
     setCitationState,
     setCitationLlmNotice
