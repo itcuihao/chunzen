@@ -362,6 +362,11 @@
           ],
           "default": "auto",
           "markdownDescription": "%chunzen.config.layout_renderScale.markdownDescription%"
+        },
+        "chunzen.layout.experimentalOverlay": {
+          "type": "boolean",
+          "default": false,
+          "description": "%chunzen.config.layout_experimentalOverlay.description%"
         }
       }
     }

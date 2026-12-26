@@ -72,6 +72,15 @@ export const TranslationTab: FunctionComponent = () => {
   const layoutProfileState = useStore((state) => state.layoutProfileState);
   const pageStreaming = useStore((state) => state.pageTranslateStreaming);
   const hoverHighlightStyle = useStore((state) => state.layoutConfig?.hoverHighlightStyle ?? 'overlay');
+  const experimentalOverlay = useStore((state) => Boolean(state.layoutConfig?.experimentalOverlay));
+
+  useEffect(() => {
+    if (!experimentalOverlay && layoutMode === 'overlay') {
+      setLayoutMode('translation');
+    } else if (layoutMode === 'original') {
+      setLayoutMode('translation');
+    }
+  }, [experimentalOverlay, layoutMode, setLayoutMode]);
 
   const highlights = useStore((state) => state.highlights);
   const activePdfUri = useStore((state) => state.activePdfUri);
@@ -1411,20 +1420,10 @@ export const TranslationTab: FunctionComponent = () => {
       )}
       {/* Layout Mode Switcher & Refresh Button */}
       <div className="flex items-center gap-2 flex-nowrap">
-        <div className="flex-1 min-w-0 flex items-center bg-secondary/25 p-0.5 rounded-lg border border-border/40 text-[10px] font-semibold shadow-inner overflow-x-auto subtle-scrollbar">
-          <button
-            onClick={() => handleSelectLayoutMode('original')}
-            className={`flex-1 px-1.5 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
-              layoutMode === 'original'
-                ? 'bg-primary text-primary-foreground shadow-sm font-bold'
-                : 'text-secondary-foreground hover:text-foreground'
-            }`}
-          >
-            {t('translation.mode.original')}
-          </button>
+        <div className="flex-1 min-w-0 flex items-center bg-secondary/25 p-0.5 rounded-lg border border-border/40 text-[11px] font-semibold shadow-inner overflow-x-auto subtle-scrollbar">
           <button
             onClick={() => handleSelectLayoutMode('translation')}
-            className={`flex-1 px-1.5 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
+            className={`flex-1 px-2 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
               layoutMode === 'translation'
                 ? 'bg-primary text-primary-foreground shadow-sm font-bold'
                 : 'text-secondary-foreground hover:text-foreground'
@@ -1434,7 +1433,7 @@ export const TranslationTab: FunctionComponent = () => {
           </button>
           <button
             onClick={() => handleSelectLayoutMode('bilingual')}
-            className={`flex-1 px-1.5 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
+            className={`flex-1 px-2 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
               layoutMode === 'bilingual'
                 ? 'bg-primary text-primary-foreground shadow-sm font-bold'
                 : 'text-secondary-foreground hover:text-foreground'
@@ -1442,16 +1441,18 @@ export const TranslationTab: FunctionComponent = () => {
           >
             {t('translation.mode.bilingual')}
           </button>
-          <button
-            onClick={() => handleSelectLayoutMode('overlay')}
-            className={`flex-1 px-1.5 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
-              layoutMode === 'overlay'
-                ? 'bg-primary text-primary-foreground shadow-sm font-bold'
-                : 'text-secondary-foreground hover:text-foreground'
-            }`}
-          >
-            {t('translation.mode.overlay')}
-          </button>
+          {experimentalOverlay && (
+            <button
+              onClick={() => handleSelectLayoutMode('overlay')}
+              className={`flex-1 px-2 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
+                layoutMode === 'overlay'
+                  ? 'bg-primary text-primary-foreground shadow-sm font-bold'
+                  : 'text-secondary-foreground hover:text-foreground'
+              }`}
+            >
+              {t('translation.mode.overlay')}
+            </button>
+          )}
         </div>
         {/* Compact Target Language Switcher（与模式切换同一行，节省首屏高度） */}
         <div className="flex items-center gap-1 flex-shrink-0" title={t('translation.targetLanguage')}>

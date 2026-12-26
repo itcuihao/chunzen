@@ -16,8 +16,9 @@ import { DoiExtractor } from '../../services/doiExtractor';
 import { parseAuthorYearCitations, parseCitationKeys } from '../../utils/academicHelper';
 import { generateBibTeX, sanitizeHttpsPdfUrl, safeDoiUrl } from '../../services/citationHelpers';
 import { extractStandaloneReferenceNumber } from './textRules';
-import type { CitationDocumentState, CitationWork, LocalBibliographyEntry, TriageParagraph } from '../../types/models';
+import type { CitationDocumentState, CitationWork, LocalBibliographyEntry, SelectionHighlight, TriageParagraph } from '../../types/models';
 import { extractPaperTriage, normalizeCaptionMatchText } from '../../services/paperTriageExtractor';
+import { ReflowView, type ReflowAiResult } from './reflowView';
 
 
 declare function acquireVsCodeApi(): { postMessage(msg: unknown): void };
@@ -100,6 +101,10 @@ function applyToolbarLabels(): void {
   setTitle('btn-fullscreen', 'pdf.toolbar.fullscreen');
   const outlineHeader = document.getElementById('outline-header');
   if (outlineHeader) outlineHeader.textContent = translate('pdf.outline.title');
+  const modePdfBtn = document.getElementById('btn-mode-pdf');
+  if (modePdfBtn) modePdfBtn.textContent = translate('pdf.toolbar.modePdf');
+  const modeReflowBtn = document.getElementById('btn-mode-reflow');
+  if (modeReflowBtn) modeReflowBtn.textContent = translate('pdf.toolbar.modeReflow');
 }
 
 function applyLoadingText(): void {
@@ -156,6 +161,36 @@ wrapper.id = 'canvas-wrapper';
 container.appendChild(wrapper);
 wrapper.appendChild(canvas);
 wrapper.appendChild(textLayer);
+
+// Reflowed English reading mode ("精读原文")
+const reflowContainer = document.getElementById('reflow-container');
+let leftViewMode: 'pdf' | 'reflow' = 'pdf';
+const reflowView = reflowContainer
+  ? new ReflowView(reflowContainer, {
+      postMessage: (msg) => vscode.postMessage(msg),
+      onParagraphHover: (paragraphId, scroll) => {
+        vscode.postMessage({ type: 'pdf-hover', id: paragraphId ?? undefined, scroll });
+      },
+      getTranslate: () => translate
+    })
+  : null;
+
+function setLeftViewMode(mode: 'pdf' | 'reflow'): void {
+  leftViewMode = mode;
+  const pdfBtn = document.getElementById('btn-mode-pdf');
+  const reflowBtn = document.getElementById('btn-mode-reflow');
+  pdfBtn?.classList.toggle('active', mode === 'pdf');
+  reflowBtn?.classList.toggle('active', mode === 'reflow');
+  container.classList.toggle('hidden', mode === 'reflow');
+  reflowContainer?.classList.toggle('hidden', mode !== 'reflow');
+  if (mode === 'reflow' && reflowView) {
+    reflowView.setFontScale(scale / 1.2);
+    reflowView.setData(currentPage, currentParagraphs);
+  }
+}
+
+document.getElementById('btn-mode-pdf')?.addEventListener('click', () => setLeftViewMode('pdf'));
+document.getElementById('btn-mode-reflow')?.addEventListener('click', () => setLeftViewMode('reflow'));
 
 async function loadPdfDocument() {
   try {
@@ -356,6 +391,11 @@ async function renderCurrentPage() {
   const translations = cacheObj
     ? Object.entries(cacheObj).map(([id, translatedText]) => ({ id, translatedText }))
     : undefined;
+
+  if (reflowView && renderedPage === currentPage) {
+    reflowView.setFontScale(scale / 1.2);
+    reflowView.setData(renderedPage, newParagraphs);
+  }
 
   // Send page text loaded message to extension host
   vscode.postMessage({
@@ -896,6 +936,9 @@ function highlightPdfParagraph(paragraphId: string) {
     paragraphHoverOverlay.style.display = 'block';
   }
   activeHoverParagraphId = paragraphId;
+  if (leftViewMode === 'reflow' && reflowView) {
+    reflowView.setActiveParagraph(paragraphId, false);
+  }
 }
 
 function clearPdfHighlight() {
@@ -905,6 +948,9 @@ function clearPdfHighlight() {
   });
   hideParagraphHoverOverlay();
   activeHoverParagraphId = null;
+  if (leftViewMode === 'reflow' && reflowView) {
+    reflowView.setActiveParagraph(null, false);
+  }
 }
 
 
@@ -1654,6 +1700,10 @@ async function setZoom(newScale: number) {
   scale = Math.max(0.5, Math.min(3.0, newScale));
   const zoomPct = Math.round(scale * 100) + '%';
   zoomLevelEl.textContent = zoomPct;
+  if (leftViewMode === 'reflow' && reflowView) {
+    reflowView.setFontScale(scale / 1.2);
+    return;
+  }
   await renderCurrentPage();
 }
 
@@ -2066,6 +2116,19 @@ window.addEventListener('message', event => {
     }
     case 'ui-language-changed': {
       applyUiLanguage(message.resolvedUiLanguage);
+      if (reflowView && leftViewMode === 'reflow') reflowView.render();
+      break;
+    }
+    case 'sync-highlights': {
+      if (reflowView && Array.isArray(message.highlights)) {
+        reflowView.setHighlights(message.highlights as SelectionHighlight[]);
+      }
+      break;
+    }
+    case 'ai-explain-result': {
+      if (reflowView && leftViewMode === 'reflow') {
+        reflowView.showAiExplainResult(message as ReflowAiResult);
+      }
       break;
     }
     case 'translate-page-paragraphs-loading': {

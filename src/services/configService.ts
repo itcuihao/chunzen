@@ -157,7 +157,8 @@ export class ConfigService {
       timeoutMs: clampNumber(cfg.get<number>('timeoutMs'), LAYOUT_TIMEOUT_MS),
       hoverHighlightStyle: oneOf(cfg.get<string>('hoverHighlightStyle'), HOVER_STYLES, 'overlay'),
       theme: oneOf(cfg.get<string>('theme'), THEMES, 'auto'),
-      renderScale: oneOf(cfg.get<string>('renderScale'), RENDER_SCALES, 'auto')
+      renderScale: oneOf(cfg.get<string>('renderScale'), RENDER_SCALES, 'auto'),
+      experimentalOverlay: cfg.get<boolean>('experimentalOverlay', false)
     };
   }
 
@@ -419,6 +420,9 @@ export class ConfigService {
       }
       if (settings.layout.renderScale && RENDER_SCALES.includes(settings.layout.renderScale)) {
         await layoutCfg.update('renderScale', settings.layout.renderScale, vscode.ConfigurationTarget.Global);
+      }
+      if (typeof settings.layout.experimentalOverlay === 'boolean') {
+        await layoutCfg.update('experimentalOverlay', settings.layout.experimentalOverlay, vscode.ConfigurationTarget.Global);
       }
     }
   }

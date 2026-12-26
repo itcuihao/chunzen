@@ -17,7 +17,7 @@ import {
   hasPageParagraphsChanged,
   matchesSessionPageRequest,
 } from '../services/documentSessionStore';
-import { CitationDocumentState, JournalInfo } from '../types/models';
+import { CitationDocumentState, JournalInfo, SelectionHighlight } from '../types/models';
 import { getNonce } from '../utils/nonce';
 import { logInfo, logWarn } from '../utils/logger';
 import { DoiMetadata, DoiResolver } from '../services/doiResolver';
@@ -259,6 +259,23 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
           case 'resolve-local-citation':
             await this.handlePopoverMessage(key, msg);
             break;
+
+          default: {
+            const raw = msg as unknown as Record<string, unknown>;
+            if (
+              raw.type === 'add-highlight' ||
+              raw.type === 'delete-highlight' ||
+              raw.type === 'update-highlight-note' ||
+              raw.type === 'add-term' ||
+              raw.type === 'ai-explain'
+            ) {
+              const res = await this.sidePanel.handlePdfAnnotationAction(key, raw);
+              if (res) {
+                webviewPanel.webview.postMessage(res.payload);
+              }
+            }
+            break;
+          }
         }
       },
       undefined,
@@ -693,6 +710,15 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     }
   }
 
+  /** 把某文档的高亮/想法数据同步给该文档的 PDF 阅读器（左侧精读原文模式用） */
+  public syncHighlightsToViewer(uri: string, highlights: SelectionHighlight[]): void {
+    for (const [panel, panelUri] of this.panelUris.entries()) {
+      if (panelUri.toString() === uri) {
+        panel.webview.postMessage({ type: 'sync-highlights', pdfUri: uri, highlights });
+      }
+    }
+  }
+
   /** 把某文档的最新引文状态同步给该文档的所有 PDF 阅读器 panel（Inline Citation Popover 数据源） */
   public syncCitationStateToViewer(uri: string, state: CitationDocumentState | null): void {
     for (const [panel, panelUri] of this.panelUris.entries()) {
@@ -867,7 +893,11 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       <button id="btn-outline" title="${dict['pdf.toolbar.outline']}">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-menu"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
       </button>
-      <div style="width: 1px; height: 16px; background: var(--toolbar-border); margin: 0 6px;"></div>
+      <div class="view-mode-switch" role="group" aria-label="View mode">
+        <button id="btn-mode-pdf" class="active" type="button">${dict['pdf.toolbar.modePdf']}</button>
+        <button id="btn-mode-reflow" type="button">${dict['pdf.toolbar.modeReflow']}</button>
+      </div>
+      <div style="width: 1px; height: 16px; background: var(--toolbar-border); margin: 0 4px;"></div>
       <button id="btn-prev" title="${dict['pdf.toolbar.prev']}">‹</button>
       <span id="page-info">
         <input id="page-input" type="number" min="1" value="1">
@@ -905,6 +935,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       <div id="text-layer"></div>
       <div id="sentence-highlight"></div>
     </div>
+    <div id="reflow-container" class="hidden"></div>
   </div>
 
   <div id="loading-overlay">

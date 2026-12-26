@@ -113,6 +113,9 @@ export async function activate(context: vscode.ExtensionContext) {
   sidePanel.onTriageRescanRequested = (uri) => {
     pdfProvider.requestTriageRescan(uri);
   };
+  sidePanel.onHighlightsSynced = (uri, highlights) => {
+    pdfProvider.syncHighlightsToViewer(uri, highlights);
+  };
 
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(

@@ -35,6 +35,7 @@ export interface LayoutConfig {
   hoverHighlightStyle: 'overlay' | 'bar';
   theme: 'auto' | 'dark' | 'light';
   renderScale: 'auto' | 'balanced' | 'high';
+  experimentalOverlay?: boolean;
 }
 
 export interface AcademicDataConfig {

@@ -487,7 +487,8 @@ export const useStore = create<PanelState>((set) => ({
     timeoutMs: 3500,
     hoverHighlightStyle: 'overlay',
     theme: 'auto',
-    renderScale: 'auto'
+    renderScale: 'auto',
+    experimentalOverlay: false
   },
   setLayoutConfig: (layoutConfig) => set({ layoutConfig }),
   testResults: {},
@@ -510,7 +511,7 @@ export const useStore = create<PanelState>((set) => ({
     set((state) => ({
       engineModels: { ...state.engineModels, [engineName]: result }
     })),
-  layoutMode: 'original',
+  layoutMode: 'translation',
   // 切换视图即离开出错现场：清除翻译错误，否则错误面板会一直盖住原文
   setLayoutMode: (layoutMode) => set({ layoutMode, translationError: '' }),
   layoutProfileState: { selection: 'auto', resolved: 'biomed-2col', reason: 'default' },

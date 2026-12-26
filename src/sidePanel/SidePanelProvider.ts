@@ -145,6 +145,8 @@ export class SidePanelProvider {
     uri: string,
     result: { ok: boolean; key: string; index?: number; error?: string; errorCode?: 'no-llm' | 'llm-failed' }
   ) => void;
+  /** 高亮变化时同步给对应 PDF 阅读器（左侧精读原文模式共用同一份划线/想法数据） */
+  public onHighlightsSynced?: (uri: string, highlights: import('../types/models').SelectionHighlight[]) => void;
   /** 点击图例卡片时向对应 PDF 阅读器发送定向高亮跳转 */
   public onTriageJumpCaptionRequested?: (
     uri: string,
@@ -1088,11 +1090,92 @@ export class SidePanelProvider {
       return;
     }
     const fingerprint = this.sessionStore.get(targetUri)?.fingerprint;
+    const highlights = this.highlightService.getForPdf(targetUri, fingerprint);
     this.postMessage({
       type: 'sync-highlights',
       pdfUri: targetUri,
-      highlights: this.highlightService.getForPdf(targetUri, fingerprint)
+      highlights
     });
+    this.onHighlightsSynced?.(targetUri, highlights);
+  }
+
+  /** 供左侧 PDF 阅读器「精读原文」模式复用侧边栏的高亮/术语/AI 释义处理逻辑 */
+  public async handlePdfAnnotationAction(
+    uri: string,
+    msg: Record<string, unknown>
+  ): Promise<{ type: 'ai-explain-result'; payload: Record<string, unknown> } | void> {
+    const type = msg.type;
+    const fingerprint = this.sessionStore.get(uri)?.fingerprint;
+    if (type === 'add-highlight') {
+      this.highlightService.add({
+        id: typeof msg.id === 'string' ? msg.id : undefined,
+        pdfUri: uri,
+        pdfFingerprint: fingerprint,
+        pageNumber: Number(msg.pageNumber) || 1,
+        paragraphId: String(msg.paragraphId || ''),
+        text: String(msg.text || ''),
+        color: (msg.color as 'yellow' | 'green' | 'blue' | 'purple' | 'none') || 'yellow',
+        note: typeof msg.note === 'string' ? msg.note : undefined
+      });
+      this.syncHighlights(uri);
+      return;
+    }
+    if (type === 'delete-highlight') {
+      const id = String(msg.id || '');
+      if (!id) return;
+      if (this.sessionStore.get(uri)) {
+        this.highlightService.delete(id, uri, fingerprint);
+      } else {
+        this.highlightService.delete(id);
+      }
+      this.syncHighlights(uri);
+      return;
+    }
+    if (type === 'update-highlight-note') {
+      this.highlightService.updateNote(String(msg.id || ''), String(msg.note || ''), uri, fingerprint);
+      this.syncHighlights(uri);
+      return;
+    }
+    if (type === 'add-term') {
+      this.glossaryService.add(
+        String(msg.source || ''),
+        String(msg.target || ''),
+        String(msg.category || '通用学术'),
+        typeof msg.targetLang === 'string' ? (msg.targetLang as typeof this.targetLanguage) : this.targetLanguage
+      );
+      this.syncGlossary();
+      return;
+    }
+    if (type === 'ai-explain') {
+      const text = String(msg.text || '');
+      const snapshot = this.getLanguageSnapshot();
+      try {
+        const result = await this.handleAiExplain(text, snapshot);
+        if (!this.isLanguageSnapshotCurrent(snapshot)) return;
+        const payload = {
+          type: 'ai-explain-result',
+          text,
+          ...result,
+          targetLanguage: snapshot.targetLanguage,
+          languageEpoch: snapshot.languageEpoch
+        };
+        this.postMessage(payload as import('../types/messages').ExtToPanelMessage);
+        return { type: 'ai-explain-result', payload };
+      } catch (err) {
+        const errorText = err instanceof Error ? err.message : String(err);
+        const payload = {
+          type: 'ai-explain-result',
+          text,
+          notice: errorText,
+          errorCode: 'llm-failed',
+          errorDetail: errorText,
+          targetLanguage: snapshot.targetLanguage,
+          languageEpoch: snapshot.languageEpoch
+        };
+        this.postMessage(payload as import('../types/messages').ExtToPanelMessage);
+        return { type: 'ai-explain-result', payload };
+      }
+    }
   }
 
   show(): void {

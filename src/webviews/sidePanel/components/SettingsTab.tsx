@@ -716,7 +716,7 @@ const AppearanceSettings: FunctionComponent = () => {
     });
   };
 
-  const updateLayoutField = <K extends 'theme' | 'renderScale' | 'hoverHighlightStyle'>(
+  const updateLayoutField = <K extends 'theme' | 'renderScale' | 'hoverHighlightStyle' | 'experimentalOverlay'>(
     key: K,
     val: NonNullable<typeof layoutConfig>[K]
   ) => {
@@ -810,6 +810,19 @@ const AppearanceSettings: FunctionComponent = () => {
             <option value="overlay">{t('settings.appearance.hoverStyle.overlay')}</option>
             <option value="bar">{t('settings.appearance.hoverStyle.bar')}</option>
           </select>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/40">
+          <div className="flex flex-col">
+            <span className="text-xs text-foreground font-medium">{t('settings.appearance.experimentalOverlay')}</span>
+            <span className="text-[11px] text-secondary-foreground/70">
+              {t('settings.appearance.experimentalOverlayHint')}
+            </span>
+          </div>
+          <ToggleSwitch
+            checked={Boolean(layoutConfig?.experimentalOverlay)}
+            onChange={(checked) => updateLayoutField('experimentalOverlay', checked)}
+          />
         </div>
       </div>
     </section>
