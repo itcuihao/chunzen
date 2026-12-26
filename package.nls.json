@@ -1,4 +1,5 @@
 {
+  "chunzen.config.telemetry.description": "Send anonymous usage statistics when VS Code usage telemetry is enabled. Excludes document content, API keys and endpoint URLs.",
   "chunzen.displayName": "ChunZen — Immersive Academic PDF Reader",
   "chunzen.description": "ChunZen — read academic PDFs immersively in VS Code with layout-aware bilingual translation, contextual AI explanations, journal metrics lookup (impact factor, CAS ranking), and terminology management.",
   "chunzen.pdfViewer.displayName": "ChunZen PDF Reader",

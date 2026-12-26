@@ -1,3 +1,5 @@
+import { track } from '../telemetry';
+import { classifyTranslateError, errorType } from '../telemetry/errors';
 import * as vscode from 'vscode';
 import type { TranslationEngine, TranslationResult, GlossaryEntry } from '../types';
 import { CacheService } from './cacheService';
@@ -14,60 +16,6 @@ import {
 } from './engines/targetLanguages';
 
 export { joinTranslatedChunks } from './engines/targetLanguages';
-
-type TranslateErrorCategory =
-  | 'abort'
-  | 'timeout'
-  | 'auth'
-  | 'rate_limit'
-  | 'http_4xx'
-  | 'http_5xx'
-  | 'network'
-  | 'config'
-  | 'unknown';
-
-function extractSafeHttpStatus(err: unknown): number | undefined {
-  if (!err || typeof err !== 'object') return undefined;
-  const rawStatus = (err as { status?: unknown }).status;
-  if (typeof rawStatus !== 'number' || !Number.isInteger(rawStatus)) return undefined;
-  return rawStatus >= 100 && rawStatus <= 599 ? rawStatus : undefined;
-}
-
-function classifyTranslateError(err: unknown): { category: TranslateErrorCategory; status?: number } {
-  const status = extractSafeHttpStatus(err);
-  if (status === 401 || status === 403) return { category: 'auth', status };
-  if (status === 429) return { category: 'rate_limit', status };
-  if (status !== undefined && status >= 400 && status <= 499) return { category: 'http_4xx', status };
-  if (status !== undefined && status >= 500 && status <= 599) return { category: 'http_5xx', status };
-
-  if (err && typeof err === 'object') {
-    const errObj = err as { name?: unknown; code?: unknown; message?: unknown };
-    if (errObj.name === 'AbortError') return { category: 'abort', status };
-    const code = typeof errObj.code === 'string' ? errObj.code : '';
-    if (code === 'ETIMEDOUT' || code === 'ECONNABORTED' || code === 'UND_ERR_CONNECT_TIMEOUT') {
-      return { category: 'timeout', status };
-    }
-    if (code === 'ENOTFOUND' || code === 'ECONNRESET' || code === 'ECONNREFUSED' || code === 'EAI_AGAIN') {
-      return { category: 'network', status };
-    }
-    // 仅做内部分类匹配，绝不向日志输出 err.message 原文
-    if (typeof errObj.message === 'string') {
-      const msg = errObj.message.toLowerCase();
-      if (msg.includes('abort')) return { category: 'abort', status };
-      if (msg.includes('timeout') || msg.includes('timed out') || msg.includes('超时')) {
-        return { category: 'timeout', status };
-      }
-      if (msg.includes('api key') || msg.includes('unauthorized') || msg.includes('forbidden') || msg.includes('未配置')) {
-        return { category: 'config', status };
-      }
-      if (msg.includes('network') || msg.includes('fetch failed') || msg.includes('socket')) {
-        return { category: 'network', status };
-      }
-    }
-  }
-
-  return { category: 'unknown', status };
-}
 
 /**
  * 翻译服务 — 多引擎自动降级与术语表动态集成
@@ -115,6 +63,7 @@ export class TranslationService {
     }
     const combined = joinTranslatedChunks(parts, lang);
     this.cache.set(trimmed, encodeCacheEntry(engineName, combined), lang);
+    if (combined && !allCached) track('translate_first_success');
     return { text: combined, engine: engineName, cached: chunks.length > 1 && allCached };
   }
 
@@ -147,6 +96,7 @@ export class TranslationService {
       } catch (err) {
         const elapsedMs = Date.now() - startedAt;
         const { category, status } = classifyTranslateError(err);
+        track('translate_error', { errorType: errorType(category, status) });
         const statusStr = status !== undefined ? String(status) : 'none';
         logWarn(
           `[Translate] 请求失败 engine=${engine.name} elapsed=${elapsedMs}ms category=${category} status=${statusStr}`

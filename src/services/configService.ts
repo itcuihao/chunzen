@@ -20,6 +20,10 @@ const THEMES = ['auto', 'dark', 'light'] as const;
 const RENDER_SCALES = ['auto', 'balanced', 'high'] as const;
 
 export class ConfigService {
+  telemetryEnabled(): boolean {
+    return vscode.workspace.getConfiguration('chunzen').get('telemetry.enabled') === true;
+  }
+
   /**
    * 解析生效的目标语言：
    * - 用户在全局/工作区/文件夹任一作用域显式配置过（含显式选择 zh-CN）：严格尊重用户配置

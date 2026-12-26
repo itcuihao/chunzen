@@ -133,6 +133,12 @@
     "configuration": {
       "title": "%chunzen.configuration.title%",
       "properties": {
+        "chunzen.telemetry.enabled": {
+          "type": "boolean",
+          "scope": "application",
+          "default": true,
+          "description": "%chunzen.config.telemetry.description%"
+        },
         "chunzen.translation.priority": {
           "type": "array",
           "default": [

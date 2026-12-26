@@ -820,6 +820,7 @@ export type PanelToExtMessage =
   | TriageRescanRequestMessage
   | { type: 'clear-cache' }
   | { type: 'clear-history' }
+  | { type: 'telemetry'; event: 'key_config_open' | 'feature_use'; props?: { feature: 'journal_metrics' | 'glossary' } }
   | { type: 'request-state' }
   | { type: 'refresh-page-text' }
   | { type: 'jump-to-page'; pageNumber: number; citationKey?: string; citationText?: string }

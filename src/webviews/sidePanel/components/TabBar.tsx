@@ -1,3 +1,4 @@
+import { trackTab } from '../../../telemetry/panel';
 import { FunctionComponent } from 'react';
 import { useStore, TabId } from '../store';
 import { useI18n, type MessageKey } from '../i18n';
@@ -30,7 +31,10 @@ export const TabBar: FunctionComponent = () => {
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                if (!isActive) trackTab(tab.id);
+                setActiveTab(tab.id);
+              }}
               className={`px-3 py-2 text-xs font-semibold rounded-md transition-all duration-200 relative ${
                 isActive
                   ? 'text-primary bg-secondary'

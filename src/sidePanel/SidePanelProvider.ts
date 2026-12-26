@@ -4,6 +4,7 @@ import type { SelectionHighlight } from '../types/models';
 import { createTranslator } from '../webviews/sidePanel/i18n/dictionary';
 import { parseExportRange } from '../services/exportPageRange';
 import { buildExportFileName, compileHighlightsOnlyMarkdown, compilePaperMarkdown, toUntitledPath } from '../services/markdownExportService';
+import { track, trackEngineSuccess, trackPanelEvent } from '../telemetry';
 import * as vscode from 'vscode';
 import {
   hasTriageState,
@@ -1265,10 +1266,14 @@ export class SidePanelProvider {
           await vscode.commands.executeCommand('workbench.action.toggleMaximizeEditorGroup');
         }
         break;
+      case 'telemetry':
+        trackPanelEvent(msg.event, msg.props);
+        break;
       case 'request-state':
         this.sendInitState();
         break;
       case 'triage-update':
+        track('feature_use', { feature: 'zero_token_screen' });
         await this.handleTriageUpdate(msg);
         break;
       case 'triage-translate-caption':
@@ -1327,6 +1332,7 @@ export class SidePanelProvider {
         break;
       case 'save-engine-config':
         await this.configService.saveEngineConfig(msg.engineName, msg.config);
+        trackEngineSuccess(msg.engineName, this.configService);
         // 回传实际写入的值（保存时会 trim/校验），表单才能反映真实生效的配置
         this.syncSettingsState();
         break;
@@ -1396,9 +1402,11 @@ export class SidePanelProvider {
         vscode.window.showInformationMessage('已成功恢复默认学术常用术语库');
         break;
       case 'export-translations':
+        track('feature_use', { feature: 'export' });
         await this.handleExport(msg.format);
         break;
       case 'export-doc': {
+        track('feature_use', { feature: 'export' });
         const t = createTranslator(this.configService.getResolvedUiLanguage());
         const activeUri = this.sessionStore.getActivePdf();
         if (!activeUri) {
@@ -2002,6 +2010,7 @@ export class SidePanelProvider {
         tempConfig,
         this.targetLanguage
       );
+      if (result) trackEngineSuccess(engineName);
       this.postMessage({
         type: 'engine-test-result',
         engineName,

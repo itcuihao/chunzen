@@ -98,3 +98,5 @@ export const ConfigurationTarget = api.ConfigurationTarget;
 export const Uri = api.Uri;
 export const commands = api.commands;
 export const env = api.env;
+
+export const version = '1.85.0';

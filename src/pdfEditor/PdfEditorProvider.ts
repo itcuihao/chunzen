@@ -1,3 +1,4 @@
+import { track } from '../telemetry';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import type {
@@ -76,6 +77,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     _openContext: vscode.CustomDocumentOpenContext,
     _token: vscode.CancellationToken
   ): Promise<vscode.CustomDocument> {
+    track('pdf_open');
     return { uri, dispose: () => {} };
   }
 
