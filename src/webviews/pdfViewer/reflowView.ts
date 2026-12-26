@@ -63,6 +63,7 @@ function sanitizeInlineAcademicHtml(raw: string): string {
 export class ReflowView {
   private container: HTMLElement;
   private cb: ReflowViewCallbacks;
+  private dirty = false;
   private pageNumber = 1;
   private paragraphs: Paragraph[] = [];
   private columnsCount = 1;
@@ -86,7 +87,7 @@ export class ReflowView {
     color: SelectionHighlight['color'];
     note: string;
   } | null = null;
-  private aiState: { loading: boolean; text: string; result?: ReflowAiResult } | null = null;
+  private aiState: { mode: 'ai' | 'translate'; loading: boolean; text: string; result?: ReflowAiResult } | null = null;
 
   constructor(container: HTMLElement, cb: ReflowViewCallbacks) {
     this.container = container;
@@ -102,7 +103,7 @@ export class ReflowView {
     if (pageChanged) {
       this.closeTransientUi();
     }
-    this.render();
+    this.invalidate();
   }
 
   public setHighlights(highlights: SelectionHighlight[]): void {
@@ -111,7 +112,18 @@ export class ReflowView {
       this.activeHighlightId = null;
       this.removePopover();
     }
+    this.invalidate();
+  }
+
+  private invalidate(): void {
+    this.dirty = true;
+    if (!this.container.classList.contains('hidden')) this.ensureRendered();
+  }
+
+  public ensureRendered(): void {
+    if (!this.dirty) return;
     this.render();
+    this.dirty = false;
   }
 
   public setActiveParagraph(paragraphId: string | null, scroll = false, sentenceIndex?: number): void {
@@ -144,7 +156,12 @@ export class ReflowView {
   }
 
   public showAiExplainResult(result: ReflowAiResult): void {
-    this.aiState = { loading: false, text: result.text, result };
+    this.aiState = { mode: 'ai', loading: false, text: result.text, result };
+    this.renderAiDrawer();
+  }
+
+  public showSelectionTranslateResult(result: ReflowAiResult): void {
+    this.aiState = { mode: 'translate', loading: false, text: result.text, result };
     this.renderAiDrawer();
   }
 
@@ -250,16 +267,16 @@ export class ReflowView {
           cap.innerHTML = this.buildHighlightedHtml(para.text, para.id, pageHighlights);
           el.appendChild(cap);
         }
-      } else if (para.sentences && para.sentences.length > 1) {
-        el.innerHTML = para.sentences
+      } else {
+        const sentences =
+          para.sentences && para.sentences.length > 0 ? para.sentences : [{ text: para.text }];
+        el.innerHTML = sentences
           .map((sent, sIdx) => {
             const isSynced = this.activeParagraphId === para.id && this.activeSentenceIndex === sIdx;
             const sentHtml = this.buildHighlightedHtml(sent.text, para.id, pageHighlights);
             return `<span class="reflow-sentence${isSynced ? ' sentence-sync-hover' : ''}" data-sentence-index="${sIdx}">${sentHtml}</span>`;
           })
           .join(' ');
-      } else {
-        el.innerHTML = this.buildHighlightedHtml(para.text, para.id, pageHighlights);
       }
 
       el.addEventListener('mouseover', (e) => {
@@ -600,11 +617,21 @@ export class ReflowView {
       })
     );
     el.appendChild(
+      makeBtn(t('selection.translate'), () => {
+        const text = this.selectionText;
+        this.removeBubble();
+        window.getSelection()?.removeAllRanges();
+        this.aiState = { mode: 'translate', loading: true, text };
+        this.renderAiDrawer();
+        this.cb.postMessage({ type: 'translate-selection', text });
+      })
+    );
+    el.appendChild(
       makeBtn(t('selection.explain'), () => {
         const text = this.selectionText;
         this.removeBubble();
         window.getSelection()?.removeAllRanges();
-        this.aiState = { loading: true, text };
+        this.aiState = { mode: 'ai', loading: true, text };
         this.renderAiDrawer();
         this.cb.postMessage({ type: 'ai-explain', text });
       })
@@ -826,7 +853,7 @@ export class ReflowView {
     const header = document.createElement('div');
     header.className = 'reflow-drawer-header';
     const title = document.createElement('span');
-    title.textContent = t('ai.title');
+    title.textContent = t(this.aiState.mode === 'translate' ? 'selection.translateTitle' : 'ai.title');
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'reflow-bar-btn';
@@ -842,7 +869,7 @@ export class ReflowView {
     const body = document.createElement('div');
     body.className = 'reflow-drawer-body';
     if (this.aiState.loading) {
-      body.textContent = t('ai.loading');
+      body.textContent = t(this.aiState.mode === 'translate' ? 'selection.translating' : 'ai.loading');
     } else if (this.aiState.result) {
       const r = this.aiState.result;
       if (r.translation) {
@@ -895,6 +922,8 @@ export class ReflowView {
     this.activeHighlightId = null;
     this.editingTarget = null;
     this.removeNoteDrawer();
+    this.aiState = null;
+    this.removeAiDrawer();
   }
 
   private escapeSelector(value: string): string {

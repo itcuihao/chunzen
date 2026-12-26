@@ -386,6 +386,7 @@ export interface SyncPageTextMessage {
 
 export interface SyncPageTranslationMessage {
   type: 'sync-page-translation';
+  single?: { pdfUri: string; paragraphId: string; error?: string };
   pageNumber: number;
   translations: Array<{ id: string; translatedText: string }>;
   /** 整页流式翻译进行中：面板按段增量渲染而不是整页 spinner */
@@ -511,6 +512,10 @@ export interface TriageCaptionTranslationState {
   errorCode?: TriageErrorCode;
   targetLanguage: TargetLanguage;
   languageEpoch: number;
+}
+
+export function hasTriageState(record?: PaperTriageRecord | null): boolean {
+  return Boolean(record?.decision || record?.comment?.trim() || Object.keys(record?.skims ?? {}).length);
 }
 
 export interface TriageStateMessage {
@@ -691,6 +696,13 @@ export interface ExportTranslationsMessage {
   format: 'markdown' | 'bilingual';
 }
 
+export interface TranslateParagraphMessage {
+  type: 'translate-paragraph';
+  pdfUri: string;
+  pageNumber: number;
+  paragraph: { id: string; text: string };
+}
+
 export interface TranslatePageMessage {
   type: 'translate-page';
   pageNumber: number;
@@ -780,6 +792,7 @@ export type PanelToExtMessage =
   | ImportGlossaryMessage
   | RestoreDefaultGlossaryMessage
   | ExportTranslationsMessage
+  | TranslateParagraphMessage
   | TranslatePageMessage
   | PanelHoverMessage
   | ExportDocMessage

@@ -136,7 +136,6 @@ function applyTheme(t: 'auto' | 'dark' | 'light') {
 
 // Translation states
 let currentParagraphs: Paragraph[] = [];
-let currentColumnsCount = 1;
 let currentLanguageEpoch = 0;
 let currentTargetLanguage = 'zh-CN';
 const pageTranslationsCache = new Map<number, Record<string, string>>();
@@ -181,6 +180,10 @@ const reflowView = reflowContainer
     })
   : null;
 
+function getActiveScrollContainer(): HTMLElement {
+  return leftViewMode === 'reflow' && reflowContainer ? reflowContainer : container;
+}
+
 function setLeftViewMode(mode: 'pdf' | 'reflow'): void {
   leftViewMode = mode;
   const pdfBtn = document.getElementById('btn-mode-pdf');
@@ -191,7 +194,7 @@ function setLeftViewMode(mode: 'pdf' | 'reflow'): void {
   reflowContainer?.classList.toggle('hidden', mode !== 'reflow');
   if (mode === 'reflow' && reflowView) {
     reflowView.setFontScale(scale / 1.2);
-    reflowView.setData(currentPage, currentParagraphs, currentColumnsCount);
+    reflowView.ensureRendered();
   }
 }
 
@@ -387,7 +390,6 @@ async function renderCurrentPage() {
   injectTableImageFallback(newParagraphs, viewport, renderedRichContent.horizontalRules, scaledVectorRects, renderedRichContent.items);
 
   currentParagraphs = newParagraphs;
-  currentColumnsCount = columnsCount;
   activeHoverParagraphId = null;
   hideParagraphHoverOverlay();
   clearPdfCitationHoverTimer();
@@ -1481,8 +1483,9 @@ document.addEventListener('keydown', e => {
     return;
   }
 
-  const isAtBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 5;
-  const isAtTop = container.scrollTop <= 5;
+  const scroller = getActiveScrollContainer();
+  const isAtBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 5;
+  const isAtTop = scroller.scrollTop <= 5;
 
   if (e.key === 'PageDown') {
     goToPage(currentPage + 1, 'top');
@@ -1513,13 +1516,13 @@ document.addEventListener('keydown', e => {
       }
     }
   } else if (e.key === 'ArrowRight') {
-    const isAtRight = container.scrollLeft + container.clientWidth >= container.scrollWidth - 5;
+    const isAtRight = scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 5;
     if (isAtRight) {
       goToPage(currentPage + 1, 'top');
       e.preventDefault();
     }
   } else if (e.key === 'ArrowLeft') {
-    const isAtLeft = container.scrollLeft <= 5;
+    const isAtLeft = scroller.scrollLeft <= 5;
     if (isAtLeft) {
       goToPage(currentPage - 1, 'bottom');
       e.preventDefault();
@@ -1716,7 +1719,7 @@ async function goToPage(n: number, scrollPosition?: 'top' | 'bottom' | 'keep', c
     if (n === 1) await extractMetaFromFirstPage();
 
     // Handle scroll positioning on page transition
-    const activeScroller = leftViewMode === 'reflow' && reflowContainer ? reflowContainer : container;
+    const activeScroller = getActiveScrollContainer();
     if (scrollPosition === 'top') {
       activeScroller.scrollTop = 0;
     } else if (scrollPosition === 'bottom') {
@@ -2170,6 +2173,12 @@ window.addEventListener('message', event => {
     case 'ai-explain-result': {
       if (reflowView && leftViewMode === 'reflow') {
         reflowView.showAiExplainResult(message as ReflowAiResult);
+      }
+      break;
+    }
+    case 'selection-translate-result': {
+      if (reflowView && leftViewMode === 'reflow') {
+        reflowView.showSelectionTranslateResult(message as ReflowAiResult);
       }
       break;
     }

@@ -110,9 +110,9 @@ test('hover: 悬停只同步高亮，不触发 scrollIntoView；点击段落才�
   // 点击段落空白处（排除选中文本与高亮/引用/图表跳转）触发 scroll=true
   assert.match(translationTab, /const handleParagraphClick/);
   const clickHandler = translationTab.slice(translationTab.indexOf('const handleParagraphClick'));
-  assert.match(clickHandler.slice(0, 900), /handleParagraphHover\(paraId, true\)/);
-  assert.match(clickHandler.slice(0, 900), /getSelection\(\)/);
-  assert.match(clickHandler.slice(0, 900), /\[data-highlight-id\], \[data-jump-citation\], \[data-jump-caption\]/);
+  assert.match(clickHandler.slice(0, 1300), /handleParagraphHover\(paraId, true\)/);
+  assert.match(clickHandler.slice(0, 1300), /getSelection\(\)/);
+  assert.match(clickHandler.slice(0, 1300), /\[data-highlight-id\], \[data-jump-citation\], \[data-jump-caption\]/);
   assert.match(translationTab, /onClick=\{\(e\) => handleParagraphClick\(e, para\.id\)\}/);
   // 侧边栏被动激活只在带 scroll 请求时滚动，且使用 block: 'center'
   assert.match(app, /msg\.scroll === true && msg\.id/);

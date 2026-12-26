@@ -1,7 +1,7 @@
 import { FunctionComponent } from 'react';
 import { useEffect, useCallback } from 'react';
 import { onMessage, postMessage } from './vscode';
-import { ExtToPanelMessage, InitStateMessage } from '../../types/messages';
+import { hasTriageState, type ExtToPanelMessage, type InitStateMessage } from '../../types/messages';
 import { useStore } from './store';
 import { TabBar } from './components/TabBar';
 import { TranslationTab } from './components/TranslationTab';
@@ -16,6 +16,14 @@ function isStaleLanguageMessage(msg: { targetLanguage?: string; languageEpoch?: 
   if (msg.languageEpoch !== undefined && msg.languageEpoch !== languageState.languageEpoch) return true;
   if (msg.targetLanguage && msg.targetLanguage !== languageState.targetLanguage) return true;
   return false;
+}
+
+function routeRestoredPaper(hasContent: boolean): void {
+  const state = useStore.getState();
+  if (hasContent && state.activePdfUri && !state.tabByPdf[state.activePdfUri] &&
+      state.sidePanelDefaultTab === 'journal' && state.activeTab === 'journal') {
+    useStore.setState({ activeTab: 'translation' });
+  }
 }
 
 export const App: FunctionComponent = () => {
@@ -233,6 +241,7 @@ export const App: FunctionComponent = () => {
             transRecord[item.id] = item.translatedText;
           }
         }
+        routeRestoredPaper(Boolean(msg.translations?.length));
         const prevState = useStore.getState();
         const preserveStreaming =
           prevState.pageTranslateStreaming !== null &&
@@ -267,7 +276,7 @@ export const App: FunctionComponent = () => {
         // 仅带滚动请求时才滚动侧边栏，纯悬停只同步高亮；点击 PDF 段落时若停在其他 Tab 则切回翻译页
         if (msg.scroll === true && msg.id) {
           if (useStore.getState().activeTab !== 'translation') {
-            useStore.getState().setActiveTab('translation');
+            useStore.setState({ activeTab: 'translation' });
           }
           useStore.getState().requestParagraphScroll(msg.id);
         }
@@ -279,9 +288,23 @@ export const App: FunctionComponent = () => {
       }
       case 'sync-page-translation': {
         if (isStaleLanguageMessage(msg)) break;
+        const { activePdfUri, currentPageText } = useStore.getState();
+        if (msg.single && msg.single.pdfUri !== activePdfUri) break;
+        routeRestoredPaper(msg.translations.length > 0);
         const transRecord: Record<string, string> = {};
         for (const item of msg.translations) {
           transRecord[item.id] = item.translatedText;
+        }
+        if (msg.single) {
+          if (currentPageText?.pageNumber !== msg.pageNumber) break;
+          if (msg.single.error) setTranslationError(msg.single.error);
+          if (msg.translations.length) {
+            setCurrentPageText({
+              ...currentPageText,
+              translations: { ...currentPageText.translations, ...transRecord }
+            });
+          }
+          break;
         }
         // 增量合并：流式翻译按批推送，不能覆盖已到达的段落
         useStore.getState().mergePageTranslation(msg.pageNumber, transRecord, !!msg.streaming, msg.progress);
@@ -362,6 +385,7 @@ export const App: FunctionComponent = () => {
           (msg.languageEpoch === undefined || msg.languageEpoch === state.languageEpoch)
         ) break;
         state.applyTriageState(msg);
+        routeRestoredPaper(hasTriageState(msg.record));
         break;
       }
       case 'triage-operation-result': {
@@ -388,7 +412,9 @@ export const App: FunctionComponent = () => {
         break;
       }
       case 'sync-highlights': {
+        if (msg.pdfUri !== useStore.getState().activePdfUri) break;
         useStore.setState({ highlights: msg.highlights });
+        routeRestoredPaper(msg.highlights.length > 0);
         break;
       }
       case 'ai-explain-result': {

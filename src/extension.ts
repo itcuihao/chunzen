@@ -28,6 +28,11 @@ export async function activate(context: vscode.ExtensionContext) {
     const secretSub = await secretStore.init(context.secrets, ['default', ...profileIds]);
     context.subscriptions.push(secretSub);
     const migration = await migrateLegacyPlaintextSecrets(secretStore);
+    if (migration.conflicts.length > 0) {
+      vscode.window.showWarningMessage(
+        `春蝉：以下配置在不同作用域中的密钥不一致，已保留明文。请核对用户、工作区和文件夹的 settings.json，手动处理冲突：${migration.conflicts.join('、')}`
+      );
+    }
     if (migration.migratedCount > 0) {
       vscode.window.showInformationMessage(
         `春蝉：已自动将 ${migration.migratedCount} 项 API Key 迁移至 VS Code 加密凭据存储（SecretStorage），并清理原 settings.json 中的明文配置。`

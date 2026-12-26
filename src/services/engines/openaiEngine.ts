@@ -4,7 +4,7 @@ import { customFetch } from '../../utils/fetch';
 import { getByPath, renderBodyTemplate } from '../../utils/engineHelpers';
 import { resolveOpenAiBaseUrl, resolveOpenAiModel, resolveOpenAiTimeout } from './defaults';
 import { buildGlossaryPrompt, resolveTranslationSystemPrompt } from './llmPrompt';
-import { getOrderedConfiguredProfiles, resolveOpenAiProfiles } from './openaiProfiles';
+import { getOrderedConfiguredProfiles, parseOpenAiProfiles, resolveOpenAiProfiles } from './openaiProfiles';
 import { SECRET_KEYS, openAiProfileSecretKey, parseSecretHeaders, secretStore } from '../secretStore';
 import { getTargetLanguageDefinition, glossaryMatchesTargetLanguage, normalizeTargetLanguage, type TargetLanguage } from './targetLanguages';
 import {
@@ -275,7 +275,7 @@ export class OpenAIEngine implements TranslationEngine {
       return cfg.get(key);
     };
 
-    const baseUrl = resolveOpenAiBaseUrl(pick('baseUrl'));
+    let baseUrl = resolveOpenAiBaseUrl(pick('baseUrl'));
     const model = resolveOpenAiModel(pick('model'));
     const timeoutMs = resolveOpenAiTimeout(pick('timeoutMs'));
 
@@ -288,7 +288,12 @@ export class OpenAIEngine implements TranslationEngine {
     let apiKey = explicitApiKey;
     if (!apiKey) {
       if (profileId) {
-        apiKey = secretStore.getCached(openAiProfileSecretKey(profileId)).trim();
+        const savedProfile = parseOpenAiProfiles(cfg.get('profiles')).find((p) => p.id === profileId);
+        const profileBaseUrl = resolveOpenAiBaseUrl(savedProfile?.baseUrl);
+        if (profileBaseUrl && (override.baseUrl === undefined || overrideBaseUrl === profileBaseUrl)) {
+          baseUrl = profileBaseUrl;
+          apiKey = secretStore.getCached(openAiProfileSecretKey(profileId)).trim();
+        }
       } else if (isSameSavedEndpoint) {
         apiKey = String(cfg.get('apiKey') || secretStore.getCached(SECRET_KEYS.OPENAI_LEGACY_API_KEY) || '').trim();
       }

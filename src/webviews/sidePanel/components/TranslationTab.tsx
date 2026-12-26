@@ -3,9 +3,9 @@ import { useStore } from '../store';
 import { 
   Languages, FileCheck, RefreshCw, Compass, Plus, Copy,
   Highlighter, MessageSquareText, Sparkles, Trash2, X,
-  Maximize2, Minimize2, MoreHorizontal
+  Maximize2, Minimize2, MoreHorizontal, Zap, MousePointerClick
 } from 'lucide-react';
-import { postMessage } from '../vscode';
+import { onMessage, postMessage } from '../vscode';
 import { SelectionHighlight } from '../../../types/models';
 import { TARGET_LANGUAGES, getTargetLanguageDefinition } from '../../../services/engines/targetLanguages';
 import { requestTargetLanguageSwitch } from '../languageSwitch';
@@ -72,6 +72,7 @@ export const TranslationTab: FunctionComponent = () => {
   const translationTrigger = useStore((state) => state.translationTrigger);
   const setTranslationTrigger = useStore((state) => state.setTranslationTrigger);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [pendingClickParaIds, setPendingClickParaIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!moreMenuOpen) return;
@@ -109,6 +110,23 @@ export const TranslationTab: FunctionComponent = () => {
   const highlights = useStore((state) => state.highlights);
   const activePdfUri = useStore((state) => state.activePdfUri);
   const aiExplainResult = useStore((state) => state.aiExplainResult);
+
+  useEffect(() => {
+    setPendingClickParaIds([]);
+    return onMessage((msg) => {
+      if (msg.type !== 'sync-page-translation' || !msg.single) return;
+      const state = useStore.getState();
+      if (msg.single.pdfUri !== state.activePdfUri || msg.pageNumber !== state.currentPageText?.pageNumber ||
+          msg.languageEpoch !== state.languageEpoch || msg.targetLanguage !== state.targetLanguage) return;
+      const { paragraphId } = msg.single;
+      setPendingClickParaIds((prev) => prev.filter(id => id !== paragraphId));
+    });
+  }, [activePdfUri, currentPageText?.pageNumber, languageResetToken]);
+
+  useEffect(() => {
+    if (pendingClickParaIds.length === 0 || !currentPageText?.translations) return;
+    setPendingClickParaIds((prev) => prev.filter((id) => !currentPageText.translations?.[id]));
+  }, [currentPageText?.translations, pendingClickParaIds.length]);
 
   const mineruConfig = useStore((state) => state.mineruConfig);
   const mineruStatus = useStore((state) => state.mineruStatus);
@@ -648,18 +666,25 @@ export const TranslationTab: FunctionComponent = () => {
     }
   }, [activePdfUri, currentPageText?.pageNumber, layoutMode, translationTrigger, pageHasTranslations, missingParagraphs.length, isStreamingThisPage, loading, suppressAutoTranslate, error, targetLanguage, languageResetToken]);
 
-  // 「点译」模式下，点击左侧任意未翻译段落时按需翻译该单段
+  const handleTranslateSingleParagraph = (para: { id: string; text: string }) => {
+    if (!activePdfUri || !currentPageText || !para.text.trim() || pendingClickParaIds.includes(para.id)) return;
+    setPendingClickParaIds((prev) => (prev.includes(para.id) ? prev : [...prev, para.id]));
+    useStore.setState({ suppressAutoTranslate: false, translationError: '' });
+    postMessage({
+      type: 'translate-paragraph',
+      pageNumber: currentPageText.pageNumber,
+      paragraph: { id: para.id, text: protectTextWithPlaceholders(para.text) },
+      pdfUri: activePdfUri
+    });
+  };
+
+  // 「点击翻译」模式下，点击左侧任意未翻译段落时按需翻译该单段
   useEffect(() => {
     if (translationTrigger !== 'click' || !paragraphScrollRequest || !currentPageText) return;
     const targetPara = currentPageText.paragraphs.find((p) => p.id === paragraphScrollRequest.id);
     if (!targetPara || targetPara.skipped || !targetPara.text.trim()) return;
     if (currentPageText.translations?.[targetPara.id]) return;
-    postMessage({
-      type: 'translate-page',
-      pageNumber: currentPageText.pageNumber,
-      paragraphs: [{ id: targetPara.id, text: protectTextWithPlaceholders(targetPara.text) }],
-      pdfUri: activePdfUri ?? undefined
-    });
+    handleTranslateSingleParagraph(targetPara);
   }, [paragraphScrollRequest?.token]);
 
   // ── 字符级打字机流式 ──
@@ -885,17 +910,6 @@ export const TranslationTab: FunctionComponent = () => {
     });
   };
 
-  const handleTranslateSingleParagraph = (para: AnnotatedPara) => {
-    if (!currentPageText || !para.text.trim()) return;
-    useStore.setState({ suppressAutoTranslate: false, translationError: '' });
-    postMessage({
-      type: 'translate-page',
-      pageNumber: currentPageText.pageNumber,
-      paragraphs: [{ id: para.id, text: protectTextWithPlaceholders(para.text) }],
-      pdfUri: activePdfUri ?? undefined
-    });
-  };
-
   const handleParagraphClick = (e: React.MouseEvent, paraId: string) => {
     // 选中文本时不触发定位，避免划词操作引发滚动
     const selection = window.getSelection();
@@ -905,35 +919,44 @@ export const TranslationTab: FunctionComponent = () => {
     // 高亮/引用/图表跳转与内联表单、按钮等交互元素不触发段落定位
     if (target.closest('[data-highlight-id], [data-jump-citation], [data-jump-caption]')) return;
     if (target.closest('button, input, textarea, select, a, label, [data-no-paragraph-click]')) return;
+    // 点击翻译模式下，点击尚未翻译的段落直接按需翻译本段
+    if (translationTrigger === 'click' && currentPageText && !currentPageText.translations?.[paraId]) {
+      const targetPara = annotatedParagraphs.find((p) => p.id === paraId);
+      if (targetPara && !targetPara.skipped && targetPara.text.trim()) {
+        handleTranslateSingleParagraph(targetPara);
+      }
+    }
     handleParagraphHover(paraId, true);
   };
 
   const renderEnglishParagraph = (para: AnnotatedPara) => {
-    if (para.sentences && para.sentences.length > 0) {
-      return para.sentences.map((sent, idx) => {
-        const isSentenceSynced =
-          activeSentence?.paragraphId === para.id && activeSentence.index === idx;
-        return (
-          <span
-            key={sent.id}
-            data-sentence-id={sent.id}
-            data-sentence-index={idx}
-            onMouseEnter={(e) => {
-              if (e.buttons === 1) return;
-              handleParagraphHover(para.id, false, idx);
-            }}
-            className={`translation-tab-sentence transition-colors duration-100 ${
-              isSentenceSynced
-                ? 'bg-amber-500/15 underline decoration-wavy decoration-amber-500/80 underline-offset-4 rounded-sm'
-                : ''
-            }`}
-          >
-            {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, displayHighlights, handleHighlightClick, t)}{' '}
-          </span>
-        );
-      });
-    }
-    return renderTextWithHighlightsAndCitations(para.text, para.id, bibliography, displayHighlights, handleHighlightClick, t);
+    const sentences =
+      para.sentences && para.sentences.length > 0
+        ? para.sentences
+        : [{ id: `${para.id}-s0`, text: para.text }];
+    return sentences.map((sent, idx) => {
+      const isSentenceSynced =
+        activeSentence?.paragraphId === para.id && activeSentence.index === idx;
+      return (
+        <span
+          key={sent.id}
+          data-sentence-id={sent.id}
+          data-sentence-index={idx}
+          onMouseEnter={(e) => {
+            if (e.buttons === 1) return;
+            handleParagraphHover(para.id, false, idx);
+          }}
+          className={`translation-tab-sentence transition-colors duration-100 ${
+            isSentenceSynced
+              ? 'bg-amber-500/15 underline decoration-wavy decoration-amber-500/80 underline-offset-4 rounded-sm'
+              : ''
+          }`}
+        >
+          {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, displayHighlights, handleHighlightClick, t)}
+          {idx < sentences.length - 1 ? ' ' : ''}
+        </span>
+      );
+    });
   };
 
   const renderChineseParagraph = (
@@ -1213,28 +1236,32 @@ export const TranslationTab: FunctionComponent = () => {
         <p className={`${className} opacity-40 animate-pulse`}>{renderEnglishParagraph(para)}</p>
       );
     }
-    // 「点译」模式下未翻译的段落：点击按需翻译本段，不自动消耗额度
+    // 「点击翻译」模式下未翻译的段落：半透明排版原文安静占位（与左侧 1:1 对齐，悬停浮现轻图标，点击即译）
     if (!translatedFull && translationTrigger === 'click') {
+      const isPendingClick = pendingClickParaIds.includes(para.id);
+      const enClassName = paraClass(para, 'en', prevPara);
       return wrapHoverableParagraph(
         para,
-        <button
-          type="button"
-          data-no-paragraph-click="true"
-          onClick={(e) => {
-            e.stopPropagation();
-            handleTranslateSingleParagraph(para);
-          }}
-          className="w-full text-left group/clickpara rounded-md border border-dashed border-border/55 hover:border-amber-500/50 bg-secondary/15 hover:bg-amber-500/5 px-2.5 py-2 mb-2.5 transition-colors cursor-pointer"
+        <div
+          className={`group/clickpara relative rounded-sm transition-opacity duration-150 cursor-pointer ${
+            isPendingClick ? 'opacity-40 animate-pulse' : 'opacity-45 hover:opacity-80'
+          }`}
+          title={t('translation.clickToTranslatePara')}
         >
-          <div className="flex items-center justify-between gap-2 mb-0.5">
-            <span className="text-[11px] font-medium text-secondary-foreground/70 group-hover/clickpara:text-primary transition-colors">
-              {t('translation.clickToTranslatePara')}
-            </span>
-          </div>
-          <p className="text-[11.5px] font-serif text-secondary-foreground/55 line-clamp-2 leading-snug">
-            {para.text}
-          </p>
-        </button>
+          <p className={enClassName}>{renderEnglishParagraph(para)}</p>
+          <span
+            aria-hidden
+            className={`pointer-events-none absolute top-0.5 right-0.5 inline-flex items-center justify-center w-5 h-5 rounded bg-editor-bg/90 border border-border/60 text-primary shadow-xs transition-opacity duration-150 ${
+              isPendingClick ? 'opacity-100' : 'opacity-0 group-hover/clickpara:opacity-100'
+            }`}
+          >
+            {isPendingClick ? (
+              <RefreshCw className="w-3 h-3 animate-spin" />
+            ) : (
+              <Languages className="w-3 h-3" />
+            )}
+          </span>
+        </div>
       );
     }
     const translated = revealedTranslationFast(para.id, translatedFull);
@@ -1303,9 +1330,20 @@ export const TranslationTab: FunctionComponent = () => {
     }
     const translationFull = currentPageText!.translations?.[para.id];
     const translation = translationFull ? revealedTranslationFast(para.id, translationFull) : translationFull;
+    const isPendingClick = !translationFull && translationTrigger === 'click' && pendingClickParaIds.includes(para.id);
+    const isClickIdle = !translationFull && translationTrigger === 'click' && !isStreamingThisPage;
     return wrapHoverableParagraph(
       para,
-      <div className="mb-2.5 pb-2 border-b border-border/20 last:border-0">
+      <div
+        className={`group/clickpara relative mb-2.5 pb-2 border-b border-border/20 last:border-0 transition-opacity duration-150 ${
+          isPendingClick
+            ? 'opacity-45 animate-pulse cursor-pointer'
+            : isClickIdle
+              ? 'opacity-55 hover:opacity-85 cursor-pointer'
+              : ''
+        }`}
+        title={isClickIdle ? t('translation.clickToTranslatePara') : undefined}
+      >
         {para.blockType === 'table'
           ? renderTableRow(`${para.id}-en`, para.text, `${paraClass(para, 'bi-en', prevPara)} mb-1`)
           : (
@@ -1313,6 +1351,20 @@ export const TranslationTab: FunctionComponent = () => {
               {renderEnglishParagraph(para)}
             </p>
           )}
+        {isClickIdle && (
+          <span
+            aria-hidden
+            className={`pointer-events-none absolute top-0.5 right-0.5 inline-flex items-center justify-center w-5 h-5 rounded bg-editor-bg/90 border border-border/60 text-primary shadow-xs transition-opacity duration-150 ${
+              isPendingClick ? 'opacity-100' : 'opacity-0 group-hover/clickpara:opacity-100'
+            }`}
+          >
+            {isPendingClick ? (
+              <RefreshCw className="w-3 h-3 animate-spin" />
+            ) : (
+              <Languages className="w-3 h-3" />
+            )}
+          </span>
+        )}
         {translation ? (
           para.blockType === 'table'
             ? renderTableRow(`${para.id}-zh`, translation, `${paraClass(para, 'bi-zh', prevPara)} mt-0.5`)
@@ -1589,42 +1641,41 @@ export const TranslationTab: FunctionComponent = () => {
           </button>
         </div>
       )}
-      {/* Minimalist Sub-bar (aligned with Stitch v2.1.4): [● 自动译 | 点译] 简体中文 ▾ ... [双语] [···] [⤢] */}
+      {/* Minimalist Sub-bar (aligned with Stitch v2.1.5): [⚡|🖱] 简体中文 ▾ ... [双语] [···] [⤢] */}
       <div className="flex items-center justify-between gap-2 flex-nowrap">
         <div className="flex items-center gap-2 min-w-0">
           <div
-            className="inline-flex items-center bg-secondary/30 p-0.5 rounded-lg border border-border/50 text-[11px] font-semibold shrink-0"
+            className="inline-flex items-center bg-secondary/30 p-0.5 rounded-lg border border-border/50 shrink-0"
             role="group"
-            aria-label={t('translation.trigger.autoHint')}
+            aria-label={t('translation.trigger.auto')}
           >
             <button
               type="button"
-              title={t('translation.trigger.autoHint')}
+              title={t('translation.trigger.auto')}
+              aria-label={t('translation.trigger.auto')}
+              aria-pressed={translationTrigger === 'auto'}
               onClick={() => setTranslationTrigger('auto')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md whitespace-nowrap cursor-pointer transition-all duration-150 ${
+              className={`inline-flex items-center justify-center w-7 h-6 rounded-md cursor-pointer transition-all duration-150 ${
                 translationTrigger === 'auto'
-                  ? 'bg-primary text-primary-foreground shadow-sm font-bold'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-secondary-foreground hover:text-foreground'
               }`}
             >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  translationTrigger === 'auto' ? 'bg-amber-200 dark:bg-amber-950' : 'bg-secondary-foreground/40'
-                }`}
-              />
-              {t('translation.trigger.auto')}
+              <Zap className="w-3.5 h-3.5" aria-hidden />
             </button>
             <button
               type="button"
-              title={t('translation.trigger.clickHint')}
+              title={t('translation.trigger.click')}
+              aria-label={t('translation.trigger.click')}
+              aria-pressed={translationTrigger === 'click'}
               onClick={() => setTranslationTrigger('click')}
-              className={`px-2.5 py-1 rounded-md whitespace-nowrap cursor-pointer transition-all duration-150 ${
+              className={`inline-flex items-center justify-center w-7 h-6 rounded-md cursor-pointer transition-all duration-150 ${
                 translationTrigger === 'click'
-                  ? 'bg-primary text-primary-foreground shadow-sm font-bold'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-secondary-foreground hover:text-foreground'
               }`}
             >
-              {t('translation.trigger.click')}
+              <MousePointerClick className="w-3.5 h-3.5" aria-hidden />
             </button>
           </div>
 
@@ -1851,12 +1902,20 @@ export const TranslationTab: FunctionComponent = () => {
                 <RefreshCw className="w-2 h-2 animate-spin" />
                 {t('translation.status.translating', { current: pageStreaming.current, total: pageStreaming.total })}
               </span>
-            ) : pageHasTranslations && layoutMode !== 'original' && layoutMode !== 'overlay' ? (
+            ) : pageHasTranslations &&
+              layoutMode !== 'original' &&
+              layoutMode !== 'overlay' &&
+              (translationTrigger !== 'click' || missingParagraphs.length === 0) ? (
               <span className="inline-flex items-center gap-1 text-[8px] font-bold px-1.5 py-0.5 bg-primary/10 border border-primary/20 text-primary rounded">
                 {t('translation.status.translated')}
               </span>
             ) : null}
-            {pageHasTranslations && !isStreamingThisPage && layoutMode !== 'original' && layoutMode !== 'overlay' && missingParagraphs.length > 0 && (
+            {pageHasTranslations &&
+              !isStreamingThisPage &&
+              translationTrigger !== 'click' &&
+              layoutMode !== 'original' &&
+              layoutMode !== 'overlay' &&
+              missingParagraphs.length > 0 && (
               <button
                 onClick={handleTranslateMissing}
                 className="inline-flex items-center gap-1 text-[8px] font-bold px-1.5 py-0.5 bg-secondary/30 border border-border/50 text-secondary-foreground hover:text-foreground hover:bg-secondary/50 rounded cursor-pointer transition-colors duration-150"

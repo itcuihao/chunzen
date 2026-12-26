@@ -2,25 +2,27 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import type {
   PdfViewerToExtMessage,
+  TranslateParagraphMessage,
   CopyTextMessage,
   OpenExternalUrlMessage,
   ResolveLocalCitationMessage,
   ExtendBibliographyScanMessage
 } from '../types/messages';
-import { TranslationService } from '../services/translationService';
-import { JournalService } from '../services/journalService';
-import { SidePanelProvider, type LanguageSnapshot } from '../sidePanel/SidePanelProvider';
-import { HistoryService } from '../services/historyService';
-import { ConfigService } from '../services/configService';
+import type { TranslationService } from '../services/translationService';
+import type { JournalService } from '../services/journalService';
+import type { SidePanelProvider, LanguageSnapshot } from '../sidePanel/SidePanelProvider';
+import type { HistoryService } from '../services/historyService';
+import type { ConfigService } from '../services/configService';
 import {
   DocumentSessionStore,
+  type DocumentSession,
   hasPageParagraphsChanged,
   matchesSessionPageRequest,
 } from '../services/documentSessionStore';
-import { CitationDocumentState, JournalInfo, SelectionHighlight } from '../types/models';
+import type { CitationDocumentState, JournalInfo, SelectionHighlight } from '../types/models';
 import { getNonce } from '../utils/nonce';
 import { logInfo, logWarn } from '../utils/logger';
-import { DoiMetadata, DoiResolver } from '../services/doiResolver';
+import { type DoiMetadata, DoiResolver } from '../services/doiResolver';
 import { startProgress, advanceProgress, shouldAbort, summarizeFailure } from '../services/pageTranslateProgress';
 import { getDictionary } from '../webviews/sidePanel/i18n/dictionary';
 import type { UiLanguageState } from '../types/config';
@@ -42,6 +44,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
   private context: vscode.ExtensionContext;
 
   // 每个文档对应的 WebView
+  private readonly singleRequests = new Map<string, DocumentSession>();
   private webviews = new Map<string, vscode.WebviewPanel>();
   private panelUris = new Map<vscode.WebviewPanel, vscode.Uri>();
   private activeWebviewPanel: vscode.WebviewPanel | undefined;
@@ -63,6 +66,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     this.historyService = historyService;
     this.configService = configService;
     this.sessionStore = sessionStore;
+    this.sidePanel.onTranslateParagraphRequested = msg => this.translateParagraph(msg);
   }
 
   async openCustomDocument(
@@ -271,6 +275,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
               raw.type === 'delete-highlight' ||
               raw.type === 'update-highlight-note' ||
               raw.type === 'add-term' ||
+              raw.type === 'translate-selection' ||
               raw.type === 'ai-explain'
             ) {
               const res = await this.sidePanel.handlePdfAnnotationAction(key, raw);
@@ -433,6 +438,41 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     }
   }
 
+  private async translateParagraph({ pdfUri, pageNumber, paragraph }: TranslateParagraphMessage): Promise<void> {
+    const snapshot = this.sidePanel.getLanguageSnapshot();
+    const session = this.sessionStore.get(pdfUri);
+    const panel = this.resolveActivePanel();
+    const single = { pdfUri, paragraphId: paragraph.id };
+    const fail = (error?: string) => {
+      this.sidePanel.syncPageTranslation(pdfUri, {
+        pageNumber, translations: [], ...snapshot, single: { ...single, error }
+      });
+    };
+    if (!panel || !session || !paragraph.text.trim() ||
+        !matchesSessionPageRequest(this.panelUris.get(panel)?.toString(), pdfUri, session.lastPageText, pageNumber, [paragraph])) {
+      fail();
+      return;
+    }
+
+    const key = [pdfUri, snapshot.languageEpoch, snapshot.targetLanguage, pageNumber, paragraph.id].join('::');
+    if (this.singleRequests.get(key) === session) return;
+    this.singleRequests.set(key, session);
+    const isCurrent = () => this.sessionStore.get(pdfUri) === session && this.sidePanel.isLanguageSnapshotCurrent(snapshot);
+    try {
+      const result = await this.translationService.translate(paragraph.text, snapshot.targetLanguage);
+      if (!isCurrent()) return;
+      const translations = [{ id: paragraph.id, translatedText: result.text }];
+      this.sidePanel.syncPageTranslation(pdfUri, { pageNumber, translations, ...snapshot, single });
+      panel.webview.postMessage({ type: 'translate-page-paragraphs-result', pageNumber, translations, ...snapshot });
+      this.historyService.add(paragraph.text, result.text, result.engine);
+    } catch (err) {
+      if (isCurrent()) fail(err instanceof Error ? err.message : String(err));
+    } finally {
+      // 同 URI 重新打开后，旧请求不能清掉新会话的去重记录。
+      if (this.singleRequests.get(key) === session) this.singleRequests.delete(key);
+    }
+  }
+
   private async handleTranslatePageParagraphs(
     webviewPanel: vscode.WebviewPanel,
     uri: string,
@@ -464,14 +504,13 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         targetLanguage: snapshot.targetLanguage,
         languageEpoch: snapshot.languageEpoch
       });
-      this.sidePanel.syncPageTranslation(
-        uri,
+      this.sidePanel.syncPageTranslation(uri, {
         pageNumber,
-        batch,
+        translations: batch,
         streaming,
-        { current: progress.current, total: progress.total },
-        snapshot
-      );
+        progress: { current: progress.current, total: progress.total },
+        ...snapshot
+      });
     };
 
     let pending: Array<{ id: string; translatedText: string }> = [];

@@ -134,6 +134,18 @@ export class SecretStore {
     return this.cache.get(key) ?? '';
   }
 
+  // 被其他作用域遮蔽的 Profile 可能未在初始化时加载。
+  async saveIfMissing(key: string, value: string): Promise<boolean> {
+    if (!this.storage || this.getCached(key)) return false;
+    const stored = await this.storage.get(key);
+    if (stored?.trim()) {
+      this.cache.set(key, stored.trim());
+      return false;
+    }
+    await this.set(key, value);
+    return true;
+  }
+
   async set(key: string, value: string): Promise<void> {
     const trimmed = typeof value === 'string' ? value.trim() : '';
     this.watchedKeys.add(key);
@@ -239,39 +251,42 @@ async function migrateSingleStringSecret(
   secretKey: string,
   label: string,
   migratedKeys: string[],
+  conflicts: string[],
   onMigratedValue?: (value: string) => Promise<void>
 ): Promise<void> {
-  const entries = collectScopedValues<unknown>(section, key);
+  const entries = collectScopedValues<unknown>(section, key)
+    .filter((entry): entry is ScopedEntry<string> => typeof entry.value === 'string' && !!entry.value.trim());
+  const values = new Set(entries.map((entry) => entry.value.trim()));
+  if (values.size > 1) {
+    conflicts.push(label);
+    return;
+  }
+  const [value] = values;
+  if (!value) return;
+  if (await store.saveIfMissing(secretKey, value)) migratedKeys.push(label);
+  await onMigratedValue?.(value);
   for (const entry of entries) {
-    const trimmed = typeof entry.value === 'string' ? entry.value.trim() : '';
-    if (!trimmed) continue;
-    if (!store.getCached(secretKey)) {
-      await store.set(secretKey, trimmed);
-      if (!migratedKeys.includes(label)) {
-        migratedKeys.push(label);
-      }
-    }
-    if (onMigratedValue) {
-      await onMigratedValue(trimmed);
-    }
     await entry.cfg.update(key, undefined, entry.target);
   }
 }
 
 /**
  * 幂等迁移老版本 settings.json 中的 7 处明文密钥至 SecretStorage，并按作用域独立清理明文。
+ * - 同一配置项或 Profile 的明文值跨作用域冲突时保留原值并报告。
  * - 若 SecretStorage 中已有值，不会覆盖新值，但仍会清理残留明文。
  * - 单项失败不会中断其他密钥迁移。
  */
 export async function migrateLegacyPlaintextSecrets(store: SecretStore = secretStore): Promise<{
   migratedCount: number;
   migratedKeys: string[];
+  conflicts: string[];
 }> {
   if (!store.isInitialized()) {
-    return { migratedCount: 0, migratedKeys: [] };
+    return { migratedCount: 0, migratedKeys: [], conflicts: [] };
   }
 
   const migratedKeys: string[] = [];
+  const conflicts: string[] = [];
   const safeRun = async (fn: () => Promise<void>) => {
     try {
       await fn();
@@ -288,7 +303,8 @@ export async function migrateLegacyPlaintextSecrets(store: SecretStore = secretS
       'baidu.secretKey',
       SECRET_KEYS.BAIDU_SECRET_KEY,
       'baidu.secretKey',
-      migratedKeys
+      migratedKeys,
+      conflicts
     )
   );
 
@@ -300,35 +316,55 @@ export async function migrateLegacyPlaintextSecrets(store: SecretStore = secretS
       'deepl.apiKey',
       SECRET_KEYS.DEEPL_API_KEY,
       'deepl.apiKey',
-      migratedKeys
+      migratedKeys,
+      conflicts
     )
   );
 
   // 3. OpenAI profiles[] 中的 apiKey（按各作用域独立脱敏写回，绝不跨作用域覆盖）
   let hasAnyProfiles = false;
   await safeRun(async () => {
-    const profileEntries = collectScopedValues<unknown>('chunzen.translation', 'openai.profiles');
-    for (const entry of profileEntries) {
-      const parsedProfiles = parseOpenAiProfiles(entry.value);
-      if (parsedProfiles.length > 0) hasAnyProfiles = true;
-      let scopeHadPlaintext = false;
-      for (const profile of parsedProfiles) {
-        const key = profile.apiKey.trim();
-        if (!key) continue;
-        scopeHadPlaintext = true;
-        const secretKey = openAiProfileSecretKey(profile.id);
-        if (!store.getCached(secretKey)) {
-          await store.set(secretKey, key);
-          const label = `openai.profiles.${profile.id}`;
-          if (!migratedKeys.includes(label)) {
-            migratedKeys.push(label);
-          }
-        }
+    const profileEntries = collectScopedValues<unknown>('chunzen.translation', 'openai.profiles')
+      .map((entry) => ({ ...entry, profiles: parseOpenAiProfiles(entry.value) }));
+    const valuesById = new Map<string, Set<string>>();
+    for (const { profiles } of profileEntries) {
+      if (profiles.length) hasAnyProfiles = true;
+      for (const { id, apiKey } of profiles) {
+        if (!apiKey) continue;
+        const values = valuesById.get(id) ?? new Set<string>();
+        values.add(apiKey);
+        valuesById.set(id, values);
       }
-      if (scopeHadPlaintext) {
-        const sanitized = stripOpenAiProfileSecrets(parsedProfiles);
-        await entry.cfg.update('openai.profiles', sanitized, entry.target);
+    }
+
+    const clearIds = new Set<string>();
+    for (const [id, values] of valuesById) {
+      const label = `openai.profiles.${id}`;
+      if (values.size > 1) {
+        conflicts.push(label);
+        continue;
       }
+      await safeRun(async () => {
+        const [value] = values;
+        if (await store.saveIfMissing(openAiProfileSecretKey(id), value)) migratedKeys.push(label);
+        clearIds.add(id);
+      });
+    }
+
+    for (const { cfg, target, value, profiles } of profileEntries) {
+      if (!profiles.some((p) => p.apiKey && clearIds.has(p.id))) continue;
+      // 只移除已迁移的字段，保留同一数组中冲突项的原始内容和额外字段。
+      const raw = typeof value === 'string' ? JSON.parse(value) : value;
+      let index = 0;
+      const sanitized = raw.map((item: unknown) => {
+        if (!item || typeof item !== 'object') return item;
+        const profile = profiles[index++];
+        if (!profile.apiKey || !clearIds.has(profile.id)) return item;
+        const copy = { ...item } as { apiKey?: string };
+        delete copy.apiKey;
+        return copy;
+      });
+      await cfg.update('openai.profiles', sanitized, target);
     }
   });
 
@@ -341,6 +377,7 @@ export async function migrateLegacyPlaintextSecrets(store: SecretStore = secretS
       SECRET_KEYS.OPENAI_LEGACY_API_KEY,
       'openai.apiKey',
       migratedKeys,
+      conflicts,
       async (legacyKey) => {
         if (!hasAnyProfiles && !store.getCached(openAiProfileSecretKey('default'))) {
           await store.set(openAiProfileSecretKey('default'), legacyKey);
@@ -382,7 +419,8 @@ export async function migrateLegacyPlaintextSecrets(store: SecretStore = secretS
       'openalex.apiKey',
       SECRET_KEYS.OPENALEX_API_KEY,
       'academicData.openalex.apiKey',
-      migratedKeys
+      migratedKeys,
+      conflicts
     )
   );
 
@@ -394,9 +432,10 @@ export async function migrateLegacyPlaintextSecrets(store: SecretStore = secretS
       'semanticScholar.apiKey',
       SECRET_KEYS.SEMANTIC_SCHOLAR_API_KEY,
       'academicData.semanticScholar.apiKey',
-      migratedKeys
+      migratedKeys,
+      conflicts
     )
   );
 
-  return { migratedCount: migratedKeys.length, migratedKeys };
+  return { migratedCount: migratedKeys.length, migratedKeys, conflicts };
 }

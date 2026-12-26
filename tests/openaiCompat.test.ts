@@ -19,6 +19,8 @@ import {
   shouldDisableDeepSeekThinking,
   OpenAiRequestError
 } from '../src/services/engines/openaiCompat.ts';
+import { OpenAIEngine } from '../src/services/engines/openaiEngine.ts';
+import { openAiProfileSecretKey, secretStore } from '../src/services/secretStore.ts';
 import { resolveOpenAiTimeout } from '../src/services/engines/defaults.ts';
 
 // ── 地址候选：三种填法都要能通 ──
@@ -292,4 +294,37 @@ test('isUnsupportedThinkingError: 准确识别 400/422 的 thinking 字段拒收
   assert.equal(isUnsupportedThinkingError(422, 'Extra inputs are not allowed: thinking'), true);
   assert.equal(isUnsupportedThinkingError(400, 'model not found'), false);
   assert.equal(isUnsupportedThinkingError(401, 'Invalid thinking api key'), false);
+});
+
+test('readSettings: Profile 密钥仅可用于该配置保存的有效地址', async (t) => {
+  const globals = globalThis as any;
+  const previous = globals.__chunzenTestConfig;
+  t.after(() => {
+    globals.__chunzenTestConfig = previous;
+    secretStore.reset();
+  });
+  const baseUrl = 'https://saved.example/v1';
+  const other = 'https://other.example/v1';
+  globals.__chunzenTestConfig = {
+    'chunzen.translation.openai': {
+      baseUrl: other, apiKey: 'legacy', model: 'm',
+      profiles: [{ id: 'p', baseUrl }, { id: 'invalid', baseUrl: 'bad' }]
+    }
+  };
+  for (const id of ['p', 'invalid', 'unknown']) {
+    await secretStore.set(openAiProfileSecretKey(id), 'saved');
+  }
+  const engine = new OpenAIEngine();
+  const read = (override: Record<string, string>) =>
+    engine['readSettings']({ profileId: 'p', apiKey: ' ', ...override });
+  assert.equal(read({ baseUrl }).apiKey, 'saved');
+  assert.equal(read({}).apiKey, 'saved');
+  assert.equal(read({}).baseUrl, baseUrl);
+  assert.equal(read({ baseUrl: other }).apiKey, '');
+  assert.equal(read({ baseUrl: baseUrl + '/other' }).apiKey, '');
+  assert.equal(read({ baseUrl: 'bad' }).apiKey, '');
+  assert.equal(read({ profileId: 'invalid' }).apiKey, '');
+  assert.equal(read({ profileId: 'unknown' }).apiKey, '');
+  assert.equal(read({ baseUrl: other, apiKey: 'explicit' }).apiKey, 'explicit');
+  assert.equal(read({ profileId: '', baseUrl }).apiKey, '');
 });

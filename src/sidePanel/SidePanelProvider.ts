@@ -1,5 +1,11 @@
 import * as vscode from 'vscode';
-import { ExtToPanelMessage, PanelToExtMessage } from '../types/messages';
+import {
+  hasTriageState,
+  type ExtToPanelMessage,
+  type PanelToExtMessage,
+  type TranslateParagraphMessage,
+  type SyncPageTranslationMessage
+} from '../types/messages';
 import {
   CitationDocumentState,
   CitationWork,
@@ -126,6 +132,7 @@ export class SidePanelProvider {
   private layoutTerminal: vscode.Terminal | undefined;
   private mineru: MineruCoordinator;
 
+  public onTranslateParagraphRequested?: (msg: TranslateParagraphMessage) => Promise<void>;
   public onTranslatePageRequested?: (pageNumber: number, paragraphs: Array<{ id: string; text: string }>, pdfUri?: string) => Promise<void>;
   public onGetPdfPagesTextRequested?: (pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string) => void;
   public onRefreshPageTextRequested?: () => Promise<void>;
@@ -1006,15 +1013,9 @@ export class SidePanelProvider {
 
     const hasTranslations = Boolean(session?.lastPageText?.translations && session.lastPageText.translations.length > 0);
     const hasHighlights = Boolean(targetUri && this.highlightService.getForPdf(targetUri, session?.fingerprint).length > 0);
-    const triageRecord = session?.triageRecord;
-    const hasTriageState = Boolean(
-      triageRecord && (
-        triageRecord.decision ||
-        (triageRecord.comment && triageRecord.comment.trim()) ||
-        (triageRecord.skims && Object.keys(triageRecord.skims).length > 0)
-      )
-    );
-    const isFirstOpen = Boolean(targetUri && !hasTranslations && !hasHighlights && !hasTriageState);
+    const triageRecord = session?.triageRecord ??
+      (targetUri ? this.paperTriageService.get(targetUri, session?.fingerprint) : undefined);
+    const isFirstOpen = Boolean(targetUri && !hasTranslations && !hasHighlights && !hasTriageState(triageRecord));
 
     this.postMessage({
       type: 'set-active-pdf',
@@ -1103,7 +1104,7 @@ export class SidePanelProvider {
   public async handlePdfAnnotationAction(
     uri: string,
     msg: Record<string, unknown>
-  ): Promise<{ type: 'ai-explain-result'; payload: Record<string, unknown> } | void> {
+  ): Promise<{ type: 'ai-explain-result' | 'selection-translate-result'; payload: Record<string, unknown> } | void> {
     const type = msg.type;
     const fingerprint = this.sessionStore.get(uri)?.fingerprint;
     if (type === 'add-highlight') {
@@ -1145,6 +1146,35 @@ export class SidePanelProvider {
       );
       this.syncGlossary();
       return;
+    }
+    if (type === 'translate-selection') {
+      const text = String(msg.text || '').trim();
+      if (!text) return;
+      const snapshot = this.getLanguageSnapshot();
+      try {
+        const res = await this.translationService.translate(text, snapshot.targetLanguage);
+        if (!this.isLanguageSnapshotCurrent(snapshot)) return;
+        const payload = {
+          type: 'selection-translate-result',
+          text,
+          translation: res.text,
+          engine: res.engine,
+          targetLanguage: snapshot.targetLanguage,
+          languageEpoch: snapshot.languageEpoch
+        };
+        return { type: 'selection-translate-result', payload };
+      } catch (err) {
+        const errorText = err instanceof Error ? err.message : String(err);
+        const payload = {
+          type: 'selection-translate-result',
+          text,
+          notice: errorText,
+          errorDetail: errorText,
+          targetLanguage: snapshot.targetLanguage,
+          languageEpoch: snapshot.languageEpoch
+        };
+        return { type: 'selection-translate-result', payload };
+      }
     }
     if (type === 'ai-explain') {
       const text = String(msg.text || '');
@@ -1385,6 +1415,9 @@ export class SidePanelProvider {
         this.onGetPdfPagesTextRequested?.(activeUri, requestId, msg.scope, msg.customRange);
         break;
       }
+      case 'translate-paragraph':
+        await this.onTranslateParagraphRequested?.(msg);
+        break;
       case 'translate-page':
         await this.onTranslatePageRequested?.(msg.pageNumber, msg.paragraphs, msg.pdfUri);
         break;
@@ -1565,20 +1598,15 @@ export class SidePanelProvider {
     }
   }
 
-  syncPageTranslation(
-    uri: string,
-    pageNumber: number,
-    translations: NonNullable<SessionPageText['translations']>,
-    streaming?: boolean,
-    progress?: { current: number; total: number },
-    snapshot: LanguageSnapshot = this.getLanguageSnapshot()
-  ): void {
+  syncPageTranslation(uri: string, update: Omit<SyncPageTranslationMessage, 'type'>): void {
+    const { pageNumber, translations } = update;
+    const snapshot: LanguageSnapshot = update;
     // 过期回包直接拦截
     if (!this.isLanguageSnapshotCurrent(snapshot)) return;
     const session = this.sessionStore.get(uri);
     if (!session) return;
     // 合并进该文档的 lastPageText，面板重建或切回该文档时能拿回已完成的译文
-    if (session.lastPageText && session.lastPageText.pageNumber === pageNumber) {
+    if (translations.length && session.lastPageText && session.lastPageText.pageNumber === pageNumber) {
       const sameLanguage =
         (session.lastPageText.targetLanguage ?? snapshot.targetLanguage) === snapshot.targetLanguage &&
         (session.lastPageText.languageEpoch ?? snapshot.languageEpoch) === snapshot.languageEpoch;
@@ -1599,15 +1627,7 @@ export class SidePanelProvider {
       };
     }
     if (this.sessionStore.isActive(uri)) {
-      this.postMessage({
-        type: 'sync-page-translation',
-        pageNumber,
-        translations,
-        streaming,
-        progress,
-        targetLanguage: snapshot.targetLanguage,
-        languageEpoch: snapshot.languageEpoch
-      });
+      this.postMessage({ type: 'sync-page-translation', ...update });
     }
   }
 
