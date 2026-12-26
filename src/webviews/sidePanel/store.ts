@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { LayoutProfileId, ResolvedLayoutProfileId } from '../pdfViewer/layoutProfiles';
 import { TranslationHistoryEntry, JournalInfo, GlossaryEntry, SelectionHighlight, CitationDocumentState, LocalBibliographyEntry, PaperTriageRecord, TriageCaption, TriageErrorCode, TriageScanState } from '../../types/models';
-import { AcademicDataConfig, JournalSource, LayoutConfig, MineruConfig, TargetLanguage, UiLanguage, ResolvedUiLanguage } from '../../types/config';
+import { AcademicDataConfig, JournalSource, LayoutConfig, MineruConfig, SidePanelDefaultTab, TargetLanguage, UiLanguage, ResolvedUiLanguage } from '../../types/config';
 import { normalizeTargetLanguage } from '../../services/engines/targetLanguages';
 import { normalizeUiLanguage } from '../../services/uiLanguage';
 import type {
@@ -172,6 +172,10 @@ interface PanelState {
   setAcademicDataConfig: (config: AcademicDataConfig) => void;
   sidePanelAutoOpen: boolean;
   setSidePanelAutoOpen: (autoOpen: boolean) => void;
+  sidePanelDefaultTab: SidePanelDefaultTab;
+  setSidePanelDefaultTab: (tab: SidePanelDefaultTab) => void;
+  /** Remembers the last manually chosen tab per PDF URI in this webview session */
+  tabByPdf: Record<string, TabId>;
   cacheMaxSize: number;
   setCacheMaxSize: (size: number) => void;
   cacheSize: number;
@@ -282,7 +286,13 @@ let paragraphScrollToken = 0;
 export const useStore = create<PanelState>((set) => ({
   // UI State initial
   activeTab: 'translation',
-  setActiveTab: (activeTab) => set({ activeTab }),
+  setActiveTab: (activeTab) =>
+    set((state) => ({
+      activeTab,
+      ...(state.activePdfUri
+        ? { tabByPdf: { ...state.tabByPdf, [state.activePdfUri]: activeTab } }
+        : {})
+    })),
   activeParagraphId: null,
   setActiveParagraphId: (activeParagraphId) => set({ activeParagraphId }),
   paragraphScrollRequest: null,
@@ -464,6 +474,9 @@ export const useStore = create<PanelState>((set) => ({
   setAcademicDataConfig: (academicDataConfig) => set({ academicDataConfig }),
   sidePanelAutoOpen: true,
   setSidePanelAutoOpen: (sidePanelAutoOpen) => set({ sidePanelAutoOpen }),
+  sidePanelDefaultTab: 'journal',
+  setSidePanelDefaultTab: (sidePanelDefaultTab) => set({ sidePanelDefaultTab }),
+  tabByPdf: {},
   cacheMaxSize: 500,
   setCacheMaxSize: (cacheMaxSize) => set({ cacheMaxSize }),
   cacheSize: 0,

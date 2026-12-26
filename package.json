@@ -169,6 +169,19 @@
           "default": true,
           "description": "%chunzen.config.sidePanel_autoOpen.description%"
         },
+        "chunzen.sidePanel.defaultTab": {
+          "type": "string",
+          "enum": [
+            "journal",
+            "translation"
+          ],
+          "enumDescriptions": [
+            "%chunzen.config.sidePanel_defaultTab.enumDescriptions.0%",
+            "%chunzen.config.sidePanel_defaultTab.enumDescriptions.1%"
+          ],
+          "default": "journal",
+          "description": "%chunzen.config.sidePanel_defaultTab.description%"
+        },
         "chunzen.ui.language": {
           "type": "string",
           "enum": [

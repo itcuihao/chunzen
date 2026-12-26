@@ -1002,9 +1002,22 @@ export class SidePanelProvider {
     const targetUri = uri || undefined;
     const session = targetUri ? this.sessionStore.get(targetUri) : undefined;
 
+    const hasTranslations = Boolean(session?.lastPageText?.translations && session.lastPageText.translations.length > 0);
+    const hasHighlights = Boolean(targetUri && this.highlightService.getForPdf(targetUri, session?.fingerprint).length > 0);
+    const triageRecord = session?.triageRecord;
+    const hasTriageState = Boolean(
+      triageRecord && (
+        triageRecord.decision ||
+        (triageRecord.comment && triageRecord.comment.trim()) ||
+        (triageRecord.skims && Object.keys(triageRecord.skims).length > 0)
+      )
+    );
+    const isFirstOpen = Boolean(targetUri && !hasTranslations && !hasHighlights && !hasTriageState);
+
     this.postMessage({
       type: 'set-active-pdf',
-      pdfUri: targetUri ?? ''
+      pdfUri: targetUri ?? '',
+      isFirstOpen
     });
 
     const pageText = session?.lastPageText ?? EMPTY_PAGE_TEXT;
@@ -1824,6 +1837,7 @@ export class SidePanelProvider {
       journalEnabled: journalCfg.enabled,
       journalSource: { type: journalCfg.source },
       sidePanelAutoOpen: this.configService.getSidePanelConfig().autoOpen,
+      sidePanelDefaultTab: this.configService.getSidePanelConfig().defaultTab,
       cacheMaxSize: this.configService.getCacheConfig().maxSize,
       cacheSize: this.translationService.getCacheSize(),
       layoutConfig: this.configService.getLayoutConfig(),

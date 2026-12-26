@@ -17,7 +17,7 @@ import type {
   TriageErrorCode,
   TriageScanState,
 } from './models';
-import type { AcademicDataConfig, GeneralSettings, JournalSource, LayoutConfig, MineruConfig, TargetLanguage, UiLanguage, ResolvedUiLanguage, UiLanguageState } from './config';
+import type { AcademicDataConfig, GeneralSettings, JournalSource, LayoutConfig, MineruConfig, SidePanelDefaultTab, TargetLanguage, UiLanguage, ResolvedUiLanguage, UiLanguageState } from './config';
 
 // ── PDF Viewer → Extension ──
 
@@ -215,6 +215,7 @@ export interface InitStateMessage {
   journalEnabled?: boolean;
   journalSource: JournalSource;
   sidePanelAutoOpen?: boolean;
+  sidePanelDefaultTab?: SidePanelDefaultTab;
   cacheMaxSize: number;
   cacheSize?: number;
   layoutConfig: LayoutConfig;
@@ -450,6 +451,8 @@ export interface SyncHighlightsMessage {
 export interface SetActivePdfMessage {
   type: 'set-active-pdf';
   pdfUri: string;
+  /** True when the PDF has no prior translations, highlights, or triage state */
+  isFirstOpen?: boolean;
 }
 
 export interface AiExplainMessage {

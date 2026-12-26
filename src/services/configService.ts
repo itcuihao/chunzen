@@ -106,8 +106,10 @@ export class ConfigService {
 
   getSidePanelConfig() {
     const cfg = vscode.workspace.getConfiguration('chunzen.sidePanel');
+    const defaultTab = cfg.get<string>('defaultTab', 'journal') === 'translation' ? 'translation' as const : 'journal' as const;
     return {
-      autoOpen: cfg.get<boolean>('autoOpen', true)
+      autoOpen: cfg.get<boolean>('autoOpen', true),
+      defaultTab
     };
   }
 
@@ -375,6 +377,10 @@ export class ConfigService {
 
     if (typeof settings.sidePanelAutoOpen === 'boolean') {
       await sidePanelCfg.update('autoOpen', settings.sidePanelAutoOpen, vscode.ConfigurationTarget.Global);
+    }
+
+    if (settings.sidePanelDefaultTab === 'journal' || settings.sidePanelDefaultTab === 'translation') {
+      await sidePanelCfg.update('defaultTab', settings.sidePanelDefaultTab, vscode.ConfigurationTarget.Global);
     }
 
     if (settings.targetLanguage !== undefined) {

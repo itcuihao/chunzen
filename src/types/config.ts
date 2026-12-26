@@ -16,11 +16,14 @@ export interface UiLanguageState {
   resolvedUiLanguage: ResolvedUiLanguage;
 }
 
+export type SidePanelDefaultTab = 'journal' | 'translation';
+
 export interface GeneralSettings {
   cacheMaxSize?: number;
   journalEnabled?: boolean;
   journalSource?: JournalSource;
   sidePanelAutoOpen?: boolean;
+  sidePanelDefaultTab?: SidePanelDefaultTab;
   targetLanguage?: TargetLanguage;
   layout?: Partial<LayoutConfig>;
 }

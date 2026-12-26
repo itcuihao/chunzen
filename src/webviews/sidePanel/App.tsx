@@ -42,6 +42,7 @@ export const App: FunctionComponent = () => {
   const setCitationLlmNotice = useStore((state) => state.setCitationLlmNotice);
   const setBibliographyEntries = useStore((state) => state.setBibliographyEntries);
   const setSidePanelAutoOpen = useStore((state) => state.setSidePanelAutoOpen);
+  const setSidePanelDefaultTab = useStore((state) => state.setSidePanelDefaultTab);
   const setCacheMaxSize = useStore((state) => state.setCacheMaxSize);
   const setCacheSize = useStore((state) => state.setCacheSize);
   const setLayoutConfig = useStore((state) => state.setLayoutConfig);
@@ -60,6 +61,9 @@ export const App: FunctionComponent = () => {
     if (msg.journalSource) setJournalSource(msg.journalSource);
     if (msg.academicDataConfig) setAcademicDataConfig(msg.academicDataConfig);
     if (typeof msg.sidePanelAutoOpen === 'boolean') setSidePanelAutoOpen(msg.sidePanelAutoOpen);
+    if (msg.sidePanelDefaultTab === 'journal' || msg.sidePanelDefaultTab === 'translation') {
+      setSidePanelDefaultTab(msg.sidePanelDefaultTab);
+    }
     if (msg.cacheMaxSize !== undefined && msg.cacheMaxSize !== null) setCacheMaxSize(msg.cacheMaxSize);
     if (msg.cacheSize !== undefined && msg.cacheSize !== null) setCacheSize(msg.cacheSize);
     if (msg.layoutConfig) setLayoutConfig(msg.layoutConfig);
@@ -83,6 +87,7 @@ export const App: FunctionComponent = () => {
     setJournalSource,
     setAcademicDataConfig,
     setSidePanelAutoOpen,
+    setSidePanelDefaultTab,
     setCacheMaxSize,
     setCacheSize,
     setLayoutConfig,
@@ -305,8 +310,20 @@ export const App: FunctionComponent = () => {
       case 'set-active-pdf': {
         useStore.setState((state) => {
           const docChanged = state.activePdfUri !== msg.pdfUri;
+          let nextTab = state.activeTab;
+          if (docChanged && msg.pdfUri) {
+            const remembered = state.tabByPdf[msg.pdfUri];
+            if (remembered) {
+              nextTab = remembered;
+            } else if (state.sidePanelDefaultTab === 'journal' && msg.isFirstOpen === true) {
+              nextTab = 'journal';
+            } else {
+              nextTab = 'translation';
+            }
+          }
           return {
             activePdfUri: msg.pdfUri,
+            activeTab: nextTab,
             exportProgress: null,
             mineruMarkdown: null,
             mineruStatus: 'idle',

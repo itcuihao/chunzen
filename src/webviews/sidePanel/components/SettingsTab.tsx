@@ -697,12 +697,22 @@ const AppearanceSettings: FunctionComponent = () => {
   const setLayoutConfig = useStore((state) => state.setLayoutConfig);
   const sidePanelAutoOpen = useStore((state) => state.sidePanelAutoOpen);
   const setSidePanelAutoOpen = useStore((state) => state.setSidePanelAutoOpen);
+  const sidePanelDefaultTab = useStore((state) => state.sidePanelDefaultTab);
+  const setSidePanelDefaultTab = useStore((state) => state.setSidePanelDefaultTab);
 
   const handleAutoOpenChange = (checked: boolean) => {
     setSidePanelAutoOpen(checked);
     postMessage({
       type: 'save-general-settings',
       settings: { sidePanelAutoOpen: checked }
+    });
+  };
+
+  const handleDefaultTabChange = (value: 'journal' | 'translation') => {
+    setSidePanelDefaultTab(value);
+    postMessage({
+      type: 'save-general-settings',
+      settings: { sidePanelDefaultTab: value }
     });
   };
 
@@ -733,11 +743,25 @@ const AppearanceSettings: FunctionComponent = () => {
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-col">
             <span className="text-xs text-foreground font-medium">{t('settings.appearance.autoOpen')}</span>
-            <span className="text-[9.5px] text-secondary-foreground/65">
+            <span className="text-[11px] text-secondary-foreground/70">
               {t('settings.appearance.autoOpenHint')}
             </span>
           </div>
           <ToggleSwitch checked={sidePanelAutoOpen} onChange={handleAutoOpenChange} />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[11px] font-semibold text-secondary-foreground/85 tracking-wider">
+            {t('settings.appearance.defaultTab')}
+          </label>
+          <select
+            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent"
+            value={sidePanelDefaultTab}
+            onChange={(e) => handleDefaultTabChange(e.target.value as 'journal' | 'translation')}
+          >
+            <option value="journal">{t('settings.appearance.defaultTab.journal')}</option>
+            <option value="translation">{t('settings.appearance.defaultTab.translation')}</option>
+          </select>
         </div>
 
         <div className="flex flex-col gap-1.5">

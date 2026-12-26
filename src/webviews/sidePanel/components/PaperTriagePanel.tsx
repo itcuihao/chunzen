@@ -1,13 +1,17 @@
 import { FunctionComponent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
+  Bookmark,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
+  Images,
   Languages,
-  Layers,
   Loader2,
+  Pencil,
   RefreshCw,
   Table as TableIcon,
+  Zap,
 } from 'lucide-react';
 import { useStore, type TriageNoticeCode } from '../store';
 import { useI18n } from '../i18n';
@@ -55,7 +59,6 @@ export const PaperTriagePanel: FunctionComponent = () => {
   const citationState = useStore((state) => state.citationState);
   const activePdfUri = useStore((state) => state.activePdfUri);
   const targetLanguage = useStore((state) => state.targetLanguage);
-  const identityResolved = useStore((state) => state.triageIdentityResolved);
   const scan = useStore((state) => state.triageScan);
   const captions = useStore((state) => state.triageCaptions);
   const record = useStore((state) => state.triageRecord);
@@ -214,106 +217,137 @@ export const PaperTriagePanel: FunctionComponent = () => {
       ? t('triage.quality.closed')
       : unknown;
 
+  const statusButtons: Array<{
+    value: TriageDecision;
+    labelKey: Parameters<typeof t>[0];
+    Icon: typeof EyeOff;
+    activeClass: string;
+    fillWhenActive?: boolean;
+  }> = [
+    {
+      value: 'skip',
+      labelKey: 'triage.decision.skip',
+      Icon: EyeOff,
+      activeClass: 'bg-secondary text-foreground border border-border',
+    },
+    {
+      value: 'skim',
+      labelKey: 'triage.decision.skim',
+      Icon: Eye,
+      activeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40',
+    },
+    {
+      value: 'read-later',
+      labelKey: 'triage.decision.readLater',
+      Icon: Bookmark,
+      activeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/45',
+      fillWhenActive: true,
+    },
+  ];
+
   return (
     <div className="flex flex-col gap-3 animate-in fade-in duration-200">
-      {/* Compact paper quality bar */}
-      <section className="glass-panel rounded-lg border border-border bg-card/20 p-3">
-        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-border bg-secondary/40 text-foreground">
-            {t('triage.quality.impactFactor')} {quality.impactFactor ?? unknown}
+      {/* 1) Compact quality bar pills (aligned with Stitch Paper Hub) */}
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-border bg-secondary/45 font-medium text-accent tabular-nums">
+          {t('triage.quality.impactFactor')} {quality.impactFactor ?? unknown}
+        </span>
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-border bg-secondary/45 font-medium text-foreground">
+          {quality.casRanking ?? quality.jcrRanking ?? unknown}
+        </span>
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-border bg-secondary/45 text-secondary-foreground tabular-nums">
+          {quality.year ?? unknown}
+        </span>
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-border bg-secondary/45 text-secondary-foreground tabular-nums">
+          {t('triage.quality.citedBy')} {quality.citedByCount !== undefined ? quality.citedByCount.toLocaleString() : unknown}
+        </span>
+        <span className={`inline-flex items-center px-2 py-0.5 rounded-md border font-medium ${
+          quality.isOpenAccess === true
+            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+            : 'border-border bg-secondary/45 text-secondary-foreground'
+        }`}>
+          {oaLabel}
+        </span>
+        {quality.isRetracted && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium">
+            <AlertTriangle className="w-3 h-3" />
+            {t('triage.quality.retracted')}
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-border bg-secondary/40 text-foreground">
-            {t('triage.quality.ranking')} {quality.casRanking ?? quality.jcrRanking ?? unknown}
-          </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-border bg-secondary/40 text-foreground">
-            {t('triage.quality.year')} {quality.year ?? unknown}
-          </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-border bg-secondary/40 text-foreground">
-            {t('triage.quality.citedBy')} {quality.citedByCount !== undefined ? quality.citedByCount.toLocaleString() : unknown}
-          </span>
-          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${
-            quality.isOpenAccess === true
-              ? 'border-success/30 bg-success/10 text-success'
-              : 'border-border bg-secondary/40 text-secondary-foreground'
-          }`}>
-            {oaLabel}
-          </span>
-          {quality.isRetracted && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-              <AlertTriangle className="w-3 h-3" />
-              {t('triage.quality.retracted')}
-            </span>
-          )}
-        </div>
-      </section>
+        )}
+      </div>
 
-      {/* Screening decision + one-line comment */}
-      <section className="glass-panel rounded-lg border border-border bg-card/10 p-3 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] font-semibold tracking-wider uppercase text-secondary-foreground">
-            {t('triage.decision.title')}
-          </span>
-          {!identityResolved && (
-            <span className="text-[10px] text-secondary-foreground/60">{t('triage.identity.pending')}</span>
-          )}
+      {/* 2) Single-row reading status bar: one-line note + 3-icon segmented pill */}
+      <section className="flex flex-col gap-1" aria-label={t('triage.decision.title')}>
+        <div className="flex items-center gap-2.5 bg-card border border-border rounded-lg px-3 py-2 shadow-sm">
+          <div className="flex-1 flex items-center gap-2 min-w-0">
+            <Pencil className="w-3.5 h-3.5 text-secondary-foreground/70 shrink-0" />
+            <input
+              ref={commentInputRef}
+              type="text"
+              value={commentDraft}
+              maxLength={TRIAGE_COMMENT_MAX_LENGTH}
+              onChange={(e) => handleCommentChange(e.target.value)}
+              onBlur={handleCommentBlur}
+              placeholder={t('triage.comment.placeholder')}
+              aria-label={t('triage.comment.label')}
+              className="w-full bg-transparent border-0 p-0 text-xs text-foreground placeholder:text-secondary-foreground/55 outline-none focus:ring-0"
+            />
+          </div>
+
+          <div
+            className="inline-flex items-center bg-secondary/50 p-0.5 rounded-md border border-border gap-0.5 shrink-0"
+            role="group"
+            aria-label={t('triage.decision.title')}
+          >
+            {statusButtons.map(({ value, labelKey, Icon, activeClass, fillWhenActive }) => {
+              const active = decision === value;
+              const label = t(labelKey);
+              return (
+                <div key={value} className="relative group/tip">
+                  <button
+                    type="button"
+                    aria-label={label}
+                    aria-pressed={active}
+                    title={label}
+                    onClick={() => handleDecision(value)}
+                    className={`w-7 h-7 rounded-sm flex items-center justify-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
+                      active
+                        ? activeClass
+                        : 'border border-transparent text-secondary-foreground hover:text-foreground hover:bg-background/60'
+                    }`}
+                  >
+                    <Icon className={`w-3.5 h-3.5 ${active && fillWhenActive ? 'fill-current' : ''}`} />
+                  </button>
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none opacity-0 group-hover/tip:opacity-100 group-focus-within/tip:opacity-100 transition-opacity duration-150 absolute bottom-full mb-1.5 right-0 bg-card border border-border text-foreground text-[11px] font-medium px-2 py-0.5 rounded-md shadow-md whitespace-nowrap z-20"
+                  >
+                    {label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {([
-            ['skip', 'triage.decision.skip'],
-            ['skim', 'triage.decision.skim'],
-            ['read-later', 'triage.decision.readLater'],
-          ] as Array<[TriageDecision, Parameters<typeof t>[0]]>).map(([value, key]) => {
-            const active = decision === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => handleDecision(value)}
-                className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
-                  active
-                    ? 'border-accent/60 bg-accent/15 text-accent'
-                    : 'border-border bg-secondary/30 text-secondary-foreground hover:text-foreground hover:border-accent/30'
-                }`}
-              >
-                {active && <CheckCircle2 className="w-3 h-3" />}
-                {t(key)}
-              </button>
-            );
-          })}
-        </div>
-        <label className="flex flex-col gap-1">
-          <span className="text-[10px] text-secondary-foreground/70">{t('triage.comment.label')}</span>
-          <input
-            ref={commentInputRef}
-            type="text"
-            value={commentDraft}
-            maxLength={TRIAGE_COMMENT_MAX_LENGTH}
-            onChange={(e) => handleCommentChange(e.target.value)}
-            onBlur={handleCommentBlur}
-            placeholder={t('triage.comment.placeholder')}
-            className="w-full rounded-md border border-border bg-background/60 px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-accent/60"
-          />
-        </label>
         {notice?.scope === 'update' && (
-          <p className="text-[10px] text-error">{noticeMessage(notice.code, t)}</p>
+          <p className="text-[11px] text-error px-1">{noticeMessage(notice.code, t)}</p>
         )}
       </section>
 
-      {/* On-demand skim overview */}
-      <section className="glass-panel rounded-lg border border-border bg-card/10 overflow-hidden">
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border bg-card">
-          <div className="flex items-center gap-2">
-            <Layers className="w-3.5 h-3.5 text-secondary-foreground" />
-            <span className="text-[10px] font-semibold tracking-wider text-secondary-foreground uppercase">
+      {/* 3) Paper overview card (2x2 structured grid) */}
+      <section className="glass-panel rounded-lg border border-border bg-card overflow-hidden shadow-sm">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border/70">
+          <div className="flex items-center gap-2 min-w-0">
+            <Zap className="w-4 h-4 text-accent shrink-0" />
+            <h2 className="text-xs font-semibold text-foreground truncate">
               {t('triage.skim.title')}
-            </span>
+            </h2>
           </div>
           <button
             type="button"
             onClick={handleGenerate}
             disabled={!canGenerate}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-accent/40 bg-accent/10 text-[10px] font-semibold text-accent hover:bg-accent/20 disabled:opacity-40"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-accent/40 bg-accent/10 text-[11px] font-semibold text-accent hover:bg-accent/20 disabled:opacity-40 transition-colors shrink-0"
           >
             {generating && <Loader2 className="w-3 h-3 animate-spin" />}
             {generating
@@ -325,23 +359,26 @@ export const PaperTriagePanel: FunctionComponent = () => {
         </div>
         <div className="p-3.5 flex flex-col gap-2.5">
           {!currentSkim && !generating && (
-            <p className="text-[11px] text-secondary-foreground/70 leading-relaxed">
+            <p className="text-[11px] text-secondary-foreground/75 leading-relaxed">
               {t('triage.skim.empty')}
             </p>
           )}
           {currentSkim && (
-            <div className="flex flex-col gap-2.5 text-[11px]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {([
-                ['problem', 'triage.skim.problem'],
-                ['method', 'triage.skim.method'],
-                ['results', 'triage.skim.results'],
-                ['limitations', 'triage.skim.limitations'],
-              ] as Array<['problem' | 'method' | 'results' | 'limitations', Parameters<typeof t>[0]]>).map(([field, key]) => (
-                <div key={field} className="flex flex-col gap-0.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-secondary-foreground/70">
+                ['problem', 'triage.skim.problem', 'text-accent'],
+                ['method', 'triage.skim.method', 'text-accent'],
+                ['results', 'triage.skim.results', 'text-emerald-700 dark:text-emerald-300'],
+                ['limitations', 'triage.skim.limitations', 'text-amber-700 dark:text-amber-300'],
+              ] as Array<['problem' | 'method' | 'results' | 'limitations', Parameters<typeof t>[0], string]>).map(([field, key, titleClass]) => (
+                <div
+                  key={field}
+                  className="bg-secondary/35 border border-border/70 rounded-md p-2.5 flex flex-col gap-1"
+                >
+                  <span className={`text-[11px] font-semibold ${titleClass}`}>
                     {t(key)}
                   </span>
-                  <p className="text-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
+                  <p className="text-[12px] text-foreground leading-relaxed whitespace-pre-wrap break-words select-text">
                     {currentSkim[field]}
                   </p>
                 </div>
@@ -349,84 +386,87 @@ export const PaperTriagePanel: FunctionComponent = () => {
             </div>
           )}
           {notice?.scope === 'generate' && (
-            <p className="text-[10px] text-error">{noticeMessage(notice.code, t)}</p>
+            <p className="text-[11px] text-error">{noticeMessage(notice.code, t)}</p>
           )}
         </div>
       </section>
 
-      {/* Figures & tables gallery */}
-      <section className="glass-panel rounded-lg border border-border bg-card/10 overflow-hidden">
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border bg-card">
+      {/* 4) Full-text figures & tables gallery */}
+      <section className="glass-panel rounded-lg border border-border bg-card overflow-hidden shadow-sm">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border/70">
           <div className="flex items-center gap-2 min-w-0">
-            <Layers className="w-3.5 h-3.5 text-secondary-foreground flex-shrink-0" />
-            <span className="text-[10px] font-semibold tracking-wider text-secondary-foreground uppercase truncate">
+            <Images className="w-4 h-4 text-accent shrink-0" />
+            <h2 className="text-xs font-semibold text-foreground truncate">
               {t('triage.scan.title')}
-            </span>
+            </h2>
           </div>
-          <button
-            type="button"
-            onClick={handleRescan}
-            disabled={scanStatus === 'scanning'}
-            title={t('triage.scan.retry')}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border bg-secondary/30 text-[10px] text-secondary-foreground hover:text-foreground disabled:opacity-40"
-          >
-            <RefreshCw className="w-3 h-3" />
-            {t('triage.scan.retry')}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleRescan}
+              disabled={scanStatus === 'scanning'}
+              title={t('triage.scan.retry')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border bg-secondary/40 text-[11px] text-secondary-foreground hover:text-foreground disabled:opacity-40 transition-colors"
+            >
+              <RefreshCw className="w-3 h-3" />
+              {t('triage.scan.retry')}
+            </button>
+          </div>
         </div>
         {notice?.scope === 'jump' && (
           <div className="px-3.5 py-1.5 border-b border-border/40 bg-error/5">
-            <p className="text-[10px] text-error">{noticeMessage(notice.code, t)}</p>
+            <p className="text-[11px] text-error">{noticeMessage(notice.code, t)}</p>
           </div>
         )}
-        <div className="px-3.5 py-2 border-b border-border/40 text-[10px] text-secondary-foreground">
-          {scanStatus === 'scanning' && (
-            <span className="inline-flex items-center gap-1.5">
-              <Loader2 className="w-3 h-3 animate-spin" />
-              {t('triage.scan.scanning', { scanned: scan?.scannedPages ?? 0, total: scan?.totalPages ?? 0 })}
-            </span>
-          )}
-          {scanStatus === 'paused' && (
-            <span>{t('triage.scan.paused', { scanned: scan?.scannedPages ?? 0, total: scan?.totalPages ?? 0 })}</span>
-          )}
-          {scanStatus === 'complete' && (
-            <span>{t('triage.scan.complete', { total: scan?.totalPages ?? 0 })}</span>
-          )}
-          {scanStatus === 'partial' && (
-            <span className="text-warning">
-              {t('triage.scan.partial', { failed: scan?.failedPages.length ?? 0 })}
-            </span>
-          )}
-          {scanStatus === 'failed' && <span className="text-error">{t('triage.scan.failed')}</span>}
-          {scanStatus === 'idle' && <span>{t('triage.scan.idle')}</span>}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b border-border/50">
+          <div className="flex gap-1.5">
+            {([
+              ['all', 'triage.filter.all', captions.length],
+              ['figure', 'triage.filter.figure', figureCount],
+              ['table', 'triage.filter.table', tableCount],
+            ] as Array<[CaptionFilter, Parameters<typeof t>[0], number]>).map(([value, key, count]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                onClick={() => setFilter(value)}
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold transition-colors tabular-nums ${
+                  filter === value
+                    ? 'border-accent bg-accent text-accent-foreground'
+                    : 'border-border bg-secondary/40 text-secondary-foreground hover:text-foreground hover:border-accent/40'
+                }`}
+              >
+                {t(key)}
+                <span className="opacity-80">{count}</span>
+              </button>
+            ))}
+          </div>
+          <div className="text-[11px] text-secondary-foreground/75">
+            {scanStatus === 'scanning' && (
+              <span className="inline-flex items-center gap-1.5">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                {t('triage.scan.scanning', { scanned: scan?.scannedPages ?? 0, total: scan?.totalPages ?? 0 })}
+              </span>
+            )}
+            {scanStatus === 'paused' && (
+              <span>{t('triage.scan.paused', { scanned: scan?.scannedPages ?? 0, total: scan?.totalPages ?? 0 })}</span>
+            )}
+            {scanStatus === 'complete' && (
+              <span>{t('triage.scan.complete', { total: scan?.totalPages ?? 0 })}</span>
+            )}
+            {scanStatus === 'partial' && (
+              <span className="text-amber-700 dark:text-amber-300">
+                {t('triage.scan.partial', { failed: scan?.failedPages.length ?? 0 })}
+              </span>
+            )}
+            {scanStatus === 'failed' && <span className="text-error">{t('triage.scan.failed')}</span>}
+            {scanStatus === 'idle' && <span>{t('triage.scan.idle')}</span>}
+          </div>
         </div>
 
-        <div className="flex gap-1.5 px-3.5 py-2 border-b border-border/40">
-          {([
-            ['all', 'triage.filter.all', captions.length],
-            ['figure', 'triage.filter.figure', figureCount],
-            ['table', 'triage.filter.table', tableCount],
-          ] as Array<[CaptionFilter, Parameters<typeof t>[0], number]>).map(([value, key, count]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={filter === value}
-              onClick={() => setFilter(value)}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold transition-colors ${
-                filter === value
-                  ? 'border-accent/50 bg-accent/15 text-accent'
-                  : 'border-border bg-secondary/30 text-secondary-foreground hover:text-foreground'
-              }`}
-            >
-              {t(key)}
-              <span className="opacity-70">{count}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="subtle-scrollbar flex flex-col divide-y divide-border/30 max-h-[380px] overflow-y-auto">
+        <div className="subtle-scrollbar flex flex-col divide-y divide-border/40 max-h-[420px] overflow-y-auto">
           {filteredCaptions.length === 0 && (
-            <p className="px-3.5 py-5 text-center text-[11px] text-secondary-foreground/60">
+            <p className="px-3.5 py-6 text-center text-[12px] text-secondary-foreground/65">
               {t('triage.scan.empty')}
             </p>
           )}
@@ -444,15 +484,15 @@ export const PaperTriagePanel: FunctionComponent = () => {
                     handleJump(caption);
                   }
                 }}
-                className="px-3.5 py-2.5 cursor-pointer hover:bg-secondary/20 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                className="px-3.5 py-3 cursor-pointer hover:bg-secondary/25 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     {caption.kind === 'figure'
-                      ? <ImageIcon className="w-3 h-3 text-accent flex-shrink-0" />
-                      : <TableIcon className="w-3 h-3 text-accent flex-shrink-0" />}
-                    <span className="text-[11px] font-bold text-foreground truncate">{caption.label}</span>
-                    <span className="text-[10px] text-secondary-foreground/60 flex-shrink-0">
+                      ? <ImageIcon className="w-3.5 h-3.5 text-accent shrink-0" />
+                      : <TableIcon className="w-3.5 h-3.5 text-accent shrink-0" />}
+                    <span className="text-xs font-semibold text-foreground truncate">{caption.label}</span>
+                    <span className="text-[11px] text-secondary-foreground/70 shrink-0 tabular-nums">
                       {t('triage.caption.page', { page: caption.pageNumber })}
                     </span>
                   </div>
@@ -463,7 +503,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
                       handleTranslateCaption(caption);
                     }}
                     disabled={translation?.status === 'loading'}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border bg-secondary/30 text-[10px] text-secondary-foreground hover:text-foreground disabled:opacity-50 flex-shrink-0"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border bg-secondary/40 text-[11px] text-secondary-foreground hover:text-foreground hover:border-accent/40 disabled:opacity-50 shrink-0 transition-colors"
                   >
                     {translation?.status === 'loading'
                       ? <Loader2 className="w-3 h-3 animate-spin" />
@@ -473,16 +513,16 @@ export const PaperTriagePanel: FunctionComponent = () => {
                       : t('triage.caption.translate')}
                   </button>
                 </div>
-                <p className="mt-1 text-[11px] leading-snug text-secondary-foreground whitespace-pre-wrap break-words select-text max-h-24 overflow-hidden">
+                <p className="mt-1.5 text-[11px] leading-relaxed text-secondary-foreground whitespace-pre-wrap break-words select-text max-h-24 overflow-hidden">
                   {caption.text}
                 </p>
                 {translation?.status === 'done' && translation.text && (
-                  <p className="mt-1.5 pt-1.5 border-t border-border/30 text-[11px] leading-snug text-foreground whitespace-pre-wrap break-words select-text">
+                  <p className="mt-2 pt-2 border-t border-border/40 text-[12px] leading-relaxed text-foreground whitespace-pre-wrap break-words select-text">
                     {translation.text}
                   </p>
                 )}
                 {translation?.status === 'error' && (
-                  <p className="mt-1 text-[10px] text-error">{t('triage.caption.translateFailed')}</p>
+                  <p className="mt-1 text-[11px] text-error">{t('triage.caption.translateFailed')}</p>
                 )}
               </div>
             );
