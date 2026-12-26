@@ -432,7 +432,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
                 onClick={() => setFilter(value)}
                 className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold transition-colors tabular-nums ${
                   filter === value
-                    ? 'border-accent bg-accent text-accent-foreground'
+                    ? 'border-primary bg-primary text-primary-foreground'
                     : 'border-border bg-secondary/40 text-secondary-foreground hover:text-foreground hover:border-accent/40'
                 }`}
               >
@@ -513,7 +513,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
                       : t('triage.caption.translate')}
                   </button>
                 </div>
-                <p className="mt-1.5 text-[11px] leading-relaxed text-secondary-foreground whitespace-pre-wrap break-words select-text max-h-24 overflow-hidden">
+                <p className="mt-1.5 text-[11px] leading-relaxed text-secondary-foreground whitespace-pre-wrap break-words select-text">
                   {caption.text}
                 </p>
                 {translation?.status === 'done' && translation.text && (
