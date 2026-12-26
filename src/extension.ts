@@ -102,6 +102,7 @@ export async function activate(context: vscode.ExtensionContext) {
   sidePanel.onJumpToPageRequested = (pageNumber) => {
     pdfProvider.jumpToActivePage(pageNumber);
   };
+  sidePanel.onFigurePreviewRequested = request => pdfProvider.requestFigurePreview(request);
   sidePanel.onFindAndJumpToCaptionRequested = (query) => {
     pdfProvider.findAndJumpToCaption(query);
   };

@@ -192,6 +192,18 @@ test('splitTranslatedSentences: 保护小数、缩写、引用与占位符', () 
   assert.match(sents[2], /Done\./);
 });
 
+test('splitTranslatedSentences: 句尾小写词后的单字母面板编号正常断句，保留人名首字母', () => {
+  const sents = splitTranslatedSentences(
+    'Please see Fig. S4 J for a magnified view of E. Scale bar = 50 μm. S.-S. Wang and A. B. Smith reported panel B. Next.',
+    'en'
+  );
+  assert.equal(sents.length, 4);
+  assert.match(sents[0], /view of E\.\s*$/);
+  assert.match(sents[1], /^Scale bar = 50 μm\.\s*$/);
+  assert.match(sents[2], /S\.-S\. Wang and A\. B\. Smith reported panel B\.\s*$/);
+  assert.match(sents[3], /^Next\.$/);
+});
+
 test('splitTranslatedSentences: 中文图注分句保留图号和 HTML 占位符的段落索引', () => {
   assert.deepEqual(splitTranslatedSentences('[[CZFIG_0]]显示细胞分布。红色表示[[CZHTML_1]]阳性细胞。', 'zh-CN'), [
     '[[CZFIG_0]]显示细胞分布。',

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { ReflowView } from '../src/webviews/pdfViewer/reflowView.ts';
 import { extractPaperTriage } from '../src/services/paperTriageExtractor.ts';
@@ -56,6 +57,30 @@ test('右栏只滚动到当前文章的图注，跳过引用自身，跨页保�
   assert.deepEqual(calls, [['Figure 2. Results', { behavior: 'smooth', block: 'start' }], 'flash']);
 });
 
+test('图表预览和图注查找只读取页面，不触发左栏导航或修改历史', () => {
+  const viewer = readFileSync(new URL('../src/webviews/pdfViewer/index.ts', import.meta.url), 'utf8');
+  for (const name of ['resolveCaptionTarget', 'handleRequestFigurePreview']) {
+    const start = viewer.indexOf(`async function ${name}(`);
+    const end = viewer.indexOf('\n}', start);
+    assert.ok(start >= 0 && end > start, name);
+    const body = viewer.slice(start, end);
+    assert.doesNotMatch(body, /\b(?:goToPage|recordJumpBefore|handleTriageJumpCaption|findAndJumpToCaption|currentPage|leftViewMode|scrollIntoView|scrollTop)\b/);
+    if (name === 'handleRequestFigurePreview') {
+      assert.match(body, /document\.createElement\('canvas'\)/);
+      assert.match(body, /type: 'figure-preview-result'/);
+    }
+  }
+});
+
+test('右栏跨页图表点击请求预览，不发送跳页消息', () => {
+  const tab = readFileSync(new URL('../src/webviews/sidePanel/components/TranslationTab.tsx', import.meta.url), 'utf8');
+  const click = tab.match(/const handleArticleClick = [\s\S]*?\n  };/)?.[0];
+  assert.ok(click);
+  assert.match(click, /if \(scrollToLocalCaption\(e\.currentTarget, captionSpan, query\)\) return;/);
+  assert.match(click, /type: 'request-figure-preview'[\s\S]*?setPreview\(request\);\s*postMessage\(request\)/);
+  assert.doesNotMatch(click, /find-and-jump-to-caption|jump-to-page/);
+});
+
 test('图注搜索跳过正文动词，保留标题大小写', () => {
   const [pattern] = captionPatterns('Fig. 2');
   const lines = ['Fig. 2 shows results', 'Fig. 2 reveals trends', 'Figure 2. Results'];
@@ -71,6 +96,7 @@ test('扫描图注按类型、补充编号及缩写查找页码', () => {
   ], 'scan');
   assert.equal(captions[0].anchor.paragraphId, 'body');
   assert.equal(findTriageCaption(captions, 'Fig. 2')?.pageNumber, 4);
+  assert.equal(findTriageCaption(captions, 'Fig. 2 C')?.pageNumber, 4);
   assert.equal(findTriageCaption(captions, 'Table S1')?.pageNumber, 6);
   assert.equal(findTriageCaption(captions, 'Fig. S1'), undefined);
 });

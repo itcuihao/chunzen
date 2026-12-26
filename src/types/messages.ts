@@ -122,6 +122,23 @@ export interface PageImageCapturedMessage {
 
 export type HighlightQuadMap = Record<string, { pageNumber: number; quads: number[][] }>;
 
+export interface FigurePreviewRequest {
+  type: 'request-figure-preview';
+  requestId: number;
+  query: string;
+  pageNumber?: number;
+  pdfUri?: string;
+}
+
+export interface FigurePreviewResult extends Omit<FigurePreviewRequest, 'type'> {
+  type: 'figure-preview-result';
+  ok: boolean;
+  label?: string;
+  text?: string;
+  dataUrl?: string;
+  reason?: string;
+}
+
 export interface GetPdfHighlightQuadsMessage {
   type: 'get-pdf-highlight-quads';
   requestId: number;
@@ -175,6 +192,7 @@ export interface TriageScanResultMessage {
 }
 
 export type PdfViewerToExtMessage =
+  | FigurePreviewResult
   | ReadyMessage
   /** PDF webview 初始化完成（不依赖 PDF 加载成功）：宿主回发当前界面语言 */
   | { type: 'ui-ready' }
@@ -284,6 +302,7 @@ export interface TriageJumpCaptionToViewerMessage {
 
 /** 宿主 → PDF 阅读器消息联合类型 */
 export type ExtToPdfMessage =
+  | FigurePreviewRequest
   | UiLanguageChangedMessage
   | SyncPanelHoverMessage
   | SyncCitationsMessage
@@ -559,6 +578,7 @@ export interface TriageOperationResultMessage {
 }
 
 export type ExtToPanelMessage =
+  | FigurePreviewResult
   | TranslateResultMessage
   | TranslateErrorMessage
   | UpdateJournalMessage
@@ -784,6 +804,7 @@ export interface TriageRescanRequestMessage {
 }
 
 export type PanelToExtMessage =
+  | FigurePreviewRequest
   | SetTargetLanguageMessage
   | SetUiLanguageMessage
   | SetLayoutProfileMessage

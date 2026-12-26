@@ -15,7 +15,13 @@ export function splitIntoSentencesForChunk(text: string): string[] {
     .replace(/\[\[CZ[A-Z]+_\d+\]\]/g, m => m.replaceAll('.', DOT_PLACEHOLDER))
     .replace(/\bet al\./gi, m => m.replace('.', DOT_PLACEHOLDER))
     .replace(/\b(fig|figs|eq|eqs|ref|refs|no|nos|dr|mr|mrs|ms|prof|inc|vs)\./gi, m => m.replace('.', DOT_PLACEHOLDER))
-    .replace(/\b([A-Z])\./g, `$1${DOT_PLACEHOLDER}`);
+    .replace(/\b([A-Z])\./g, (m, letter: string, offset: number, str: string) => {
+      const before = str.slice(0, offset);
+      const after = str.slice(offset + m.length);
+      if (/^(?:-|\s+[A-Z]\.)/.test(after)) return `${letter}${DOT_PLACEHOLDER}`;
+      if (/\b[a-z]+\s+$/.test(before)) return m;
+      return `${letter}${DOT_PLACEHOLDER}`;
+    });
 
   const results: string[] = [];
   const re = /[^.!?。！？]*(?:[.!?]+(?:\s|$)|[。！？]+\s*)/g;

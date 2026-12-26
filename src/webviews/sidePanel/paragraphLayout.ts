@@ -236,7 +236,13 @@ export function splitTranslatedSentences(
     .replace(/\b\d+(?:\.\d+)+\b/g, mask)
     .replace(/\bet\s+al\./gi, mask)
     .replace(/\b(?:e\.g|i\.e|figs?|eqs?|refs?|nos?|dr|mr|mrs|ms|prof|inc|vs|cf|approx|resp|st|vol|pp)\./gi, mask)
-    .replace(/\b[A-Z]\./g, mask)
+    .replace(/\b[A-Z]\./g, (m, offset: number, str: string) => {
+      const before = str.slice(0, offset);
+      const after = str.slice(offset + m.length);
+      if (/^(?:-|\s+[A-Z]\.)/.test(after)) return mask(m);
+      if (/\b[a-z]+\s+$/.test(before)) return m;
+      return mask(m);
+    })
     .replace(/\.{3,}|…/g, mask)
     .replace(/\[[0-9,\-–]+\]/g, mask);
 

@@ -1,7 +1,7 @@
 import { captionPatterns, findTriageCaption, matchesCaption } from '../captionLinks';
 import { positionCitationPopover, watchCitationPopover } from '../citationPopover';
 import { resolvePageHighlightQuads } from './pdfHighlightQuads';
-import type { GetPdfHighlightQuadsMessage, PdfHighlightQuadsResultMessage } from '../../types/messages';
+import type { FigurePreviewRequest, FigurePreviewResult, GetPdfHighlightQuadsMessage, PdfHighlightQuadsResultMessage } from '../../types/messages';
 import { parseExportRange } from '../../services/exportPageRange';
 // PDF viewer webview entry point
 
@@ -2171,17 +2171,11 @@ function clearTriageMarker(): void {
   }
 }
 
-async function findAndJumpToCaption(query: string): Promise<void> {
+async function resolveCaptionTarget(query: string): Promise<Pick<TriageCaption, 'pageNumber' | 'label' | 'text' | 'anchor'> | null> {
   const doc = pdfDoc;
-  if (!doc) return;
-  clearPdfCitationHoverTimer();
-  hidePdfCitationPopover();
+  if (!doc) return null;
   const caption = findTriageCaption(triageCaptions, query);
-  if (caption) {
-    await handleTriageJumpCaption({ pageNumber: caption.pageNumber, label: caption.label, ...caption.anchor });
-    return;
-  }
-  const id = navigationId;
+  if (caption) return caption;
   for (const pattern of captionPatterns(query)) {
     for (let pageNumber = 1; pageNumber <= totalPages; pageNumber++) {
       let paragraphs = currentParagraphs;
@@ -2189,8 +2183,7 @@ async function findAndJumpToCaption(query: string): Promise<void> {
         try {
           const page = await doc.getPage(pageNumber);
           const content = pageRichContentCache.get(pageNumber) ?? await getPageText(page);
-          if (doc !== pdfDoc || id !== navigationId) return;
-          pageRichContentCache.set(pageNumber, content);
+          if (doc !== pdfDoc) return null;
           paragraphs = buildTextLayer(document.createElement('div'), content, page.getViewport({ scale: 1 }), {
             pageNumber, layoutProfile: resolvedLayoutProfile
           }).paragraphs;
@@ -2202,10 +2195,56 @@ async function findAndJumpToCaption(query: string): Promise<void> {
       const match = paragraphs.find(p => !p.skipped && matchesCaption(p.text, pattern));
       if (match) {
         const label = normalizeCaptionMatchText(match.text).slice(0, 80);
-        await handleTriageJumpCaption({ pageNumber, paragraphId: match.id, label, normalizedPrefix: label, occurrence: 1 });
-        return;
+        return {
+          pageNumber, label, text: match.text,
+          anchor: { paragraphId: match.id, normalizedPrefix: label, occurrence: 1 }
+        };
       }
     }
+  }
+  return null;
+}
+
+async function findAndJumpToCaption(query: string): Promise<void> {
+  const doc = pdfDoc;
+  if (!doc) return;
+  clearPdfCitationHoverTimer();
+  hidePdfCitationPopover();
+  const id = navigationId;
+  const caption = await resolveCaptionTarget(query);
+  if (!caption || doc !== pdfDoc || id !== navigationId) return;
+  await handleTriageJumpCaption({ pageNumber: caption.pageNumber, label: caption.label, ...caption.anchor });
+}
+
+async function handleRequestFigurePreview(msg: FigurePreviewRequest): Promise<void> {
+  const doc = pdfDoc;
+  const { pageNumber, query, requestId, pdfUri } = msg;
+  const result: FigurePreviewResult = { type: 'figure-preview-result', requestId, query, pdfUri, ok: false };
+  try {
+    const known = findTriageCaption(triageCaptions, query);
+    const target = pageNumber !== undefined && Number.isInteger(pageNumber) && pageNumber >= 1 && pageNumber <= totalPages
+      ? (known?.pageNumber === pageNumber ? known : { pageNumber, label: query, text: undefined })
+      : await resolveCaptionTarget(query);
+    if (!doc || !target || doc !== pdfDoc) {
+      vscode.postMessage({ ...result, reason: 'not-found' });
+      return;
+    }
+    const page = await doc.getPage(target.pageNumber);
+    const size = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: Math.min(1.5, 1400 / size.width, 2000 / size.height) });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error(translate('pdf.error.canvasContext'));
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    if (doc !== pdfDoc || dataUrl === 'data:,') throw new Error('Invalid figure preview');
+    vscode.postMessage({
+      ...result, ok: true, pageNumber: target.pageNumber, label: target.label, text: target.text, dataUrl
+    });
+  } catch {
+    vscode.postMessage({ ...result, reason: 'render-failed' });
   }
 }
 
@@ -2553,6 +2592,9 @@ window.addEventListener('message', event => {
       void runTriageScan();
       break;
     }
+    case 'request-figure-preview':
+      void handleRequestFigurePreview(message);
+      break;
     case 'find-and-jump-to-caption':
       if (message.query) void findAndJumpToCaption(String(message.query));
       break;

@@ -4,10 +4,11 @@ import { scrollToReadingAnchor } from '../../readingScroll';
 import { useStore } from '../store';
 import { 
   Languages, FileCheck, RefreshCw, Compass, Plus, Copy,
-  Highlighter, MessageSquareText, Sparkles, Trash2, X,
+  Highlighter, MessageSquareText, Sparkles, Trash2, X, Loader2,
   Maximize2, Minimize2, MoreHorizontal, Zap, MousePointerClick
 } from 'lucide-react';
 import { onMessage, postMessage } from '../vscode';
+import type { FigurePreviewRequest, FigurePreviewResult } from '../../../types/messages';
 import { SelectionHighlight } from '../../../types/models';
 import { TARGET_LANGUAGES, getTargetLanguageDefinition } from '../../../services/engines/targetLanguages';
 import { requestTargetLanguageSwitch } from '../languageSwitch';
@@ -54,6 +55,57 @@ function isGlossaryCandidate(text: string): boolean {
   if (!trimmed || trimmed.length > 60) return false;
   if (/[\r\n.!?。！？;；]/.test(trimmed)) return false;
   return trimmed.split(/\s+/).length <= 6;
+}
+
+let previewRequestId = Date.now();
+
+function FigurePreview({ preview, close }: {
+  preview: FigurePreviewRequest | FigurePreviewResult;
+  close: () => void;
+}) {
+  const { t } = useI18n();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const caption = useStore(state => findTriageCaption(state.triageCaptions, preview.query));
+  const translation = useStore(state => caption && state.triageCaptionTranslations[caption.id]?.text);
+  const result = preview.type === 'figure-preview-result' ? preview : undefined;
+  const text = caption?.text || result?.text;
+
+  return (
+    <dialog ref={dialog} aria-labelledby="figure-preview-title" onCancel={close}
+      onClick={e => { if (e.target === e.currentTarget) close(); }}
+      className="fixed inset-0 m-0 h-full w-full max-h-none max-w-none border-0 bg-black/35 backdrop:bg-transparent open:flex items-center justify-center p-3 text-editor-fg text-xs">
+      <div className="flex flex-col w-full max-w-3xl max-h-full rounded-xl border border-amber-600/30 bg-editor-bg shadow-2xl overflow-hidden">
+        <header className="flex shrink-0 items-center gap-2 border-b border-amber-600/20 bg-amber-500/10 px-3 py-2">
+          <h2 id="figure-preview-title" className="font-semibold text-sm">{preview.query}</h2>
+          {preview.pageNumber && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-800 dark:text-amber-200">
+            {t('translation.figurePreview.page', { page: preview.pageNumber })}
+          </span>}
+          <button type="button" aria-label={t('translation.figurePreview.close')} onClick={close}
+            className="ml-auto rounded-md p-1.5 hover:bg-amber-500/15"><X size={16} /></button>
+        </header>
+        <div className="cz-thin-scroll min-h-0 overflow-y-auto overscroll-contain p-3">
+          {!result ? (
+            <div role="status" className="flex justify-center items-center gap-2 py-8">
+              <Loader2 size={16} className="animate-spin text-amber-600" />{t('translation.figurePreview.loading')}
+            </div>
+          ) : result.ok && result.dataUrl ? (
+            <figure>
+              <img src={result.dataUrl} alt={preview.query} className="mx-auto max-w-full rounded border border-border" />
+              {(text || translation) && <figcaption className="mt-3 space-y-1.5 leading-relaxed break-words">
+                <h3 className="font-semibold">{t('translation.figurePreview.caption')}</h3>
+                {text && <p>{text}</p>}
+                {translation && <p className="border-l-2 border-amber-500/60 pl-2">{translation}</p>}
+              </figcaption>}
+            </figure>
+          ) : (
+            <p role="alert" className="text-center py-8">{result.reason === 'not-found'
+              ? t('translation.figurePreview.notFound') : t('translation.figurePreview.error')}</p>
+          )}
+        </div>
+      </div>
+    </dialog>
+  );
 }
 
 export const TranslationTab: FunctionComponent = () => {
@@ -1523,15 +1575,13 @@ export const TranslationTab: FunctionComponent = () => {
       </div>
     );
   };
-  const [captionHint, setCaptionHint] = useState<{ query: string; page?: number } | null>(null);
-  useEffect(() => {
-    setCaptionHint(null);
-  }, [activePdfUri, currentPageText?.pageNumber]);
-  useEffect(() => {
-    if (!captionHint) return;
-    const timer = window.setTimeout(() => setCaptionHint(null), 2500);
-    return () => window.clearTimeout(timer);
-  }, [captionHint]);
+  const [preview, setPreview] = useState<FigurePreviewRequest | FigurePreviewResult | null>(null);
+  useEffect(() => { setPreview(null); }, [activePdfUri]);
+  useEffect(() => onMessage(msg => {
+    if (msg.type !== 'figure-preview-result') return;
+    setPreview(current => current?.type === 'request-figure-preview' &&
+      current.requestId === msg.requestId && current.pdfUri === msg.pdfUri ? msg : current);
+  }), []);
 
   const handleArticleClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -1564,18 +1614,20 @@ export const TranslationTab: FunctionComponent = () => {
       return;
     }
     
-    // Handle figure jumps
+    // Keep figure navigation inside the translation pane.
     const captionSpan = target.closest('[data-jump-caption]');
     if (captionSpan) {
       const query = captionSpan.getAttribute('data-jump-caption')!;
       e.stopPropagation();
       window.getSelection()?.removeAllRanges();
-      if (scrollToLocalCaption(e.currentTarget, captionSpan, query)) {
-        setCaptionHint(null);
-      } else {
-        const page = findTriageCaption(useStore.getState().triageCaptions, query)?.pageNumber;
-        setCaptionHint({ query, page });
-      }
+      if (scrollToLocalCaption(e.currentTarget, captionSpan, query)) return;
+      const caption = findTriageCaption(useStore.getState().triageCaptions, query);
+      const request: FigurePreviewRequest = {
+        type: 'request-figure-preview', requestId: ++previewRequestId, query,
+        pageNumber: caption?.pageNumber, pdfUri: activePdfUri ?? undefined
+      };
+      setPreview(request);
+      postMessage(request);
       return;
     }
   };
@@ -1645,12 +1697,8 @@ export const TranslationTab: FunctionComponent = () => {
   };
   return (
     <div className="flex flex-col gap-2.5 animate-in fade-in duration-200">
-      {captionHint && (
-        <div role="status" className="pointer-events-none fixed bottom-5 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-600/30 bg-[#fff4df] px-3 py-1.5 text-xs text-[#70421e] shadow-sm dark:bg-[#39291e] dark:text-[#f5d6a4]">
-          {captionHint.page
-            ? t('translation.figureOnPage', { label: captionHint.query, page: captionHint.page })
-            : t('translation.figureNotOnPage')}
-        </div>
+      {preview && preview.pdfUri === (activePdfUri ?? undefined) && (
+        <FigurePreview preview={preview} close={() => setPreview(null)} />
       )}
       {targetLanguageNotice && (
         <div className="flex items-start justify-between gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">

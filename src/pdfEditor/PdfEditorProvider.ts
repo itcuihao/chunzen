@@ -4,6 +4,8 @@ import * as path from 'path';
 import type {
   PdfViewerToExtMessage,
   HighlightQuadMap,
+  FigurePreviewRequest,
+  FigurePreviewResult,
   GetPdfHighlightQuadsMessage,
   TranslateParagraphMessage,
   CopyTextMessage,
@@ -731,6 +733,33 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     }
 
     panel.webview.postMessage({ type: 'capture-figure-screenshot' });
+  }
+
+  public async requestFigurePreview(request: FigurePreviewRequest): Promise<FigurePreviewResult> {
+    const panel = request.pdfUri ? this.webviews.get(request.pdfUri) : this.resolveActivePanel();
+    const failure = (reason: string): FigurePreviewResult => ({
+      ...request, type: 'figure-preview-result', ok: false, reason
+    });
+    if (!panel) return failure('unavailable');
+
+    const subscriptions: vscode.Disposable[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await new Promise<FigurePreviewResult>((resolve, reject) => {
+        timer = setTimeout(() => resolve(failure('timeout')), 15000);
+        subscriptions.push(panel.onDidDispose(() => resolve(failure('unavailable'))));
+        subscriptions.push(panel.webview.onDidReceiveMessage((msg: PdfViewerToExtMessage) => {
+          if (msg.type === 'figure-preview-result' && msg.requestId === request.requestId &&
+              msg.pdfUri === request.pdfUri) resolve(msg);
+        }));
+        panel.webview.postMessage(request).then(sent => { if (!sent) resolve(failure('unavailable')); }, reject);
+      });
+    } catch {
+      return failure('unavailable');
+    } finally {
+      clearTimeout(timer);
+      subscriptions.forEach(sub => sub.dispose());
+    }
   }
 
   public async getPdfHighlightQuads(uri: string, requestId: number, highlights: SelectionHighlight[]): Promise<HighlightQuadMap> {

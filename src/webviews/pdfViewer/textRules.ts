@@ -90,8 +90,15 @@ export function splitIntoSentences(text: string): string[] {
     // Common academic abbreviations that should not terminate a sentence.
     .replace(/\bet\s+al\./gi, (m) => m.replaceAll('.', DOT_PLACEHOLDER))
     .replace(/\b(e\.g|i\.e|fig|figs|eq|eqs|ref|refs|no|nos|dr|mr|mrs|ms|prof|inc|vs)\./gi, (m) => m.replaceAll('.', DOT_PLACEHOLDER))
-    // Single-letter initials (e.g. "S.-S. Wang", "A. B. Smith")
-    .replace(/\b([A-Z])\./g, `$1${DOT_PLACEHOLDER}`);
+    // Single-letter initials (e.g. "S.-S. Wang", "A. B. Smith", "Bo O. Zhou"),
+    // avoiding sentence-ending panel/group letters after lowercase words (e.g. "view of E. Scale bar").
+    .replace(/\b([A-Z])\./g, (m, letter: string, offset: number, str: string) => {
+      const before = str.slice(0, offset);
+      const after = str.slice(offset + m.length);
+      if (/^(?:-|\s+[A-Z]\.)/.test(after)) return `${letter}${DOT_PLACEHOLDER}`;
+      if (/\b[a-z]+\s+$/.test(before)) return m;
+      return `${letter}${DOT_PLACEHOLDER}`;
+    });
 
   const results: string[] = [];
   // 英文句末标点需后跟空白/结尾（或紧跟右括号/右方括号后的大写句首，如 "(Figure 2c).Although"、"[33,34].In"），

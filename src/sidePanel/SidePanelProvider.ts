@@ -42,6 +42,8 @@ import {
   type TargetLanguage
 } from '../services/engines/targetLanguages';
 import type {
+  FigurePreviewRequest,
+  FigurePreviewResult,
   AiExplainResultMessage,
   TargetLanguageResultMessage,
   TriageCaptionTranslationState,
@@ -149,6 +151,7 @@ export class SidePanelProvider {
   public onLayoutConfigChanged?: (layoutConfig: LayoutConfig) => Promise<void> | void;
   public onLayoutProfileRequested?: (profile: LayoutProfileId) => void;
   public onJumpToPageRequested?: (request: { pageNumber: number; citationKey?: string; citationText?: string }) => void;
+  public onFigurePreviewRequested?: (request: FigurePreviewRequest) => Promise<FigurePreviewResult>;
   public onFindAndJumpToCaptionRequested?: (query: string) => void;
   /** 目标语言有效值变更时通知 PDF 侧：失效旧页任务并清空所有 viewer 页缓存 */
   public onTargetLanguageChanged?: (snapshot: LanguageSnapshot) => void;
@@ -1522,6 +1525,11 @@ export class SidePanelProvider {
           pageNumber: msg.pageNumber,
           citationKey: msg.citationKey,
           citationText: msg.citationText
+        });
+        break;
+      case 'request-figure-preview':
+        this.postMessage(await this.onFigurePreviewRequested?.(msg) ?? {
+          ...msg, type: 'figure-preview-result', ok: false, reason: 'unavailable'
         });
         break;
       case 'find-and-jump-to-caption':
