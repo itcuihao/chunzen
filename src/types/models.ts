@@ -297,3 +297,65 @@ export type TriageErrorCode =
   | 'not-found'
   | 'save-failed'
   | 'stale';
+
+// ── Module A: Topic tracker & Retraction Watch offline index ──
+
+export type RetractionStatus =
+  | 'retracted'
+  | 'expression-of-concern'
+  | 'corrected'
+  | 'clear'
+  | 'unknown';
+
+export interface RetractionWatchEntry {
+  doi: string;
+  title?: string;
+  journal?: string;
+  status: Exclude<RetractionStatus, 'clear' | 'unknown'>;
+  nature: string;
+  reason?: string;
+  retractionDate?: string;
+  originalPaperDate?: string;
+  recordId?: string;
+}
+
+export interface RetractionIndexMeta {
+  loaded: boolean;
+  entryCount: number;
+  retractedCount: number;
+  concernCount: number;
+  correctedCount: number;
+  updatedAt?: number;
+  sourceName?: string;
+}
+
+export type TopicPaperSource = 'openalex' | 'arxiv' | 'semantic-scholar';
+export type TopicSearchSort = 'newest' | 'cited';
+
+export interface TopicPaper {
+  id: string;
+  sources: TopicPaperSource[];
+  title: string;
+  authors: string[];
+  venue?: string;
+  year?: number;
+  publishedDate?: string;
+  citedByCount?: number;
+  doi?: string;
+  arxivId?: string;
+  url?: string;
+  openAccessPdfUrl?: string;
+  abstract?: string;
+  retractionStatus: RetractionStatus;
+  retractionEntry?: RetractionWatchEntry;
+  pubPeerUrl?: string;
+}
+
+export interface TopicWatchQuery {
+  id: string;
+  query: string;
+  sort: TopicSearchSort;
+  createdAt: number;
+  lastCheckedAt?: number;
+  resultCount?: number;
+}

@@ -116,7 +116,7 @@ const SENSITIVE_HEADER_NAMES = new Set([
   'set-cookie'
 ]);
 
-const SENSITIVE_QUERY_PATTERN = /^(?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature)$/i;
+const SENSITIVE_QUERY_PATTERN = /^(?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature|search|search_query|query)$/i;
 
 export interface FetchRedactionOptions {
   sensitive?: boolean;
@@ -182,7 +182,7 @@ export function redactSensitiveText(value: string, secrets: string[] = []): stri
     out = out.split(secret).join('[REDACTED]');
   }
   out = out.replace(
-    /([?&](?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature)=)[^&\s"'<>]+/gi,
+    /([?&](?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature|search|search_query|query)=)[^&\s"'<>]+/gi,
     '$1[REDACTED]'
   );
   return out;
@@ -191,7 +191,7 @@ export function redactSensitiveText(value: string, secrets: string[] = []): stri
 /** 对 URL 中的敏感查询参数做脱敏（保留主机与路径便于排查） */
 export function redactSensitiveUrl(url: string): string {
   return String(url ?? '').replace(
-    /([?&](?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature)=)[^&#\s]*/gi,
+    /([?&](?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature|search|search_query|query)=)[^&#\s]*/gi,
     '$1[REDACTED]'
   );
 }
@@ -418,11 +418,9 @@ export async function customFetch(url: string, init?: any): Promise<Response> {
 
       const hasNext = index < attempts.length - 1;
       if (hasNext && isLinkFailure(err)) {
-        const logUrl = sensitive ? redactSensitiveUrl(url) : url;
-        const logErr = sensitive
-          ? redactSensitiveText(String(err?.code || err?.message || ''), secrets)
-          : String(err?.code || err?.message);
-        console.warn(`[ChunZen] ${attempt.label}请求失败（${logErr}），尝试${attempts[index + 1].label}: ${logUrl}`);
+        const detail = sensitive ? '' : '（' + String(err?.code || err?.message) + '）';
+        const target = sensitive ? '' : ': ' + url;
+        console.warn(`[ChunZen] ${attempt.label}请求失败${detail}，尝试${attempts[index + 1].label}${target}`);
         continue;
       }
       throw describeFetchError(err, url, { sensitive, secrets });

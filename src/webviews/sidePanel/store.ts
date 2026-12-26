@@ -1,6 +1,21 @@
 import { create } from 'zustand';
 import type { LayoutProfileId, ResolvedLayoutProfileId } from '../pdfViewer/layoutProfiles';
-import type { TranslationHistoryEntry, JournalInfo, GlossaryEntry, SelectionHighlight, CitationDocumentState, LocalBibliographyEntry, PaperTriageRecord, TriageCaption, TriageErrorCode, TriageScanState } from '../../types/models';
+import type {
+  TranslationHistoryEntry,
+  JournalInfo,
+  GlossaryEntry,
+  SelectionHighlight,
+  CitationDocumentState,
+  LocalBibliographyEntry,
+  PaperTriageRecord,
+  TriageCaption,
+  TriageErrorCode,
+  TriageScanState,
+  TopicPaper,
+  TopicSearchSort,
+  TopicWatchQuery,
+  RetractionIndexMeta
+} from '../../types/models';
 import type { AcademicDataConfig, JournalSource, LayoutConfig, MineruConfig, SidePanelDefaultTab, TargetLanguage, UiLanguage, ResolvedUiLanguage } from '../../types/config';
 import { normalizeTargetLanguage } from '../../services/engines/targetLanguages';
 import { normalizeUiLanguage } from '../../services/uiLanguage';
@@ -11,6 +26,7 @@ import type {
   TriageOperationResultMessage,
   TriageCaptionTranslationState,
   SyncPageTextMessage,
+  TopicSearchSourceStatus,
 } from '../../types/messages';
 
 export type PageTextParagraph = SyncPageTextMessage['paragraphs'][number];
@@ -239,6 +255,21 @@ interface PanelState {
   applyTriageOperationResult: (msg: TriageOperationResultMessage) => void;
   clearTriageState: () => void;
   clearTriageLanguageState: () => void;
+  // ── Module A: Topic tracker & Retraction Watch offline index ──
+  topicWatchQueries: TopicWatchQuery[];
+  setTopicWatchQueries: (queries: TopicWatchQuery[]) => void;
+  topicSearchQuery: string;
+  startTopicSearch: (requestId: number, query: string, sort: TopicSearchSort) => void;
+  topicSearchSort: TopicSearchSort;
+  setTopicSearchSort: (sort: TopicSearchSort) => void;
+  topicSearchLoading: boolean;
+  topicSearchRequestId: number;
+  topicSearchPapers: TopicPaper[];
+  topicSearchSources: TopicSearchSourceStatus[];
+  applyTopicSearchResult: (requestId: number, query: string, sort: TopicSearchSort, papers: TopicPaper[], sources: TopicSearchSourceStatus[]) => void;
+  retractionIndexMeta: RetractionIndexMeta;
+  retractionIndexError: string | null;
+  setRetractionIndexStatus: (meta: RetractionIndexMeta, error?: string) => void;
   aiExplainResult: {
     text: string;
     translation?: string;
@@ -647,6 +678,43 @@ export const useStore = create<PanelState>((set) => ({
     triageCaptionTranslations: {},
     triageGenerating: false,
     triageNotice: null,
+  }),
+  topicWatchQueries: [],
+  setTopicWatchQueries: (topicWatchQueries) => set({ topicWatchQueries }),
+  topicSearchQuery: '',
+  startTopicSearch: (topicSearchRequestId, topicSearchQuery, topicSearchSort) => set({
+    topicSearchRequestId, topicSearchQuery, topicSearchSort,
+    topicSearchLoading: true,
+    topicSearchSources: [],
+    topicSearchPapers: []
+  }),
+  topicSearchSort: 'newest',
+  setTopicSearchSort: (topicSearchSort) => set({ topicSearchSort }),
+  topicSearchLoading: false,
+  topicSearchRequestId: 0,
+  topicSearchPapers: [],
+  topicSearchSources: [],
+  applyTopicSearchResult: (requestId, query, sort, papers, sources) => set((state) => {
+    if (requestId !== state.topicSearchRequestId) return state;
+    return {
+      topicSearchQuery: query,
+      topicSearchSort: sort,
+      topicSearchPapers: papers,
+      topicSearchSources: sources,
+      topicSearchLoading: false
+    };
+  }),
+  retractionIndexMeta: {
+    loaded: false,
+    entryCount: 0,
+    retractedCount: 0,
+    concernCount: 0,
+    correctedCount: 0
+  },
+  retractionIndexError: null,
+  setRetractionIndexStatus: (retractionIndexMeta, error) => set({
+    retractionIndexMeta,
+    retractionIndexError: error || null
   }),
   aiExplainResult: null,
   setAiExplainResult: (aiExplainResult) => set({ aiExplainResult }),

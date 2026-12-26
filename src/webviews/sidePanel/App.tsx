@@ -309,6 +309,24 @@ export const App: FunctionComponent = () => {
         setBibliographyEntries(msg.bibliography);
         break;
       }
+      case 'topic-search-result': {
+        useStore.getState().applyTopicSearchResult(
+          msg.requestId,
+          msg.query,
+          msg.sort,
+          msg.papers,
+          msg.sources
+        );
+        break;
+      }
+      case 'topic-watch-state': {
+        useStore.getState().setTopicWatchQueries(msg.queries);
+        break;
+      }
+      case 'retraction-index-status': {
+        useStore.getState().setRetractionIndexStatus(msg.meta, msg.error);
+        break;
+      }
       case 'sync-citations': {
         setCitationState(msg.state);
         break;

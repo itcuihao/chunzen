@@ -1,4 +1,7 @@
-import { stat } from 'fs/promises';
+import { stat, readFile, writeFile, mkdir, rename } from 'fs/promises';
+import * as path from 'path';
+import { MAX_RETRACTION_CSV_BYTES, RetractionWatchService, buildRetractionWatchIndexFromCsv, type RetractionIndexSnapshot } from '../services/retractionWatchService';
+import { TopicTrackerService } from '../services/topicTrackerService';
 import { buildAnnotatedPdfFileName, exportAnnotatedPdf, PdfExportEncryptedError, type HighlightQuadMap } from '../services/pdfAnnotateExportService';
 import type { SelectionHighlight } from '../types/models';
 import { createTranslator } from '../webviews/sidePanel/i18n/dictionary';
@@ -10,6 +13,7 @@ import {
   hasTriageState,
   type ExtToPanelMessage,
   type PanelToExtMessage,
+  type TopicSearchResultMessage,
   type TranslateParagraphMessage,
   type SyncPageTranslationMessage
 } from '../types/messages';
@@ -18,6 +22,7 @@ import {
   CitationWork,
   JournalInfo,
   PaperSkimSource,
+  TopicWatchQuery,
   TriageCaption,
   TriageDecision,
 } from '../types/models';
@@ -186,6 +191,14 @@ export class SidePanelProvider {
   private languageEpoch = 0;
   private displayedExportTask: { uri: string; requestId: number } | null = null;
   private exportRequestSeq = 0;
+  private retractionWatchService = new RetractionWatchService();
+  private retractionIndexLoadPromise: Promise<void> | null = null;
+  private importingRetractionIndex = false;
+  private topicWatchQueue = Promise.resolve();
+  private topicSearchSequence = 0;
+  private lastTopicSearch?: TopicSearchResultMessage;
+  private static readonly TOPIC_WATCH_KEY = 'chunzen.topicWatchQueries.v1';
+  private static readonly RETRACTION_INDEX_FILE = 'retraction-watch-index.json';
 
   constructor(
     context: vscode.ExtensionContext,
@@ -1257,6 +1270,8 @@ export class SidePanelProvider {
 
     this.panel.onDidDispose(() => {
       messageSub.dispose();
+      this.topicSearchSequence++;
+      this.lastTopicSearch = undefined;
       this.panel = undefined;
     });
   }
@@ -1369,6 +1384,111 @@ export class SidePanelProvider {
       case 'extend-bibliography-scan':
         this.onExtendBibliographyScanRequested?.();
         break;
+      case 'topic-search': {
+        const sequence = ++this.topicSearchSequence;
+        await this.ensureRetractionIndexLoaded();
+        const academic = this.configService.getAcademicDataConfig();
+        const tracker = new TopicTrackerService({
+          openalexApiKey: academic.openalexApiKey,
+          semanticScholarApiKey: academic.semanticScholarApiKey,
+          retractionWatch: this.retractionWatchService
+        });
+        const result = await tracker.search(msg.query, msg.sort);
+        if (sequence !== this.topicSearchSequence) break;
+        this.lastTopicSearch = { type: 'topic-search-result', requestId: msg.requestId, ...result };
+        this.postMessage(this.lastTopicSearch);
+        if (result.sources.some(source => source.status === 'ok')) {
+          const norm = result.query.toLowerCase();
+          await this.updateTopicWatches(queries => {
+            const index = queries.findIndex(q => q.query.toLowerCase() === norm);
+            if (index < 0) return;
+            const updated = [...queries];
+            updated[index] = {
+              ...queries[index], lastCheckedAt: Date.now(), resultCount: result.papers.length, sort: result.sort
+            };
+            return updated;
+          });
+        }
+        break;
+      }
+      case 'topic-watch-add': {
+        const trimmed = msg.query.trim();
+        if (!trimmed) break;
+        const norm = trimmed.toLowerCase();
+        const last = this.lastTopicSearch;
+        const checked = msg.resultCount !== undefined && last?.query === trimmed
+          && last.sources.some(source => source.status === 'ok')
+          ? { lastCheckedAt: Date.now(), resultCount: last.papers.length }
+          : {};
+        await this.updateTopicWatches(queries => {
+          const index = queries.findIndex(q => q.query.toLowerCase() === norm);
+          if (index >= 0) {
+            const updated = [...queries];
+            updated[index] = { ...queries[index], sort: msg.sort, ...checked };
+            return updated;
+          }
+          const now = Date.now();
+          return [
+            {
+              id: `tw_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              query: trimmed,
+              sort: msg.sort,
+              createdAt: now,
+              ...checked
+            },
+            ...queries
+          ].slice(0, 30);
+        });
+        break;
+      }
+      case 'topic-watch-remove': {
+        await this.updateTopicWatches(queries => queries.filter(q => q.id !== msg.id));
+        break;
+      }
+      case 'retraction-index-import': {
+        if (this.importingRetractionIndex) break;
+        this.importingRetractionIndex = true;
+        try {
+          await this.ensureRetractionIndexLoaded();
+          const picked = await vscode.window.showOpenDialog({
+            canSelectMany: false,
+            openLabel: '导入 Retraction Watch CSV',
+            filters: { CSV: ['csv'] }
+          });
+          if (!picked?.length) break;
+          const file = picked[0].fsPath;
+          const info = await stat(file);
+          if (!info.isFile()) throw new Error('empty-csv');
+          if (info.size > MAX_RETRACTION_CSV_BYTES) throw new Error('csv-too-large');
+          const snapshot = buildRetractionWatchIndexFromCsv(await readFile(file, 'utf8'), path.basename(file));
+          if (!Object.keys(snapshot.entries).length) throw new Error('empty-csv');
+
+          const storageDir = this.context.globalStorageUri.fsPath;
+          await mkdir(storageDir, { recursive: true });
+          const target = path.join(storageDir, SidePanelProvider.RETRACTION_INDEX_FILE);
+          const temp = target + '.tmp';
+          await writeFile(temp, JSON.stringify(snapshot), 'utf8');
+          await rename(temp, target);
+          this.retractionWatchService.loadSnapshot(snapshot);
+          this.postMessage({ type: 'retraction-index-status', meta: this.retractionWatchService.getMeta() });
+          if (this.lastTopicSearch) {
+            this.lastTopicSearch.papers = this.lastTopicSearch.papers.map(paper => {
+              const { status, entry } = this.retractionWatchService.lookup(paper.doi);
+              return { ...paper, retractionStatus: status, retractionEntry: entry };
+            });
+            this.postMessage(this.lastTopicSearch);
+          }
+        } catch (err) {
+          this.postMessage({
+            type: 'retraction-index-status',
+            meta: this.retractionWatchService.getMeta(),
+            error: redactSensitiveText(err instanceof Error ? err.message : String(err))
+          });
+        } finally {
+          this.importingRetractionIndex = false;
+        }
+        break;
+      }
       case 'open-external-url': {
         const safeUrl = sanitizeHttpsPdfUrl(msg.url);
         if (!safeUrl) {
@@ -1989,6 +2109,45 @@ export class SidePanelProvider {
     this.sessionStore.resetTriageFieldSeqs();
     this.syncSettingsState();
     this.syncDocumentState(this.sessionStore.getActivePdf());
+    this.postMessage({ type: 'topic-watch-state', queries: this.getTopicWatchQueries() });
+    void this.ensureRetractionIndexLoaded().then(() => {
+      this.postMessage({ type: 'retraction-index-status', meta: this.retractionWatchService.getMeta() });
+    });
+  }
+
+  private getTopicWatchQueries(): TopicWatchQuery[] {
+    const raw = this.context.globalState.get<TopicWatchQuery[]>(SidePanelProvider.TOPIC_WATCH_KEY);
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  private updateTopicWatches(
+    mutate: (queries: TopicWatchQuery[]) => TopicWatchQuery[] | undefined
+  ): Promise<void> {
+    const update = this.topicWatchQueue.then(async () => {
+      const queries = mutate(this.getTopicWatchQueries());
+      if (!queries) return;
+      await this.context.globalState.update(SidePanelProvider.TOPIC_WATCH_KEY, queries);
+      this.postMessage({ type: 'topic-watch-state', queries });
+    });
+    // Let the caller handle errors without blocking subsequent updates.
+    this.topicWatchQueue = update.catch(() => undefined);
+    return update;
+  }
+
+  private ensureRetractionIndexLoaded(): Promise<void> {
+    if (!this.retractionIndexLoadPromise) {
+      this.retractionIndexLoadPromise = (async () => {
+        try {
+          const filePath = path.join(this.context.globalStorageUri.fsPath, SidePanelProvider.RETRACTION_INDEX_FILE);
+          const raw = await readFile(filePath, 'utf8');
+          const snapshot = JSON.parse(raw) as RetractionIndexSnapshot;
+          this.retractionWatchService.loadSnapshot(snapshot);
+        } catch {
+          // Index not imported yet — keep status as unloaded/unknown.
+        }
+      })();
+    }
+    return this.retractionIndexLoadPromise;
   }
 
   syncGlossary(): void {

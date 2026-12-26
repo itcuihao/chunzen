@@ -16,6 +16,11 @@ import type {
   TriageDecision,
   TriageErrorCode,
   TriageScanState,
+  TopicPaper,
+  TopicPaperSource,
+  TopicSearchSort,
+  TopicWatchQuery,
+  RetractionIndexMeta,
 } from './models';
 import type { AcademicDataConfig, GeneralSettings, JournalSource, LayoutConfig, MineruConfig, SidePanelDefaultTab, TargetLanguage, UiLanguage, ResolvedUiLanguage, UiLanguageState } from './config';
 
@@ -612,6 +617,9 @@ export type ExtToPanelMessage =
   | LayoutProfileStateMessage
   | TriageStateMessage
   | TriageOperationResultMessage
+  | TopicSearchResultMessage
+  | TopicWatchStateMessage
+  | RetractionIndexStatusMessage
   | { type: 'mineru-status'; status: 'idle' | 'parsing' | 'done' | 'failed'; progress?: number; message?: string; error?: string }
   | { type: 'mineru-complete'; markdown: string }
   | { type: 'cache-size-sync'; size: number }
@@ -811,8 +819,61 @@ export interface TriageRescanRequestMessage {
   pdfUri: string;
 }
 
+export interface TopicSearchRequestMessage {
+  type: 'topic-search';
+  requestId: number;
+  query: string;
+  sort: TopicSearchSort;
+}
+
+export interface TopicWatchAddMessage {
+  type: 'topic-watch-add';
+  query: string;
+  sort: TopicSearchSort;
+  resultCount?: number;
+}
+
+export interface TopicWatchRemoveMessage {
+  type: 'topic-watch-remove';
+  id: string;
+}
+
+export interface RetractionIndexImportMessage {
+  type: 'retraction-index-import';
+}
+
+export interface TopicSearchSourceStatus {
+  source: TopicPaperSource;
+  status: 'ok' | 'skipped' | 'rate-limited' | 'network' | 'timeout';
+  count: number;
+}
+
+export interface TopicSearchResultMessage {
+  type: 'topic-search-result';
+  requestId: number;
+  query: string;
+  sort: TopicSearchSort;
+  papers: TopicPaper[];
+  sources: TopicSearchSourceStatus[];
+}
+
+export interface TopicWatchStateMessage {
+  type: 'topic-watch-state';
+  queries: TopicWatchQuery[];
+}
+
+export interface RetractionIndexStatusMessage {
+  type: 'retraction-index-status';
+  meta: RetractionIndexMeta;
+  error?: string;
+}
+
 export type PanelToExtMessage =
   | FigurePreviewRequest
+  | TopicSearchRequestMessage
+  | TopicWatchAddMessage
+  | TopicWatchRemoveMessage
+  | RetractionIndexImportMessage
   | SetTargetLanguageMessage
   | SetUiLanguageMessage
   | SetLayoutProfileMessage
