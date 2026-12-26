@@ -587,24 +587,42 @@ export const TranslationTab: FunctionComponent = () => {
     [currentPageText?.paragraphs, currentPageText?.translations]
   );
 
-  // Auto-translate on page turn if remembered mode is translation or bilingual.
-  // 记录同一文档/页码/语言下已自动触发过整页翻译的 key，避免全失败时无限自动重试
+  // Auto-translate / auto-resume on page turn if remembered mode is translation, bilingual, or overlay.
+  // 记录同一文档/页码/语言下已自动触发过的 key，避免失败时无限重试；350ms 防抖避免快速滚轮连续误触发。
   const lastAutoTranslateKeyRef = useRef<string | null>(null);
-  // 流式进行中不重触发：首批结果到达前 pageHasTranslations 仍为 false。
+  const lastAutoResumeKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (layoutMode === 'original') {
       lastAutoTranslateKeyRef.current = null;
+      lastAutoResumeKeyRef.current = null;
       return;
     }
     if (!currentPageText) return;
-    if (suppressAutoTranslate || error) return;
-    if ((layoutMode === 'translation' || layoutMode === 'bilingual' || layoutMode === 'overlay') && !pageHasTranslations && !loading && !isStreamingThisPage) {
-      const attemptKey = `${activePdfUri ?? ''}|${currentPageText.pageNumber}|${targetLanguage}|${languageResetToken}`;
+    if (suppressAutoTranslate || error || loading || isStreamingThisPage) return;
+    if (layoutMode !== 'translation' && layoutMode !== 'bilingual' && layoutMode !== 'overlay') return;
+
+    const attemptKey = `${activePdfUri ?? ''}|${currentPageText.pageNumber}|${targetLanguage}|${languageResetToken}`;
+
+    if (!pageHasTranslations) {
       if (lastAutoTranslateKeyRef.current === attemptKey) return;
-      lastAutoTranslateKeyRef.current = attemptKey;
-      handleTranslatePage();
+      const timer = setTimeout(() => {
+        if (lastAutoTranslateKeyRef.current === attemptKey) return;
+        lastAutoTranslateKeyRef.current = attemptKey;
+        handleTranslatePage();
+      }, 350);
+      return () => clearTimeout(timer);
     }
-  }, [activePdfUri, currentPageText?.pageNumber, layoutMode, pageHasTranslations, isStreamingThisPage, suppressAutoTranslate, error, targetLanguage, languageResetToken]);
+
+    // 回到因快速翻页被中断、仅部分翻译完成的页面时，自动补译剩余段落（每页仅自动续译一次）
+    if (missingParagraphs.length > 0 && lastAutoResumeKeyRef.current !== attemptKey) {
+      const timer = setTimeout(() => {
+        if (lastAutoResumeKeyRef.current === attemptKey) return;
+        lastAutoResumeKeyRef.current = attemptKey;
+        handleTranslateMissing();
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+  }, [activePdfUri, currentPageText?.pageNumber, layoutMode, pageHasTranslations, missingParagraphs.length, isStreamingThisPage, loading, suppressAutoTranslate, error, targetLanguage, languageResetToken]);
 
   // ── 字符级打字机流式 ──
   // 后端按块/段翻译；前端把流式期间到达的译文按字符逐步放出（占位符整体放出）。

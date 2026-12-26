@@ -7,17 +7,19 @@
  */
 import type { Paragraph } from './textLayer';
 import type { SelectionHighlight } from '../../types/models';
-import { classifyParagraphs, splitTextByHighlightLayers } from '../sidePanel/textProcessing';
+import { classifyParagraphs, splitTableCells, splitTextByHighlightLayers } from '../sidePanel/textProcessing';
 import {
   getParagraphColumnIndex,
   groupParagraphsIntoBlocks,
   type AnnotatedPara
 } from '../sidePanel/paragraphLayout';
 
+import type { MessageKey, MessageParams } from '../sidePanel/i18n/dictionary';
+
 export interface ReflowViewCallbacks {
   postMessage: (msg: unknown) => void;
   onParagraphHover: (paragraphId: string | null, scroll: boolean) => void;
-  getTranslate: () => (key: any, params?: any) => string;
+  getTranslate: () => (key: MessageKey, params?: MessageParams) => string;
 }
 
 export interface ReflowAiResult {
@@ -136,9 +138,9 @@ export class ReflowView {
 
   public render(): void {
     const visibleParas = this.paragraphs.filter((p) => {
-      if (p.lineMarker) return false;
-      // 保留所有带图片/表格截图的区块（即使图块本身无 caption 文本）
+      // 保留所有带图片/表格截图的区块（包括 lineMarker: 'figure-image' / 'table-image'）
       if (p.imageDataUrl) return true;
+      if (p.lineMarker) return false;
       if (p.skipped) return false;
       if (p.blockType === 'header') return false;
       return Boolean(p.text && p.text.trim());
@@ -152,6 +154,18 @@ export class ReflowView {
         blockType: p.blockType
       }))
     );
+
+    // 计算当前页正文中位字号，用于按真实 PDF 字号比例还原层级
+    const bodyFontSizes = visibleParas
+      .filter((p, i) => !p.imageDataUrl && roles[i] === 'body' && Number.isFinite(p.fontSize) && p.fontSize > 0)
+      .map((p) => p.fontSize)
+      .sort((a, b) => a - b);
+    const allFontSizes = visibleParas
+      .filter((p) => !p.imageDataUrl && Number.isFinite(p.fontSize) && p.fontSize > 0)
+      .map((p) => p.fontSize)
+      .sort((a, b) => a - b);
+    const medianFrom = (arr: number[]) => arr.length > 0 ? arr[Math.floor(arr.length / 2)] : 0;
+    const baseFontSize = medianFrom(bodyFontSizes) || medianFrom(allFontSizes) || 10;
 
     const pageHighlights = this.highlights.filter((h) => h.pageNumber === this.pageNumber);
 
@@ -167,7 +181,7 @@ export class ReflowView {
     if (visibleParas.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'reflow-empty';
-      empty.textContent = this.cb.getTranslate()('translation.empty.desc');
+      empty.textContent = this.cb.getTranslate()('translation.noText.desc');
       sheet.appendChild(empty);
       this.container.appendChild(sheet);
       return;
@@ -195,6 +209,21 @@ export class ReflowView {
       el.dataset.paragraphId = para.id;
       if (para.id === this.activeParagraphId) {
         el.classList.add('active');
+      }
+
+      // 按 PDF 原始字号比例与粗体属性还原层级
+      if (!para.imageDataUrl && Number.isFinite(para.fontSize) && para.fontSize > 0 && baseFontSize > 0) {
+        const rawRatio = para.fontSize / baseFontSize;
+        const clampedRatio =
+          role === 'title'
+            ? Math.max(1.2, Math.min(1.95, rawRatio))
+            : role === 'heading'
+              ? Math.max(0.98, Math.min(1.38, rawRatio))
+              : Math.max(0.82, Math.min(1.22, rawRatio));
+        el.style.fontSize = `calc(${(13 * clampedRatio).toFixed(2)}px * var(--reflow-scale))`;
+      }
+      if (para.bold && !para.imageDataUrl && para.blockType !== 'authors' && (para.text || '').length < 180) {
+        el.style.fontWeight = '700';
       }
 
       if (para.imageDataUrl) {
@@ -253,6 +282,88 @@ export class ReflowView {
       return el;
     };
 
+    const renderParaList = (parent: HTMLElement, list: AnnotatedPara[]): void => {
+      let i = 0;
+      while (i < list.length) {
+        const cur = list[i];
+        const rawCur = paraById.get(cur.id);
+        // 连续的纯文本表格行聚合为学术三线表（Booktabs 风格）
+        if (rawCur && rawCur.blockType === 'table' && !rawCur.imageDataUrl) {
+          const tableGroup: Paragraph[] = [];
+          while (i < list.length) {
+            const candidate = paraById.get(list[i].id);
+            if (candidate && candidate.blockType === 'table' && !candidate.imageDataUrl) {
+              tableGroup.push(candidate);
+              i += 1;
+            } else {
+              break;
+            }
+          }
+          const rows = tableGroup
+            .map((tp) => ({ para: tp, cells: splitTableCells(tp.text) }))
+            .filter((r) => r.cells.length > 0);
+          const maxCols = Math.max(0, ...rows.map((r) => r.cells.length));
+          if (rows.length >= 2 && maxCols >= 2) {
+            const wrap = document.createElement('div');
+            wrap.className = 'reflow-table-wrap';
+            const table = document.createElement('table');
+            table.className = 'reflow-table';
+            const thead = document.createElement('thead');
+            const headTr = document.createElement('tr');
+            headTr.dataset.paragraphId = rows[0].para.id;
+            for (let c = 0; c < maxCols; c++) {
+              const th = document.createElement('th');
+              th.innerHTML = this.buildHighlightedHtml(rows[0].cells[c] || '', rows[0].para.id, pageHighlights);
+              headTr.appendChild(th);
+            }
+            thead.appendChild(headTr);
+            table.appendChild(thead);
+
+            const tbody = document.createElement('tbody');
+            for (let r = 1; r < rows.length; r++) {
+              const tr = document.createElement('tr');
+              tr.dataset.paragraphId = rows[r].para.id;
+              for (let c = 0; c < maxCols; c++) {
+                const td = document.createElement('td');
+                td.innerHTML = this.buildHighlightedHtml(rows[r].cells[c] || '', rows[r].para.id, pageHighlights);
+                tr.appendChild(td);
+              }
+              tbody.appendChild(tr);
+            }
+            table.appendChild(tbody);
+            wrap.appendChild(table);
+            parent.appendChild(wrap);
+            continue;
+          }
+          for (const tp of tableGroup) {
+            const aPara = list.find((item) => item.id === tp.id);
+            if (aPara) parent.appendChild(renderParaNode(aPara));
+          }
+          continue;
+        }
+        parent.appendChild(renderParaNode(cur));
+        i += 1;
+      }
+    };
+
+    const computeColumnTemplate = (perColumn: AnnotatedPara[][]): string => {
+      const spans = perColumn.map((colParas) => {
+        const raw = colParas
+          .map((ap) => paraById.get(ap.id))
+          .filter((p): p is Paragraph => Boolean(p && Number.isFinite(p.width) && p.width > 0));
+        if (raw.length === 0) return 0;
+        const widths = raw.map((p) => p.width).sort((a, b) => a - b);
+        return widths[Math.floor(widths.length * 0.75)];
+      });
+      const valid = spans.filter((w) => w > 0);
+      if (valid.length < perColumn.length) {
+        return `repeat(${perColumn.length}, minmax(0, 1fr))`;
+      }
+      const avg = valid.reduce((a, b) => a + b, 0) / valid.length;
+      const ratios = spans.map((w) => Math.max(0.55, Math.min(2.2, w / avg)));
+      return ratios.map((r) => `${r.toFixed(2)}fr`).join(' ');
+    };
+
     const hasColumnHints = annotated.some(
       (p) => (p.columnIndex !== undefined && p.columnIndex >= 0) || p.section === 'left' || p.section === 'right'
     );
@@ -263,34 +374,28 @@ export class ReflowView {
         if (block.type === 'single') {
           const singleWrap = document.createElement('div');
           singleWrap.className = 'reflow-block-single';
-          for (const aPara of block.paragraphs) {
-            singleWrap.appendChild(renderParaNode(aPara));
-          }
+          renderParaList(singleWrap, block.paragraphs);
           sheet.appendChild(singleWrap);
         } else {
-          const grid = document.createElement('div');
-          grid.className = 'reflow-grid';
-          grid.style.gridTemplateColumns = `repeat(${this.columnsCount}, minmax(0, 1fr))`;
           const perColumn: AnnotatedPara[][] = Array.from({ length: this.columnsCount }, () => []);
           for (const aPara of block.paragraphs) {
             const col = getParagraphColumnIndex(aPara, this.columnsCount);
             if (col >= 0 && col < this.columnsCount) perColumn[col].push(aPara);
           }
+          const grid = document.createElement('div');
+          grid.className = 'reflow-grid';
+          grid.style.gridTemplateColumns = computeColumnTemplate(perColumn);
           perColumn.forEach((colParas, colIdx) => {
             const colEl = document.createElement('div');
             colEl.className = colIdx > 0 ? 'reflow-col reflow-col-divider' : 'reflow-col';
-            for (const aPara of colParas) {
-              colEl.appendChild(renderParaNode(aPara));
-            }
+            renderParaList(colEl, colParas);
             grid.appendChild(colEl);
           });
           sheet.appendChild(grid);
         }
       }
     } else {
-      for (const aPara of annotated) {
-        sheet.appendChild(renderParaNode(aPara));
-      }
+      renderParaList(sheet, annotated);
     }
 
     this.container.appendChild(sheet);
@@ -447,7 +552,7 @@ export class ReflowView {
       })
     );
     el.appendChild(
-      makeBtn(t('selection.aiExplain'), () => {
+      makeBtn(t('selection.explain'), () => {
         const text = this.selectionText;
         this.removeBubble();
         window.getSelection()?.removeAllRanges();
@@ -616,7 +721,7 @@ export class ReflowView {
     textarea.className = 'reflow-drawer-input';
     textarea.rows = 3;
     textarea.value = target.note;
-    textarea.placeholder = t('note.placeholder');
+    textarea.placeholder = t('inlineNote.placeholder');
     drawer.appendChild(textarea);
 
     const footer = document.createElement('div');
@@ -634,7 +739,7 @@ export class ReflowView {
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.className = 'reflow-bar-btn primary';
-    saveBtn.textContent = t('common.save');
+    saveBtn.textContent = t('inlineNote.save');
     saveBtn.addEventListener('click', () => {
       const trimmed = textarea.value.trim();
       if (!trimmed && target.color === 'none') {

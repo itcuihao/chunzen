@@ -1135,3 +1135,40 @@ html body.theme-dark .reflow-note-badge {
 .reflow-ai-error {
   color: #fca5a5;
 }
+
+/* ── 学术三线表（Booktabs 风格） ── */
+.reflow-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 10px 0 14px;
+}
+
+.reflow-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: Georgia, 'Noto Serif SC', serif;
+  font-size: calc(11.5px * var(--reflow-scale));
+  line-height: 1.45;
+  border-top: 1.5px solid var(--text);
+  border-bottom: 1.5px solid var(--text);
+}
+
+.reflow-table thead tr {
+  border-bottom: 1px solid var(--text);
+}
+
+.reflow-table th,
+.reflow-table td {
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+  user-select: text;
+}
+
+.reflow-table th {
+  font-weight: 700;
+}
+
+.reflow-table tbody tr + tr td {
+  border-top: 1px solid rgba(139, 128, 114, 0.16);
+}
