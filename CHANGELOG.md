@@ -4,6 +4,11 @@
 
 ---
 
+## [Unreleased]
+
+- 新增匿名使用统计，记录从扩展激活到首次翻译成功的流程。遵循 VS Code 遥测设置，可通过首次提示或 `chunzen.telemetry.enabled` 关闭。详见[隐私说明](PRIVACY.md)。
+- Added opt-out usage statistics for the activation and translation funnel, a Cloudflare Worker and a bilingual [privacy policy](PRIVACY.md).
+
 ## [0.2.0] - 2026-12-25
 
 ### 安全与合规升级 (Security & Compliance)

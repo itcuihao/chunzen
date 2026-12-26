@@ -1,4 +1,5 @@
 {
+  "chunzen.config.telemetry.description": "仅在 VS Code 允许使用情况遥测时发送匿名使用统计。不含文档内容、API 密钥或端点地址。",
   "chunzen.displayName": "春蝉 — 学术论文沉浸式阅读",
   "chunzen.description": "春蝉 — 在 VSCode 中沉浸式阅读学术 PDF，支持整页双语对照翻译、选中文字 AI 释义、期刊信息查询（IF、中科院分区）",
   "chunzen.pdfViewer.displayName": "春蝉 PDF 阅读器",

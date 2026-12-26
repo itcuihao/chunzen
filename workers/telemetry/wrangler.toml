@@ -1,0 +1,11 @@
+name = "chunzen-telemetry"
+main = "index.ts"
+compatibility_date = "2025-04-01"
+# account_id = "REPLACE_WITH_YOUR_ACCOUNT_ID"
+
+[observability]
+enabled = false
+
+[[analytics_engine_datasets]]
+binding = "EVENTS"
+dataset = "chunzen_events"

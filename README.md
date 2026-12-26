@@ -33,7 +33,7 @@
 - **Layout-aware streaming bilingual translation** — ChunZen extracts the PDF text layer, detects columns, headings, captions, tables and references, then streams a sentence-aligned translation into the side panel with a character-level typewriter reveal. Switch between source only, translation only, and bilingual side-by-side views, with two-way hover highlighting between the PDF and the translated paragraphs.
 - **Contextual AI explanations and terminology management** — Select any word, phrase or sentence in the translation panel to get an AI explanation (translation first, then meaning and background), highlight it, attach a note, or save it as a glossary term. A built-in glossary ships with 59 built-in academic terms across AI/CS, biomedicine, chemistry, physics and general academia, with CSV/TSV/TXT/JSON import.
 - **Journal metrics lookup** — ChunZen extracts the DOI/ISSN from the first page, queries journal data sources, and displays the impact factor, CAS ranking, JCR quartile, early-warning status, self-citation rate and more in the Journal tab.
-- **Bring-Your-Own-Key (BYOK) privacy** — There is no vendor-hosted backend. Your API keys stay in your local VS Code settings, and requests go directly from your machine to the endpoint you configure. Works with any OpenAI-compatible provider, including xAI Grok via the xAI API.
+- **Bring-Your-Own-Key (BYOK) privacy** — Model requests and API keys go directly to your configured provider. Works with any OpenAI-compatible provider, including xAI Grok via the xAI API.
 
 ## Quick Start
 
@@ -114,9 +114,9 @@ VS Code Extension Host
 
 ## Privacy & Data Flow
 
-ChunZen does not operate any backend server and does not collect telemetry or usage analytics.
+ChunZen collects anonymous, opt-out usage statistics when VS Code allows usage telemetry. Disable `chunzen.telemetry.enabled` or set `telemetry.telemetryLevel` to `off`. See the [privacy policy](PRIVACY.md) for events, fields and retention.
 
-- **API keys** are stored only in your local VS Code settings. They are never logged, never posted to the side panel, and never included in error messages.
+- **API keys** use VS Code SecretStorage when available and are excluded from telemetry.
 - **During translation and AI explanation**, the text of the PDF you are reading is sent directly from your machine to the model endpoint you configured (for example, `https://api.x.ai/v1`), using the API key you entered for that profile.
 - **During journal lookup**, when the feature is enabled, the DOI/ISSN extracted from the PDF is first sent to the CrossRef API (falling back to the OpenAlex API on failure) to resolve paper and journal metadata; the resulting journal name/ISSN is then sent to AbleSci (`ablesci`, the default) or LetPub, with automatic failover between the two.
 - **Local data** such as translation cache, history, glossary, highlights and notes is kept in VS Code local storage and on your disk; nothing is uploaded to the author.
@@ -126,7 +126,7 @@ If you use a relay or custom endpoint, that third party receives the same reques
 ## FAQ
 
 **Where are my API keys stored? Are they safe?**
-Keys are stored in your local VS Code settings and are only sent to the Base URL you configured for that profile. ChunZen refuses to send a request when the key, Base URL or model is missing or invalid, and it never has a hard-coded fallback endpoint. Keys are never printed in logs, panel messages or error output. Remember that VS Code settings sync may sync settings across machines if you enabled it.
+Keys use VS Code SecretStorage when available and are only sent to the Base URL you configured for that profile. ChunZen refuses to send a request when the key, Base URL or model is missing or invalid, and it never has a hard-coded fallback endpoint. If credential migration reports conflicts, check for legacy plaintext settings before enabling Settings Sync.
 
 **Can ChunZen work offline?**
 Reading PDFs works offline: PDF.js, its worker, CMaps and standard fonts are bundled with the extension, so no CDN is contacted. Translation, AI explanations, model fetching and journal lookup require network access to your configured provider (or journal data source).
@@ -135,7 +135,7 @@ Reading PDFs works offline: PDF.js, its worker, CMaps and standard fonts are bun
 Any OpenAI-compatible `chat/completions` endpoint, including xAI Grok, OpenAI, OpenRouter, DeepSeek, BigModel (Zhipu), SiliconFlow and self-hosted or relay services, plus Baidu Translate and a custom HTTP endpoint. Only the OpenAI-compatible chat-completions format is supported for LLM engines; Anthropic's native message format is not.
 
 **What data leaves my machine?**
-Only what is needed for the feature you invoke: PDF text sent to your configured model endpoint for translation or AI explanation, and the extracted DOI/ISSN sent to CrossRef (or OpenAlex as a fallback) for metadata resolution followed by the journal data source (AbleSci or LetPub) when journal lookup is enabled. There is no author-operated server.
+Feature requests include PDF text sent to your configured model endpoint for translation or AI explanation, and the extracted DOI/ISSN sent to CrossRef (or OpenAlex as a fallback) for metadata resolution followed by the journal data source (AbleSci or LetPub) when journal lookup is enabled. Optional [anonymous usage statistics](PRIVACY.md) exclude documents, identifiers such as DOIs, credentials and provider URLs.
 
 **A request fails with "fetch failed" or times out. How do I troubleshoot?**
 1. Check the Base URL and API key, then click **Test This Profile** — the error card shows the actual URL attempted, the HTTP status and a hint.

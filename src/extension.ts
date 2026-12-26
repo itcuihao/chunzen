@@ -1,3 +1,4 @@
+import { initTelemetry, track, disposeTelemetry } from './telemetry';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { PdfEditorProvider } from './pdfEditor/PdfEditorProvider';
@@ -17,6 +18,8 @@ let activeJournalService: JournalService | undefined;
 let activeTranslationService: TranslationService | undefined;
 
 export async function activate(context: vscode.ExtensionContext) {
+  initTelemetry(context);
+  track('activate');
   const outputChannel = vscode.window.createOutputChannel('春蝉 ChunZen');
   initLogger(outputChannel);
   context.subscriptions.push(outputChannel);
@@ -276,6 +279,7 @@ export async function activate(context: vscode.ExtensionContext) {
 export async function deactivate(): Promise<void> {
   console.log('春蝉插件已停用');
   await Promise.all([
+    disposeTelemetry(),
     activeJournalService?.flush(),
     activeTranslationService?.flushCache()
   ]);

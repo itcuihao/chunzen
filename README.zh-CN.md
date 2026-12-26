@@ -184,9 +184,9 @@
 
 ## 隐私与数据流向
 
-春蝉不运营任何作者自建后端，也不收集遥测或使用统计。
+仅当 VS Code 允许使用情况遥测时，春蝉才收集匿名使用统计。关闭 `chunzen.telemetry.enabled` 或将 `telemetry.telemetryLevel` 设为 `off` 即可退出。事件、字段与保留期限详见[隐私说明](PRIVACY.md#中文)。
 
-- **API Key** 仅保存在用户本地的 VS Code 设置中，不会写入日志、不会回传到界面，也不会出现在错误信息里。
+- **API Key** 优先使用 VS Code SecretStorage 保存，遥测不含密钥、服务地址或文档内容。
 - **翻译与 AI 释义** 时，当前阅读的 PDF 文本会直接从本机发送到用户配置的模型端点（例如 `https://api.x.ai/v1`）。
 - **启用期刊查询** 时，从 PDF 中提取到的 DOI/ISSN 会先发往 CrossRef API（失败时回退 OpenAlex API）解析论文与期刊元数据，再将期刊名/ISSN 发送给第三方期刊数据源（默认科研通 AbleSci，可选 LetPub，两者自动故障转移）。
 - **翻译缓存、历史、术语表、高亮与笔记** 等本地数据保存在 VS Code 本地存储与磁盘中，不会上传给作者。
