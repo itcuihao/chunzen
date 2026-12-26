@@ -8,6 +8,11 @@
 import type { Paragraph } from './textLayer';
 import type { SelectionHighlight } from '../../types/models';
 import { classifyParagraphs, splitTextByHighlightLayers } from '../sidePanel/textProcessing';
+import {
+  getParagraphColumnIndex,
+  groupParagraphsIntoBlocks,
+  type AnnotatedPara
+} from '../sidePanel/paragraphLayout';
 
 export interface ReflowViewCallbacks {
   postMessage: (msg: unknown) => void;
@@ -35,7 +40,17 @@ function escapeHtml(text: string): string {
 /** Allow only safe inline academic formatting tags (`<i>`, `<sup>`, `<sub>`). */
 function sanitizeInlineAcademicHtml(raw: string): string {
   const escaped = escapeHtml(raw);
-  return escaped.replace(/&lt;(\/?)(i|sup|sub)&gt;/gi, '<$1$2>');
+  return escaped
+    .replace(/&lt;(\/?)(i|sup|sub)&gt;/gi, '<$1$2>')
+    // 高亮正文中的学术引文与图表引用，视觉与右侧原版保持一致
+    .replace(
+      /(\b(?:Figure|Fig\.|Table)\s*(?:S\d+|\d+)(?:\s*[a-zA-Z])?\b|\[\d+(?:\s*[-–,]\s*\d+)*\])/gi,
+      '<span class="reflow-cite-link">$1</span>'
+    )
+    .replace(
+      /(\((?:[A-Z][a-zA-Z-]+(?:\s+(?:et\s+al\.?|and\s+[A-Z][a-zA-Z-]+))?,\s*\d{4}[a-z]?(?:;\s*)?)+\))/g,
+      '<span class="reflow-cite-link">$1</span>'
+    );
 }
 
 export class ReflowView {
@@ -43,6 +58,7 @@ export class ReflowView {
   private cb: ReflowViewCallbacks;
   private pageNumber = 1;
   private paragraphs: Paragraph[] = [];
+  private columnsCount = 1;
   private highlights: SelectionHighlight[] = [];
   private activeParagraphId: string | null = null;
   private fontScale = 1;
@@ -70,10 +86,11 @@ export class ReflowView {
     this.bindGlobalEvents();
   }
 
-  public setData(pageNumber: number, paragraphs: Paragraph[]): void {
+  public setData(pageNumber: number, paragraphs: Paragraph[], columnsCount = 1): void {
     const pageChanged = this.pageNumber !== pageNumber;
     this.pageNumber = pageNumber;
     this.paragraphs = paragraphs;
+    this.columnsCount = Math.max(1, columnsCount);
     if (pageChanged) {
       this.closeTransientUi();
     }
@@ -119,7 +136,10 @@ export class ReflowView {
 
   public render(): void {
     const visibleParas = this.paragraphs.filter((p) => {
-      if (p.skipped || p.lineMarker) return false;
+      if (p.lineMarker) return false;
+      // 保留所有带图片/表格截图的区块（即使图块本身无 caption 文本）
+      if (p.imageDataUrl) return true;
+      if (p.skipped) return false;
       if (p.blockType === 'header') return false;
       return Boolean(p.text && p.text.trim());
     });
@@ -153,8 +173,23 @@ export class ReflowView {
       return;
     }
 
-    visibleParas.forEach((para, idx) => {
-      const role = roles[idx] || 'body';
+    const annotated: AnnotatedPara[] = visibleParas.map((p, idx) => ({
+      id: p.id,
+      text: p.text,
+      section: p.section,
+      columnIndex: p.columnIndex,
+      fontSize: p.fontSize,
+      blockType: p.blockType,
+      skipped: p.skipped,
+      lineMarker: p.lineMarker,
+      imageDataUrl: p.imageDataUrl,
+      role: roles[idx] || 'body'
+    }));
+
+    const paraById = new Map(visibleParas.map((p) => [p.id, p]));
+    const renderParaNode = (aPara: AnnotatedPara): HTMLElement => {
+      const para = paraById.get(aPara.id)!;
+      const role = aPara.role || 'body';
       const el = document.createElement('div');
       el.className = `reflow-para reflow-role-${role}`;
       el.dataset.paragraphId = para.id;
@@ -215,9 +250,48 @@ export class ReflowView {
         }
         this.cb.onParagraphHover(para.id, true);
       });
+      return el;
+    };
 
-      sheet.appendChild(el);
-    });
+    const hasColumnHints = annotated.some(
+      (p) => (p.columnIndex !== undefined && p.columnIndex >= 0) || p.section === 'left' || p.section === 'right'
+    );
+
+    if (this.columnsCount > 1 && hasColumnHints) {
+      const blocks = groupParagraphsIntoBlocks(annotated, this.columnsCount);
+      for (const block of blocks) {
+        if (block.type === 'single') {
+          const singleWrap = document.createElement('div');
+          singleWrap.className = 'reflow-block-single';
+          for (const aPara of block.paragraphs) {
+            singleWrap.appendChild(renderParaNode(aPara));
+          }
+          sheet.appendChild(singleWrap);
+        } else {
+          const grid = document.createElement('div');
+          grid.className = 'reflow-grid';
+          grid.style.gridTemplateColumns = `repeat(${this.columnsCount}, minmax(0, 1fr))`;
+          const perColumn: AnnotatedPara[][] = Array.from({ length: this.columnsCount }, () => []);
+          for (const aPara of block.paragraphs) {
+            const col = getParagraphColumnIndex(aPara, this.columnsCount);
+            if (col >= 0 && col < this.columnsCount) perColumn[col].push(aPara);
+          }
+          perColumn.forEach((colParas, colIdx) => {
+            const colEl = document.createElement('div');
+            colEl.className = colIdx > 0 ? 'reflow-col reflow-col-divider' : 'reflow-col';
+            for (const aPara of colParas) {
+              colEl.appendChild(renderParaNode(aPara));
+            }
+            grid.appendChild(colEl);
+          });
+          sheet.appendChild(grid);
+        }
+      }
+    } else {
+      for (const aPara of annotated) {
+        sheet.appendChild(renderParaNode(aPara));
+      }
+    }
 
     this.container.appendChild(sheet);
     if (this.editingTarget) this.renderNoteDrawer();

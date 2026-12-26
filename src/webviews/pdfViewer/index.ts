@@ -136,6 +136,7 @@ function applyTheme(t: 'auto' | 'dark' | 'light') {
 
 // Translation states
 let currentParagraphs: Paragraph[] = [];
+let currentColumnsCount = 1;
 let currentLanguageEpoch = 0;
 let currentTargetLanguage = 'zh-CN';
 const pageTranslationsCache = new Map<number, Record<string, string>>();
@@ -185,7 +186,7 @@ function setLeftViewMode(mode: 'pdf' | 'reflow'): void {
   reflowContainer?.classList.toggle('hidden', mode !== 'reflow');
   if (mode === 'reflow' && reflowView) {
     reflowView.setFontScale(scale / 1.2);
-    reflowView.setData(currentPage, currentParagraphs);
+    reflowView.setData(currentPage, currentParagraphs, currentColumnsCount);
   }
 }
 
@@ -380,6 +381,7 @@ async function renderCurrentPage() {
   injectTableImageFallback(newParagraphs, viewport, renderedRichContent.horizontalRules, scaledVectorRects, renderedRichContent.items);
 
   currentParagraphs = newParagraphs;
+  currentColumnsCount = columnsCount;
   activeHoverParagraphId = null;
   hideParagraphHoverOverlay();
   clearPdfCitationHoverTimer();
@@ -394,7 +396,7 @@ async function renderCurrentPage() {
 
   if (reflowView && renderedPage === currentPage) {
     reflowView.setFontScale(scale / 1.2);
-    reflowView.setData(renderedPage, newParagraphs);
+    reflowView.setData(renderedPage, newParagraphs, columnsCount);
   }
 
   // Send page text loaded message to extension host
@@ -1527,47 +1529,53 @@ document.addEventListener('keydown', e => {
 let lastWheelPageTurnTime = 0;
 let accumulatedWheelDelta = 0;
 
-container.addEventListener('wheel', (e) => {
-  const isAtBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 5;
-  const isAtTop = container.scrollTop <= 5;
+function attachWheelPageTurn(target: HTMLElement | null): void {
+  if (!target) return;
+  target.addEventListener('wheel', (e) => {
+    const isAtBottom = target.scrollTop + target.clientHeight >= target.scrollHeight - 5;
+    const isAtTop = target.scrollTop <= 5;
 
-  const now = Date.now();
-  const cooldown = 800; // 800ms cooldown
+    const now = Date.now();
+    const cooldown = 800; // 800ms cooldown
 
-  if (e.deltaY > 0) { // Scroll down
-    if (isAtBottom) {
-      if (now - lastWheelPageTurnTime < cooldown) {
-        e.preventDefault();
-        return;
-      }
-      accumulatedWheelDelta += e.deltaY;
-      if (accumulatedWheelDelta >= 120) {
+    if (e.deltaY > 0) { // Scroll down
+      if (isAtBottom) {
+        if (now - lastWheelPageTurnTime < cooldown) {
+          e.preventDefault();
+          return;
+        }
+        accumulatedWheelDelta += e.deltaY;
+        if (accumulatedWheelDelta >= 120) {
+          accumulatedWheelDelta = 0;
+          lastWheelPageTurnTime = now;
+          goToPage(currentPage + 1, 'top');
+          e.preventDefault();
+        }
+      } else {
         accumulatedWheelDelta = 0;
-        lastWheelPageTurnTime = now;
-        goToPage(currentPage + 1, 'top');
-        e.preventDefault();
       }
-    } else {
-      accumulatedWheelDelta = 0;
-    }
-  } else if (e.deltaY < 0) { // Scroll up
-    if (isAtTop) {
-      if (now - lastWheelPageTurnTime < cooldown) {
-        e.preventDefault();
-        return;
-      }
-      accumulatedWheelDelta += e.deltaY;
-      if (accumulatedWheelDelta <= -120) {
+    } else if (e.deltaY < 0) { // Scroll up
+      if (isAtTop) {
+        if (now - lastWheelPageTurnTime < cooldown) {
+          e.preventDefault();
+          return;
+        }
+        accumulatedWheelDelta += e.deltaY;
+        if (accumulatedWheelDelta <= -120) {
+          accumulatedWheelDelta = 0;
+          lastWheelPageTurnTime = now;
+          goToPage(currentPage - 1, 'bottom');
+          e.preventDefault();
+        }
+      } else {
         accumulatedWheelDelta = 0;
-        lastWheelPageTurnTime = now;
-        goToPage(currentPage - 1, 'bottom');
-        e.preventDefault();
       }
-    } else {
-      accumulatedWheelDelta = 0;
     }
-  }
-}, { passive: false });
+  }, { passive: false });
+}
+
+attachWheelPageTurn(container);
+attachWheelPageTurn(reflowContainer);
 
 interface CitationJumpTarget {
   key?: string;
@@ -1675,15 +1683,16 @@ async function goToPage(n: number, scrollPosition?: 'top' | 'bottom' | 'keep', c
     if (n === 1) await extractMetaFromFirstPage();
 
     // Handle scroll positioning on page transition
+    const activeScroller = leftViewMode === 'reflow' && reflowContainer ? reflowContainer : container;
     if (scrollPosition === 'top') {
-      container.scrollTop = 0;
+      activeScroller.scrollTop = 0;
     } else if (scrollPosition === 'bottom') {
-      container.scrollTop = container.scrollHeight;
+      activeScroller.scrollTop = activeScroller.scrollHeight;
     } else if (!scrollPosition) {
       if (n > oldPage) {
-        container.scrollTop = 0;
+        activeScroller.scrollTop = 0;
       } else if (n < oldPage) {
-        container.scrollTop = container.scrollHeight;
+        activeScroller.scrollTop = activeScroller.scrollHeight;
       }
     }
   }
