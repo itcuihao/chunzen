@@ -108,6 +108,11 @@ export function compileHighlightsOnlyMarkdown(input: Extras) {
   return { markdown: render(input, pages), count, isEmpty: count === 0 };
 }
 
+export function toUntitledPath(fileName: string, copy = 1) {
+  const path = fileName.startsWith('/') ? fileName : '/' + fileName;
+  return copy === 1 ? path : path.slice(0, -3) + ` (${copy}).md`;
+}
+
 export function buildExportFileName(rawName: string | undefined, fallbackTitle: string, suffix = '') {
   const clean = (value: string) => value.replace(/[<>:"/\\|?*\p{Cc}]+/gu, '_')
     .trim().replace(/[. ]+$/, '').replace(/(?:\.(?:md|pdf))+$/i, '').trim();

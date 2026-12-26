@@ -1282,3 +1282,22 @@ html body.theme-light .border-dashed.border-border {
   overflow-y: hidden;
   padding: 8px 0;
 }
+
+.cz-thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  .cz-thin-scroll {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  .cz-thin-scroll::-webkit-scrollbar { width: 5px; }
+  .cz-thin-scroll::-webkit-scrollbar-track { background: transparent; }
+  .cz-thin-scroll::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 999px;
+  }
+}

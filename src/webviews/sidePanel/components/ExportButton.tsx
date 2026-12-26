@@ -9,19 +9,25 @@ import { useI18n } from '../i18n';
 const field = 'w-full rounded-md border border-border bg-background px-2.5 py-2 focus:border-accent outline-none';
 const defaults = { includeOriginal: true, includeMetadataAndSkim: true, includeHighlights: true, includeGlossary: false };
 
-function Segments<T extends string>({ label, options, value, change }: {
+function Segments<T extends string>({ label, hint, options, value, change }: {
   label: string;
+  hint?: string;
   options: readonly (readonly [T, string])[];
   value: T;
   change: (next: T) => void;
 }) {
   return (
     <fieldset className="min-w-0">
-      <legend className="font-semibold mb-1.5">{label}</legend>
-      <div className="grid grid-cols-3 max-[280px]:grid-cols-1 gap-0.5 bg-secondary rounded-xl p-1">
+      <legend className="w-full mb-1.5">
+        <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <span className="font-semibold">{label}</span>
+          {hint && <span className="ml-auto text-right text-[11px] tabular-nums text-secondary-foreground">{hint}</span>}
+        </span>
+      </legend>
+      <div className="grid grid-cols-3 max-[280px]:grid-cols-1 gap-0.5 bg-secondary rounded-lg p-0.5">
         {options.map(([id, title]) => (
           <button type="button" key={id} aria-pressed={value === id} onClick={() => change(id)}
-            className={`rounded-lg py-1.5 px-1 transition-colors ${value === id
+            className={`rounded-md py-1 px-1 text-[11.5px] transition-colors ${value === id
               ? 'bg-background text-accent shadow-sm font-semibold' : 'hover:bg-secondary-hover'}`}>
             {title}
           </button>
@@ -85,87 +91,96 @@ export function ExportButton() {
         <FileDown size={14} /><span className="max-[390px]:hidden">{t('export.button')}</span>
       </button>
       <dialog ref={dialog} aria-labelledby="export-title" onCancel={e => { if (progress) e.preventDefault(); }}
-        className="m-auto w-[calc(100%-1rem)] max-w-[440px] max-h-[95vh] rounded-xl border border-border bg-background text-editor-fg shadow-2xl backdrop:bg-black/45 backdrop:backdrop-blur-sm">
-        <div className="flex flex-col gap-4 p-4 max-[320px]:p-3 text-xs">
-          <header className="flex items-center gap-2 border-b border-border pb-2.5">
-            <FileDown size={17} className="text-accent" />
+        className="fixed inset-0 m-0 h-full w-full max-h-none max-w-none border-0 bg-black/35 backdrop:bg-transparent backdrop-blur-[2px] z-50 open:flex items-center justify-center p-3 overflow-hidden text-editor-fg text-xs">
+        <div className="flex flex-col w-full max-w-[420px] max-h-[calc(100vh-28px)] rounded-xl border border-border bg-editor-bg shadow-2xl overflow-hidden">
+          <header className="flex-shrink-0 flex items-center gap-2 bg-[color-mix(in_srgb,var(--bg-section)_35%,transparent)] border-b border-[color-mix(in_srgb,var(--border)_80%,transparent)] px-4 py-2.5">
+            <span className="rounded-md bg-accent-glow p-1.5 text-primary"><FileDown size={15} /></span>
             <h2 id="export-title" className="text-sm font-semibold flex-1">{t('export.title')}</h2>
             {!progress && <button aria-label={t('common.close')} onClick={() => dialog.current?.close()}
-              className="p-1 rounded hover:bg-secondary-hover"><X size={16} /></button>}
+              className="rounded-md p-1.5 text-secondary-foreground hover:bg-secondary-hover hover:text-editor-fg"><X size={16} /></button>}
           </header>
-          {progress ? (
-            <div role="status" className="flex flex-col items-center gap-3 py-6">
-              {progress.stage === 'done' ? <><CheckCircle2 className="text-success" />{t('export.success')}</> : <>
-                <Loader2 className="text-accent animate-spin" />
-                {t(`export.stage.${progress.stage}`)}
-                {progress.stage === 'translating' && <>
-                  <progress className="accent-accent w-full" value={progress.current} max={progress.total} />
-                  {t('export.progress', { current: progress.current, total: progress.total })}
-                  {progress.pageNumber && t('export.currentPage', { page: progress.pageNumber })}
+          <div className="cz-thin-scroll flex-1 min-h-0 overflow-y-auto px-4 py-3 flex flex-col gap-3 [&>*]:shrink-0">
+            {progress ? (
+              <div role="status" className="flex flex-col items-center gap-3 py-6">
+                {progress.stage === 'done' ? <><CheckCircle2 className="text-success" />{t('export.success')}</> : <>
+                  <Loader2 className="text-accent animate-spin" />
+                  {t(`export.stage.${progress.stage}`)}
+                  {progress.stage === 'translating' && <>
+                    <progress className="accent-accent w-full" value={progress.current} max={progress.total} />
+                    {t('export.progress', { current: progress.current, total: progress.total })}
+                    {progress.pageNumber && t('export.currentPage', { page: progress.pageNumber })}
+                  </>}
                 </>}
-              </>}
-            </div>
-          ) : <>
-            <fieldset className="min-w-0">
-              <legend className="font-semibold mb-1.5">{t('export.format')}</legend>
-              <div className="grid grid-cols-3 max-[375px]:grid-cols-1 gap-2">
-                {cards.map(([id, Icon, title, badge]) => (
-                  <button key={id} aria-pressed={format === id} aria-disabled={id === 'pdf'}
-                    title={id === 'pdf' ? t('export.phaseTwo') : undefined}
-                    onClick={() => { if (id !== 'pdf') setFormat(id); }}
-                    className={`flex flex-col max-[375px]:flex-row items-center gap-1.5 rounded-lg border px-2 py-2.5 font-medium
-                      ${format === id ? 'bg-accent-glow text-accent border-accent' : 'border-border'}
-                      ${id === 'pdf' ? 'opacity-60 cursor-not-allowed' : 'hover:border-accent'}`}>
-                    <Icon size={18} className="shrink-0" />
-                    {title}
-                    <span className="rounded-full bg-secondary px-2 text-[10px] mt-auto max-[375px]:ml-auto">{badge}</span>
-                  </button>
-                ))}
               </div>
-            </fieldset>
-            <div className="space-y-1.5">
-              <Segments label={t('export.scope')} value={scope} change={setScope}
-                options={(['read', 'all', 'custom'] as const).map(id => [id, t(`export.scope.${id}`)] as const)} />
-              {scope === 'custom' && <>
-                <input className={field} aria-label={t('export.scope.custom')} aria-invalid={invalid}
-                  placeholder={t('export.customRangePlaceholder')} value={customRange} onChange={e => setCustomRange(e.target.value)} />
-                {invalid && <p role="alert" className="text-error">{t('export.invalidRange')}</p>}
-              </>}
-            </div>
-            {!notes && <div className="space-y-1.5">
-              <Segments label={t('export.untranslatedPolicy')} value={policy} change={setPolicy}
-                options={(['english', 'skip', 'translate'] as const).map(id => [id, t(`export.policy.${id}`)] as const)} />
-              {page && paragraphs.length > 0 && <p className="text-[11px] text-secondary-foreground">
-                {t('export.live', { page: page.pageNumber, current: translated, total: paragraphs.length })}
-              </p>}
-              {policy === 'translate' && <p className="flex gap-1 text-warning text-[11px]">
-                <AlertTriangle size={14} className="shrink-0" />{t('export.policy.translateWarning')}
-              </p>}
-            </div>}
-            <fieldset className="space-y-2 min-w-0">
-              <legend className="font-semibold">{t('export.extras')}</legend>
-              {checks.map(([key, label]) => {
-                if (notes && key === 'includeOriginal') return null;
-                const required = notes && key === 'includeHighlights';
-                return <label key={key} className="flex items-center gap-2">
-                  <input type="checkbox" className="accent-accent" disabled={required} checked={required || options[key]}
-                    onChange={e => setOptions({ ...options, [key]: e.target.checked })} />
-                  {label}
-                  {key === 'includeHighlights' && <span className="text-accent">{count}</span>}
-                </label>;
-              })}
-            </fieldset>
-            <label className="space-y-1.5">
-              <span className="font-semibold">{t('export.documentName')}</span>
-              <input className={field} value={documentName} onChange={e => setDocumentName(e.target.value)}
-                placeholder={t('export.documentNamePlaceholder')} />
-            </label>
-            <footer className="flex justify-end gap-2 border-t border-border pt-3">
-              <button className="rounded-md px-3 py-2 hover:bg-secondary" onClick={() => dialog.current?.close()}>{t('common.cancel')}</button>
-              <button className="rounded-md px-4 py-2 font-semibold bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
-                disabled={invalid} onClick={start}>{t('export.start')}</button>
-            </footer>
-          </>}
+            ) : <>
+              <fieldset className="min-w-0">
+                <legend className="font-semibold mb-1.5">{t('export.format')}</legend>
+                <div className="grid grid-cols-3 max-[375px]:grid-cols-1 gap-2">
+                  {cards.map(([id, Icon, title, badge]) => (
+                    <button key={id} aria-pressed={format === id} aria-disabled={id === 'pdf'}
+                      title={id === 'pdf' ? t('export.phaseTwo') : undefined}
+                      onClick={() => { if (id !== 'pdf') setFormat(id); }}
+                      className={`flex flex-col gap-1.5 rounded-lg border p-2.5 text-left transition-colors
+                        ${format === id
+                          ? 'border-primary bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--accent)_25%,transparent)] text-foreground'
+                          : 'border-[color-mix(in_srgb,var(--border)_80%,transparent)] bg-background'}
+                        ${id === 'pdf' ? 'opacity-60 cursor-not-allowed' : format !== id ? 'hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)]' : ''}`}>
+                      <span className="flex items-center justify-between gap-1">
+                        <Icon size={14} className={format === id ? 'shrink-0 text-primary' : 'shrink-0'} />
+                        <span className={`rounded-full px-1.5 text-[10px] leading-4 ${format === id
+                          ? 'bg-accent-glow text-primary' : 'bg-secondary text-secondary-foreground'}`}>{badge}</span>
+                      </span>
+                      <span className="text-[11.5px] font-semibold leading-tight">{title}</span>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="space-y-1.5">
+                <Segments label={t('export.scope')} value={scope} change={setScope}
+                  options={(['read', 'all', 'custom'] as const).map(id => [id, t(`export.scope.${id}`)] as const)} />
+                {scope === 'custom' && <>
+                  <input className={field} aria-label={t('export.scope.custom')} aria-invalid={invalid}
+                    placeholder={t('export.customRangePlaceholder')} value={customRange} onChange={e => setCustomRange(e.target.value)} />
+                  {invalid && <p role="alert" className="text-error">{t('export.invalidRange')}</p>}
+                </>}
+              </div>
+              {!notes && <div className="space-y-1.5">
+                <Segments label={t('export.untranslatedPolicy')} value={policy} change={setPolicy}
+                  hint={page && paragraphs.length > 0
+                    ? t('export.live', { page: page.pageNumber, current: translated, total: paragraphs.length }) : undefined}
+                  options={(['english', 'skip', 'translate'] as const).map(id => [id, t(`export.policy.${id}`)] as const)} />
+                {policy === 'translate' && <p className="flex gap-1 text-warning text-[11px]">
+                  <AlertTriangle size={14} className="shrink-0" />{t('export.policy.translateWarning')}
+                </p>}
+              </div>}
+              <fieldset className="flex flex-col gap-1.5 min-w-0">
+                <legend className="font-semibold mb-1.5">{t('export.extras')}</legend>
+                {checks.map(([key, label]) => {
+                  if (notes && key === 'includeOriginal') return null;
+                  const required = notes && key === 'includeHighlights';
+                  return <label key={key} className="flex items-center gap-2">
+                    <input type="checkbox" className="h-3.5 w-3.5 shrink-0 accent-primary" disabled={required} checked={required || options[key]}
+                      onChange={e => setOptions({ ...options, [key]: e.target.checked })} />
+                    {label}
+                    {key === 'includeHighlights' && <span className="ml-auto text-[11px] tabular-nums text-secondary-foreground">{t('export.count', { count })}</span>}
+                  </label>;
+                })}
+              </fieldset>
+              <label className="space-y-1.5">
+                <span className="font-semibold">{t('export.documentName')}</span>
+                <span className="flex items-stretch bg-background border border-border rounded-md overflow-hidden focus-within:border-primary">
+                  <input className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-[12px] outline-none" value={documentName}
+                    onChange={e => setDocumentName(e.target.value)} placeholder={t('export.documentNamePlaceholder')} />
+                  <span aria-hidden="true" className="flex items-center border-l border-border bg-secondary px-2.5 text-[11px] text-secondary-foreground">.md</span>
+                </span>
+              </label>
+            </>}
+          </div>
+          {!progress && <footer className="flex-shrink-0 bg-[color-mix(in_srgb,var(--bg-section)_35%,transparent)] border-t border-[color-mix(in_srgb,var(--border)_80%,transparent)] px-4 py-2.5 flex items-center justify-end gap-2">
+            <button className="rounded-md px-3 py-1.5 hover:bg-secondary" onClick={() => dialog.current?.close()}>{t('common.cancel')}</button>
+            <button className="rounded-md px-4 py-1.5 font-semibold bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
+              disabled={invalid} onClick={start}>{t('export.start')}</button>
+          </footer>}
         </div>
       </dialog>
     </>

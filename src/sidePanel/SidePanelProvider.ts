@@ -1,6 +1,6 @@
 import { createTranslator } from '../webviews/sidePanel/i18n/dictionary';
 import { parseExportRange } from '../services/exportPageRange';
-import { buildExportFileName, compileHighlightsOnlyMarkdown, compilePaperMarkdown } from '../services/markdownExportService';
+import { buildExportFileName, compileHighlightsOnlyMarkdown, compilePaperMarkdown, toUntitledPath } from '../services/markdownExportService';
 import * as vscode from 'vscode';
 import {
   hasTriageState,
@@ -407,29 +407,41 @@ export class SidePanelProvider {
     fileName: string
   ): Promise<boolean> {
     const current = () => this.sessionStore.get(uri) === session && session.lastExportRequestId === requestId;
+    const canOpen = () => {
+      if (!current()) return false;
+      if (this.sessionStore.isActive(uri)) return true;
+      session.pendingExport = { requestId, content, fileName };
+      return false;
+    };
     try {
-      // Never append to a previous unsaved export.
-      let target = vscode.Uri.from({ scheme: 'untitled', path: fileName });
-      for (let n = 2; vscode.workspace.textDocuments.some(d => d.uri.toString() === target.toString()); n++) {
-        target = target.with({ path: fileName.slice(0, -3) + ` (${n}).md` });
+      let doc: vscode.TextDocument;
+      let needsInsert = true;
+      try {
+        // Never append to a previous unsaved export.
+        let target = vscode.Uri.from({ scheme: 'untitled', path: toUntitledPath(fileName) });
+        for (let n = 2; vscode.workspace.textDocuments.some(d => d.uri.toString() === target.toString()); n++) {
+          target = target.with({ path: toUntitledPath(fileName, n) });
+        }
+        doc = await vscode.workspace.openTextDocument(target);
+      } catch {
+        if (!canOpen()) return false;
+        doc = await vscode.workspace.openTextDocument({ language: 'markdown', content });
+        needsInsert = false;
       }
-      const doc = await vscode.workspace.openTextDocument(target);
-      if (!current()) return false;
-      if (!this.sessionStore.isActive(uri)) {
-        session.pendingExport = { requestId, content, fileName };
-        return false;
+      if (!canOpen()) return false;
+      if (needsInsert) {
+        if (doc.isDirty || doc.getText()) throw new Error('Export destination is in use');
+        const edit = new vscode.WorkspaceEdit();
+        edit.insert(doc.uri, new vscode.Position(0, 0), content);
+        if (!await vscode.workspace.applyEdit(edit)) throw new Error('Markdown insertion failed');
+        if (!canOpen()) return false;
       }
-      if (doc.isDirty || doc.getText()) throw new Error('Export destination is in use');
-      const edit = new vscode.WorkspaceEdit();
-      edit.insert(doc.uri, new vscode.Position(0, 0), content);
-      if (!await vscode.workspace.applyEdit(edit)) throw new Error('Markdown insertion failed');
-      if (!current()) return false;
       await vscode.window.showTextDocument(doc, { preview: false });
       return true;
     } catch (err) {
       console.error('Failed to open exported document:', err);
       if (current()) {
-        session.pendingExport = { requestId, content, fileName };
+        session.pendingExport = null;
         vscode.window.showWarningMessage(createTranslator(this.configService.getResolvedUiLanguage())('export.failed'));
       }
       return false;

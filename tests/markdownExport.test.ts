@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildExportFileName, compileHighlightsOnlyMarkdown, compilePaperMarkdown,
-  type PaperExportInput
+  toUntitledPath, type PaperExportInput
 } from '../src/services/markdownExportService.ts';
 import { resolveExportTranslation, type SessionPageText } from '../src/services/documentSessionStore.ts';
 import { parseExportRange } from '../src/services/exportPageRange.ts';
@@ -104,6 +104,13 @@ test('file names sanitize paths, normalize extensions and use fallback suffix', 
   assert.equal(buildExportFileName(' ', 'Paper.pdf', '-notes'), 'Paper-notes.md');
   assert.equal(buildExportFileName('CON', 'Paper'), '_CON.md');
   assert.equal(buildExportFileName(undefined, ''), 'ChunZen.md');
+});
+
+test('untitled export paths keep one leading slash across duplicate names', () => {
+  const name = buildExportFileName(undefined, 'Wang2024.pdf', '-export');
+  assert.equal(toUntitledPath(name), '/Wang2024-export.md');
+  assert.equal(toUntitledPath(name, 2), '/Wang2024-export (2).md');
+  assert.equal(toUntitledPath('/' + name, 3), '/Wang2024-export (3).md');
 });
 
 test('strict ranges reject partial syntax, reversed, unsafe and out-of-bounds pages', () => {
