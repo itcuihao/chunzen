@@ -196,6 +196,22 @@ test('splitTranslatedSentences: 中文图注分句保留图号和 HTML 占位符
   ]);
 });
 
+test('作者行跳过翻译，但精读和侧栏三种模式均在过滤噪声前保留原文', () => {
+  const authors = para({ id: 'a', text: 'Ada Lovelace', blockType: 'authors', skipped: true, skipReason: 'header-or-authors' });
+  assert.equal(isCollapsibleNoiseSkip(authors), true);
+  assert.deepEqual(findMissingTranslatableParagraphs([authors], {}), []);
+
+  const reflow = readFileSync(new URL('../src/webviews/pdfViewer/reflowView.ts', import.meta.url), 'utf8');
+  assert.match(reflow, /if \(p\.blockType === 'authors' && p\.text && p\.text\.trim\(\)\) return true;\s*if \(p\.skipped\) return false;/);
+  const tab = readFileSync(new URL('../src/webviews/sidePanel/components/TranslationTab.tsx', import.meta.url), 'utf8');
+  for (const mode of ['Original', 'Translated', 'Bilingual']) {
+    const start = tab.indexOf(`const render${mode}ParagraphNode =`);
+    const skip = tab.indexOf('if (para.skipped && isCollapsibleNoiseSkip(para))', start);
+    assert.ok(start >= 0 && skip > start);
+    assert.match(tab.slice(start, skip), /para\.blockType === 'authors' && para\.text\.trim\(\)[\s\S]*?renderEnglishParagraph\(para\)/);
+  }
+});
+
 test('renderChineseParagraph: 含占位符的译文先分句，再在联动 span 内渲染', () => {
   const source = readFileSync(new URL('../src/webviews/sidePanel/components/TranslationTab.tsx', import.meta.url), 'utf8');
   const start = source.indexOf('const renderChineseParagraph =');

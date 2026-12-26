@@ -201,6 +201,7 @@ export class ReflowView {
       // 保留所有带图片/表格截图的区块（包括 lineMarker: 'figure-image' / 'table-image'）
       if (p.imageDataUrl) return true;
       if (p.lineMarker) return false;
+      if (p.blockType === 'authors' && p.text && p.text.trim()) return true;
       if (p.skipped) return false;
       if (p.blockType === 'header') return false;
       return Boolean(p.text && p.text.trim());
@@ -263,7 +264,7 @@ export class ReflowView {
     const paraById = new Map(visibleParas.map((p) => [p.id, p]));
     const renderParaNode = (aPara: AnnotatedPara): HTMLElement => {
       const para = paraById.get(aPara.id)!;
-      const role = aPara.role || 'body';
+      const role = para.blockType === 'authors' ? 'authors' : aPara.role || 'body';
       const el = document.createElement('div');
       el.className = `reflow-para reflow-role-${role}`;
       el.dataset.paragraphId = para.id;
@@ -272,7 +273,7 @@ export class ReflowView {
       }
 
       // 按 PDF 原始字号比例与粗体属性还原层级
-      if (!para.imageDataUrl && Number.isFinite(para.fontSize) && para.fontSize > 0 && baseFontSize > 0) {
+      if (role !== 'authors' && !para.imageDataUrl && Number.isFinite(para.fontSize) && para.fontSize > 0 && baseFontSize > 0) {
         const rawRatio = para.fontSize / baseFontSize;
         const clampedRatio =
           role === 'title'

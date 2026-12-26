@@ -78,8 +78,8 @@ export async function activate(context: vscode.ExtensionContext) {
   sidePanel.onTranslatePageRequested = async (pageNumber, paragraphs, pdfUri) => {
     await pdfProvider.translateActivePage(pageNumber, paragraphs, pdfUri);
   };
-  sidePanel.onGetPdfPagesTextRequested = (pdfUri, requestId, scope, customRange) => {
-    pdfProvider.getPdfPagesText(pdfUri, requestId, scope, customRange);
+  sidePanel.onGetPdfPagesTextRequested = (pdfUri, requestId, scope, customRange, pagesOnly) => {
+    return pdfProvider.getPdfPagesText(pdfUri, requestId, scope, customRange, pagesOnly);
   };
   sidePanel.onRefreshPageTextRequested = async () => {
     await pdfProvider.refreshActivePageText();

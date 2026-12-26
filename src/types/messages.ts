@@ -122,6 +122,8 @@ export interface PageImageCapturedMessage {
 
 export interface PdfPagesTextResultMessage {
   type: 'pdf-pages-text-result';
+  pages?: number[];
+  error?: 'range' | 'extraction';
   requestId: number;
   paragraphs: Array<{ id: string; text: string; page: number }>;
 }
@@ -290,7 +292,7 @@ export type ExtToPdfMessage =
   | TriageJumpCaptionToViewerMessage
   | { type: 'triage-rescan' }
   | { type: 'capture-figure-screenshot' }
-  | { type: 'get-pdf-pages-text'; requestId?: number; scope?: 'read' | 'all' | 'custom'; customRange?: string };
+  | { type: 'get-pdf-pages-text'; pagesOnly?: boolean; requestId?: number; scope?: 'read' | 'all' | 'custom'; customRange?: string };
 
 export interface EnginesStatusMessage {
   type: 'engines-status';
@@ -393,7 +395,7 @@ export interface ExportProgressMessage {
   type: 'export-progress';
   current: number;
   total: number;
-  stage: 'extracting' | 'translating' | 'compiling';
+  stage: 'extracting' | 'translating' | 'compiling' | 'done' | 'reset';
   pageNumber?: number;
 }
 
@@ -714,8 +716,12 @@ export interface ExportDocMessage {
   type: 'export-doc';
   scope: 'read' | 'all' | 'custom';
   customRange?: string;
-  untranslatedPolicy: 'english' | 'translate';
-  format: 'markdown' | 'chinese' | 'bilingual';
+  untranslatedPolicy: 'english' | 'skip' | 'translate';
+  format: 'markdown' | 'chinese' | 'bilingual' | 'notes';
+  includeOriginal?: boolean;
+  includeMetadataAndSkim?: boolean;
+  includeHighlights?: boolean;
+  includeGlossary?: boolean;
   documentName?: string;
 }
 

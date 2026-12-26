@@ -1,3 +1,6 @@
+import { createTranslator } from '../webviews/sidePanel/i18n/dictionary';
+import { parseExportRange } from '../services/exportPageRange';
+import { buildExportFileName, compileHighlightsOnlyMarkdown, compilePaperMarkdown } from '../services/markdownExportService';
 import * as vscode from 'vscode';
 import {
   hasTriageState,
@@ -53,6 +56,7 @@ import {
   type DocumentSession,
   DocumentSessionStore,
   isExportRequestValid,
+  resolveExportTranslation,
   mergePageTextWithPreservedTranslations,
   SessionBibliography,
   SessionPageText,
@@ -134,7 +138,7 @@ export class SidePanelProvider {
 
   public onTranslateParagraphRequested?: (msg: TranslateParagraphMessage) => Promise<void>;
   public onTranslatePageRequested?: (pageNumber: number, paragraphs: Array<{ id: string; text: string }>, pdfUri?: string) => Promise<void>;
-  public onGetPdfPagesTextRequested?: (pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string) => void;
+  public onGetPdfPagesTextRequested?: (pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string, pagesOnly?: boolean) => Thenable<boolean>;
   public onRefreshPageTextRequested?: () => Promise<void>;
   public onPanelHoverRequested?: (id?: string, scroll?: boolean, sentenceIndex?: number) => Promise<void>;
   public onLayoutConfigChanged?: (layoutConfig: LayoutConfig) => Promise<void> | void;
@@ -389,7 +393,7 @@ export class SidePanelProvider {
         const pending = session.pendingExport;
         session.pendingExport = null;
         if (session.lastExportRequestId === pending.requestId) {
-          void this.openExportedContent(uriStr, session, pending.requestId, pending.content);
+          void this.openExportedContent(uriStr, session, pending.requestId, pending.content, pending.fileName);
         }
       }
     }
@@ -399,34 +403,36 @@ export class SidePanelProvider {
     uri: string,
     session: ReturnType<DocumentSessionStore['getOrCreate']>,
     requestId: number,
-    content: string
-  ): Promise<void> {
+    content: string,
+    fileName: string
+  ): Promise<boolean> {
+    const current = () => this.sessionStore.get(uri) === session && session.lastExportRequestId === requestId;
     try {
-      const doc = await vscode.workspace.openTextDocument({
-        content,
-        language: 'markdown'
-      });
-      if (
-        this.sessionStore.get(uri) !== session ||
-        session.lastExportRequestId !== requestId
-      ) {
-        return;
+      // Never append to a previous unsaved export.
+      let target = vscode.Uri.from({ scheme: 'untitled', path: fileName });
+      for (let n = 2; vscode.workspace.textDocuments.some(d => d.uri.toString() === target.toString()); n++) {
+        target = target.with({ path: fileName.slice(0, -3) + ` (${n}).md` });
       }
+      const doc = await vscode.workspace.openTextDocument(target);
+      if (!current()) return false;
       if (!this.sessionStore.isActive(uri)) {
-        session.pendingExport = { requestId, content };
-        return;
+        session.pendingExport = { requestId, content, fileName };
+        return false;
       }
-      await vscode.window.showTextDocument(doc, { preserveFocus: false });
+      if (doc.isDirty || doc.getText()) throw new Error('Export destination is in use');
+      const edit = new vscode.WorkspaceEdit();
+      edit.insert(doc.uri, new vscode.Position(0, 0), content);
+      if (!await vscode.workspace.applyEdit(edit)) throw new Error('Markdown insertion failed');
+      if (!current()) return false;
+      await vscode.window.showTextDocument(doc, { preview: false });
+      return true;
     } catch (err) {
       console.error('Failed to open exported document:', err);
-      if (
-        this.sessionStore.get(uri) === session &&
-        session.lastExportRequestId === requestId
-      ) {
-        session.pendingExport = { requestId, content };
-        const message = err instanceof Error ? err.message : String(err);
-        vscode.window.showWarningMessage(`打开导出文档失败：${message}`);
+      if (current()) {
+        session.pendingExport = { requestId, content, fileName };
+        vscode.window.showWarningMessage(createTranslator(this.configService.getResolvedUiLanguage())('export.failed'));
       }
+      return false;
     }
   }
 
@@ -1377,32 +1383,34 @@ export class SidePanelProvider {
         await this.handleExport(msg.format);
         break;
       case 'export-doc': {
+        const t = createTranslator(this.configService.getResolvedUiLanguage());
         const activeUri = this.sessionStore.getActivePdf();
         if (!activeUri) {
-          vscode.window.showWarningMessage('未检测到活动的 PDF 文档，请先打开一篇 PDF。');
+          vscode.window.showWarningMessage(t('export.noPdf'));
           break;
         }
         const session = this.sessionStore.getOrCreate(activeUri);
+        if (msg.scope === 'custom' && !parseExportRange(msg.customRange ?? '', session.triageScan?.totalPages || undefined)) {
+          vscode.window.showWarningMessage(t('export.invalidRange'));
+          break;
+        }
         const requestId = ++this.exportRequestSeq;
-        const snapshot = this.getLanguageSnapshot();
-        session.exportConfig = {
-          untranslatedPolicy: msg.untranslatedPolicy,
-          format: msg.format,
-          documentName: msg.documentName,
-          targetLanguage: snapshot.targetLanguage,
-          languageEpoch: snapshot.languageEpoch
-        };
+        session.exportConfig = { ...msg, ...this.getLanguageSnapshot() };
         session.exportRequestId = requestId;
         session.lastExportRequestId = requestId;
         session.pendingExport = null;
         this.displayedExportTask = { uri: activeUri, requestId };
-        this.postMessage({
-          type: 'export-progress',
-          current: 0,
-          total: 100,
-          stage: 'extracting'
-        });
-        this.onGetPdfPagesTextRequested?.(activeUri, requestId, msg.scope, msg.customRange);
+        this.postMessage({ type: 'export-progress', current: 0, total: 1, stage: 'extracting' });
+        if (msg.format === 'notes' && msg.scope === 'all') {
+          await this.handlePdfPagesTextResult(activeUri, [], requestId);
+        } else {
+          try {
+            const sent = await this.onGetPdfPagesTextRequested?.(activeUri, requestId, msg.scope, msg.customRange, msg.format === 'notes');
+            if (!sent) await this.handlePdfPagesTextResult(activeUri, [], requestId, undefined, 'extraction');
+          } catch {
+            await this.handlePdfPagesTextResult(activeUri, [], requestId, undefined, 'extraction');
+          }
+        }
         break;
       }
       case 'translate-paragraph':
@@ -2156,178 +2164,97 @@ export class SidePanelProvider {
   public async handlePdfPagesTextResult(
     uri: string,
     paragraphs: Array<{ id: string; text: string; page: number }>,
-    requestId: number
+    requestId: number,
+    pages?: number[],
+    error?: 'range' | 'extraction'
   ): Promise<void> {
     const pending = this.sessionStore.get(uri);
     if (!isExportRequestValid(pending, requestId)) return;
-
-    const expectedRequestId = requestId;
-    const { untranslatedPolicy, format, targetLanguage } = pending.exportConfig;
+    const config = pending.exportConfig;
     const session: DocumentSession = pending;
     session.exportConfig = null;
-
-    const isStillValid = () =>
-      this.sessionStore.get(uri) === session &&
-      session.exportRequestId === expectedRequestId;
-
-    const isDisplayedTask = () =>
-      this.displayedExportTask !== null &&
-      this.displayedExportTask.uri === uri &&
-      this.displayedExportTask.requestId === expectedRequestId;
-
-    const clearDisplayedTask = () => {
-      if (isDisplayedTask()) {
-        this.displayedExportTask = null;
-      }
+    const { format, targetLanguage, untranslatedPolicy } = config;
+    const notesOnly = format === 'notes';
+    const t = createTranslator(this.configService.getResolvedUiLanguage());
+    const current = () => this.sessionStore.get(uri) === session && session.exportRequestId === requestId;
+    const progress = (stage: 'translating' | 'compiling' | 'done' | 'reset', currentCount = 0, pageNumber?: number) => {
+      if (this.displayedExportTask?.requestId !== requestId || !current()) return;
+      this.postMessage({ type: 'export-progress', stage, current: currentCount, total: paragraphs.length, pageNumber });
     };
-
-    const resetDisplayedProgress = () => {
-      if (isDisplayedTask()) {
-        this.displayedExportTask = null;
-        if (this.panel) {
-          this.panel.webview.html = this.getHtml(this.panel.webview);
-        }
-      }
-    };
-
-    const postProgress = (
-      current: number,
-      total: number,
-      stage: 'extracting' | 'translating' | 'compiling',
-      pageNumber?: number
-    ) => {
-      if (!isStillValid() || !this.sessionStore.isActive(uri)) return;
-      if (expectedRequestId !== null) {
-        this.displayedExportTask = { uri, requestId: expectedRequestId };
-      }
-      this.postMessage({
-        type: 'export-progress',
-        current,
-        total,
-        stage,
-        pageNumber
-      });
-    };
-
+    let opened = false;
     try {
-      const total = paragraphs.length;
-      if (total === 0) {
-        resetDisplayedProgress();
+      if (error) {
+        vscode.window.showWarningMessage(t(error === 'range' ? 'export.invalidRange' : 'export.failed'));
         return;
       }
-
-      postProgress(0, total, 'translating');
-
-      const compiledParagraphs: Array<{ original: string; translated: string; page: number }> = [];
-
-      for (let i = 0; i < paragraphs.length; i++) {
-        if (!isStillValid()) {
-          return;
-        }
-        const para = paragraphs[i];
-        let translatedText = '';
-
-        if (para.text.trim()) {
-          const cached = this.translationService.getCachedTranslation(para.text, targetLanguage);
-          if (cached) {
-            translatedText = cached;
-          } else if (untranslatedPolicy === 'translate') {
+      const selected = new Set(pages ?? paragraphs.map(p => p.page));
+      const highlights = notesOnly || config.includeHighlights
+        ? this.highlightService.getForPdf(uri, session.fingerprint)
+          .filter(h => config.scope === 'all' || selected.has(h.pageNumber))
+        : [];
+      const paper = session.lastCitationState?.paper;
+      const journal = session.lastJournalInfo;
+      const title = paper?.title || session.citationQuery?.title || vscode.Uri.parse(uri).path.split('/').pop()?.replace(/\.pdf$/i, '') || 'ChunZen';
+      const compiled: Array<{ original: string; translated: string; page: number }> = [];
+      let failures = 0;
+      if (!notesOnly) {
+        for (const para of paragraphs) {
+          if (!current()) return;
+          if (!para.text.trim()) continue;
+          let translated = resolveExportTranslation(para, session.lastPageText, config,
+            key => this.translationService.getCachedTranslation(key, targetLanguage));
+          if (!translated && untranslatedPolicy === 'translate') {
+            progress('translating', compiled.length, para.page);
             try {
-              const res = await this.translationService.translate(para.text, targetLanguage);
-              if (!isStillValid()) {
-                return;
-              }
-              translatedText = res.text;
-              if (!res.cached) {
-                await new Promise(resolve => setTimeout(resolve, 200));
-              }
+              const result = await this.translationService.translate(para.text, targetLanguage);
+              translated = result.text.trim();
+              if (!result.cached) await new Promise(resolve => setTimeout(resolve, 200));
             } catch (err) {
-              console.error(`Export translation error for: ${para.text}`, err);
+              console.error('Export translation failed', err);
             }
+            if (!translated) failures++;
           }
+          compiled.push({ original: para.text, translated, page: para.page });
         }
-
-        if (!isStillValid()) {
-          return;
-        }
-
-        compiledParagraphs.push({
-          original: para.text,
-          translated: translatedText,
-          page: para.page
-        });
-
-        postProgress(i + 1, total, 'translating', para.page);
       }
-
-      if (!isStillValid()) {
+      if (!current()) return;
+      progress('compiling');
+      const source = notesOnly ? highlights.map(h => h.text).join('\n')
+        : compiled.filter(p => p.translated || untranslatedPolicy !== 'skip').map(p => p.original).join('\n');
+      const extras = {
+        ...config, highlights,
+        metadata: {
+          title, authors: paper?.authors ?? [journal?.firstAuthor, journal?.lastAuthor].filter((a): a is string => !!a),
+          journal: journal?.name ?? paper?.venue, doi: paper?.doi ?? journal?.doi ?? session.citationQuery?.doi,
+          year: paper?.year ?? journal?.publishYear, targetLanguage, exportedAt: new Date().toISOString(),
+          pages: [...(notesOnly ? new Set(highlights.map(h => h.pageNumber)) : selected)].sort((a, b) => a - b)
+        },
+        skim: (session.triageRecord ?? this.paperTriageService.get(uri, session.fingerprint))?.skims[targetLanguage],
+        matchedGlossary: config.includeGlossary ? this.glossaryService.getMatchingTerms(source, targetLanguage) : []
+      };
+      const result = notesOnly ? compileHighlightsOnlyMarkdown(extras) : compilePaperMarkdown({
+        ...extras, paragraphs: compiled, includeOriginal: config.includeOriginal ?? format !== 'chinese',
+        quoteOriginal: format === 'markdown'
+      });
+      if (result.isEmpty) {
+        vscode.window.showInformationMessage(t(notesOnly ? 'export.emptyNotes' :
+          untranslatedPolicy === 'skip' ? 'export.emptySkip' : 'export.empty'));
         return;
       }
-      postProgress(total, total, 'compiling');
-
-      let content = '';
-      let lastPage = -1;
-      for (const para of compiledParagraphs) {
-        if (para.page !== lastPage) {
-          lastPage = para.page;
-          content += `\n\n<!-- Page ${lastPage} -->\n\n`;
-        }
-
-        const orig = para.original.trim();
-        const trans = para.translated.trim();
-
-        if (!orig) continue;
-
-        if (format === 'bilingual') {
-          if (trans) {
-            content += `${orig}\n\n${trans}\n\n`;
-          } else {
-            content += `${orig}\n\n`;
-          }
-        } else if (format === 'chinese') {
-          if (trans) {
-            const hashMatch = orig.match(/^(#+)\s+/);
-            if (hashMatch) {
-              const hashes = hashMatch[1];
-              const cleanTrans = trans.replace(/^#+\s+/, '');
-              content += `${hashes} ${cleanTrans}\n\n`;
-            } else {
-              content += `${trans}\n\n`;
-            }
-          } else {
-            content += `${orig}\n\n`;
-          }
-        } else { // 'markdown' (Bilingual with quotes)
-          if (trans) {
-            content += `**原文**:\n> ${orig.replace(/\n/g, '\n> ')}\n\n**译文**:\n${trans}\n\n---\n\n`;
-          } else {
-            content += `**原文**:\n> ${orig.replace(/\n/g, '\n> ')}\n\n`;
-          }
-        }
-      }
-
-      if (!isStillValid()) {
-        return;
-      }
-
-      const trimmedContent = content.trim();
-      clearDisplayedTask();
-
+      if (failures) vscode.window.showWarningMessage(t('export.partial', { count: failures }));
+      const fileName = buildExportFileName(config.documentName, title, notesOnly ? '-notes' : '-export');
       if (!this.sessionStore.isActive(uri)) {
-        session.pendingExport = { requestId: expectedRequestId, content: trimmedContent };
+        session.pendingExport = { requestId, content: result.markdown, fileName };
         return;
       }
-
-      await this.openExportedContent(uri, session, expectedRequestId, trimmedContent);
+      opened = await this.openExportedContent(uri, session, requestId, result.markdown, fileName);
     } catch (err) {
       console.error('Export failed:', err);
-      resetDisplayedProgress();
+      vscode.window.showWarningMessage(t('export.failed'));
     } finally {
-      clearDisplayedTask();
-      if (session.exportRequestId === expectedRequestId) {
-        session.exportRequestId = null;
-        session.exportConfig = null;
-      }
+      progress(opened ? 'done' : 'reset');
+      if (this.displayedExportTask?.requestId === requestId) this.displayedExportTask = null;
+      if (current()) session.exportRequestId = null;
     }
   }
 

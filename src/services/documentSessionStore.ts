@@ -20,15 +20,13 @@ import type {
 } from '../types/messages';
 import {
   protectMathAndCitations,
+  restoreMathAndCitations,
   protectTextWithPlaceholders,
 } from '../webviews/sidePanel/textProcessing';
 
 export type SessionPageText = Omit<SyncPageTextMessage, 'type'>;
 export type SessionBibliography = SyncBibliographyMessage['bibliography'];
-export type SessionExportConfig = Pick<
-  ExportDocMessage,
-  'untranslatedPolicy' | 'format' | 'documentName'
-> & {
+export type SessionExportConfig = Omit<ExportDocMessage, 'type'> & {
   targetLanguage: TargetLanguage;
   languageEpoch: number;
 };
@@ -36,6 +34,7 @@ export type SessionExportConfig = Pick<
 export interface PendingExportResult {
   requestId: number;
   content: string;
+  fileName: string;
 }
 
 export interface TriagePendingPatch {
@@ -326,4 +325,28 @@ export class DocumentSessionStore {
       this.activePdfUri = undefined;
     }
   }
+}
+
+/** Read both translation pipelines' cache keys and restore tokens against this source. */
+export function resolveExportTranslation(
+  paragraph: { id: string; text: string; page: number },
+  live: SessionPageText | null,
+  config: Pick<SessionExportConfig, 'targetLanguage' | 'languageEpoch'>,
+  lookup: (key: string) => string | undefined
+): string {
+  const originals = new Map<string, string>();
+  const protectedText = protectTextWithPlaceholders(paragraph.text, originals);
+  const math = protectMathAndCitations(paragraph.text);
+  let translation: string | undefined;
+  for (const key of new Set([protectedText, math.protectedText, paragraph.text])) {
+    translation = lookup(key)?.trim();
+    if (translation) break;
+  }
+  if (!translation && live?.pageNumber === paragraph.page &&
+      live.targetLanguage === config.targetLanguage && live.languageEpoch === config.languageEpoch &&
+      live.paragraphs.some(p => p.id === paragraph.id && p.text === paragraph.text)) {
+    translation = live.translations?.find(t => t.id === paragraph.id)?.translatedText.trim();
+  }
+  return restoreMathAndCitations(translation ?? '', math.maths, math.citations)
+    .replace(/\[\[CZ[A-Z]+_\d+\]\]/g, token => originals.get(token) ?? token);
 }

@@ -245,7 +245,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
             break;
 
           case 'pdf-pages-text-result':
-            await this.sidePanel.handlePdfPagesTextResult(key, msg.paragraphs, msg.requestId);
+            await this.sidePanel.handlePdfPagesTextResult(key, msg.paragraphs, msg.requestId, msg.pages, msg.error);
             break;
 
           case 'pdf-bibliography-extracted':
@@ -729,14 +729,12 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     panel.webview.postMessage({ type: 'capture-figure-screenshot' });
   }
 
-  public getPdfPagesText(pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string): void {
+  public getPdfPagesText(pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string, pagesOnly?: boolean): Thenable<boolean> {
     const panel = this.webviews.get(pdfUri);
-    if (!panel) {
-      vscode.window.showWarningMessage('未检测到对应的 PDF 编辑器，请确保该 PDF 处于打开状态。');
-      return;
-    }
-    panel.webview.postMessage({
+    if (!panel) return Promise.resolve(false);
+    return panel.webview.postMessage({
       type: 'get-pdf-pages-text',
+      pagesOnly,
       requestId,
       scope,
       customRange

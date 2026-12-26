@@ -202,7 +202,7 @@ interface PanelState {
   exportProgress: {
     current: number;
     total: number;
-    stage: 'extracting' | 'translating' | 'compiling';
+    stage: 'extracting' | 'translating' | 'compiling' | 'done';
     pageNumber?: number;
   } | null;
   setExportProgress: (val: PanelState['exportProgress']) => void;
@@ -298,7 +298,7 @@ export const useStore = create<PanelState>((set) => ({
   setActiveParagraphId: (activeParagraphId) => set({ activeParagraphId }),
   activeSentence: null,
   setActiveSentence: (activeSentence) => set({ activeSentence }),
-  translationTrigger: 'auto',
+  translationTrigger: 'click',
   setTranslationTrigger: (translationTrigger) => set({ translationTrigger }),
   paragraphScrollRequest: null,
   requestParagraphScroll: (id) => set({ paragraphScrollRequest: { id, token: ++paragraphScrollToken } }),

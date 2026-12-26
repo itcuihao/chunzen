@@ -324,7 +324,7 @@ export const App: FunctionComponent = () => {
         break;
       }
       case 'export-progress': {
-        useStore.setState({ exportProgress: msg });
+        useStore.setState({ exportProgress: msg.stage === 'reset' ? null : { ...msg, stage: msg.stage } });
         break;
       }
       case 'set-active-pdf': {

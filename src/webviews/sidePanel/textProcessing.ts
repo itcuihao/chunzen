@@ -139,7 +139,7 @@ export function preprocessLinks(text: string): string {
 }
 
 
-export function protectTextWithPlaceholders(text: string): string {
+export function protectTextWithPlaceholders(text: string, originals?: Map<string, string>): string {
   if (!text) return '';
 
   const preprocessed = convertSupTagsToUnicode(preprocessLinks(text));
@@ -210,34 +210,13 @@ export function protectTextWithPlaceholders(text: string): string {
   let result = '';
   let lastIdx = 0;
   
-  let refIndex = 0;
-  let figIndex = 0;
-  let narIndex = 0;
-  let parIndex = 0;
-  let htmlIndex = 0;
-  let urlIndex = 0;
-  let doiIndex = 0;
-  let supIndex = 0;
-
+  const counters = new Map<string, number>();
   for (const m of allMatches) {
-    result += preprocessed.substring(lastIdx, m.taggedStart);
-    if (m.type === 'CZNUM') {
-      result += `[[CZNUM_${refIndex++}]]`;
-    } else if (m.type === 'CZSUP') {
-      result += `[[CZSUP_${supIndex++}]]`;
-    } else if (m.type === 'CZFIG') {
-      result += `[[CZFIG_${figIndex++}]]`;
-    } else if (m.type === 'CZNAR') {
-      result += `[[CZNAR_${narIndex++}]]`;
-    } else if (m.type === 'CZPAR') {
-      result += `[[CZPAR_${parIndex++}]]`;
-    } else if (m.type === 'CZHTML') {
-      result += `[[CZHTML_${htmlIndex++}]]`;
-    } else if (m.type === 'CZURL') {
-      result += `[[CZURL_${urlIndex++}]]`;
-    } else if (m.type === 'CZDOI') {
-      result += `[[CZDOI_${doiIndex++}]]`;
-    }
+    const index = counters.get(m.type) ?? 0;
+    counters.set(m.type, index + 1);
+    const token = `[[${m.type}_${index}]]`;
+    originals?.set(token, preprocessed.substring(m.taggedStart, m.taggedEnd));
+    result += preprocessed.substring(lastIdx, m.taggedStart) + token;
     lastIdx = m.taggedEnd;
   }
   result += preprocessed.substring(lastIdx);

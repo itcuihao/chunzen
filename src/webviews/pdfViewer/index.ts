@@ -1,3 +1,4 @@
+import { parseExportRange } from '../../services/exportPageRange';
 // PDF viewer webview entry point
 
 import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, TextItem, ImageRect, HorizontalRule, renderPageToCanvas, getPageText, extractPageGeometry } from './pdfRenderer';
@@ -138,6 +139,7 @@ function applyTheme(t: 'auto' | 'dark' | 'light') {
 
 // Translation states
 let currentParagraphs: Paragraph[] = [];
+let currentParagraphsPage = 0;
 let currentLanguageEpoch = 0;
 let currentTargetLanguage = 'zh-CN';
 const pageTranslationsCache = new Map<number, Record<string, string>>();
@@ -478,6 +480,7 @@ async function renderCurrentPage() {
   injectTableImageFallback(newParagraphs, viewport, renderedRichContent.horizontalRules, scaledVectorRects, renderedRichContent.items);
 
   currentParagraphs = newParagraphs;
+  currentParagraphsPage = renderedPage;
   activeHoverParagraphId = null;
   hideParagraphHoverOverlay();
   clearPdfCitationHoverTimer();
@@ -2371,7 +2374,7 @@ window.addEventListener('message', event => {
         if (!pdfDoc) {
           vscode.postMessage({
             type: 'pdf-pages-text-result',
-            requestId,
+            requestId, error: 'extraction',
             paragraphs: []
           });
           return;
@@ -2382,27 +2385,37 @@ window.addEventListener('message', event => {
         } else if (message.scope === 'all') {
           targetPages = Array.from({ length: totalPages }, (_, i) => i + 1);
         } else if (message.scope === 'custom') {
-          targetPages = parsePageRange(message.customRange || '', totalPages);
+          const ranges = parseExportRange(message.customRange ?? '', totalPages);
+          if (!ranges) {
+            vscode.postMessage({ type: 'pdf-pages-text-result', requestId, paragraphs: [], error: 'range' });
+            return;
+          }
+          const pages = new Set<number>();
+          for (const [start, end] of ranges) {
+            for (let page = start; page <= end; page++) pages.add(page);
+          }
+          targetPages = [...pages].sort((a, b) => a - b);
+        }
+        if (message.pagesOnly) {
+          vscode.postMessage({ type: 'pdf-pages-text-result', requestId, paragraphs: [], pages: targetPages });
+          return;
         }
 
         const paragraphs: Array<{ id: string; text: string; page: number }> = [];
         try {
           for (const pageNum of targetPages) {
-            let items = pageRichContentCache.get(pageNum);
-            if (!items) {
+            let pageParagraphs = currentParagraphs;
+            if (pageNum !== currentParagraphsPage) {
               const page = await pdfDoc.getPage(pageNum);
-              items = await getPageText(page);
+              const items = pageRichContentCache.get(pageNum) ?? await getPageText(page);
               pageRichContentCache.set(pageNum, items);
+              const viewport = page.getViewport({ scale: 1.0 });
+              pageParagraphs = buildTextLayer(document.createElement('div'), items, viewport, {
+                pageNumber: pageNum,
+                layoutProfile: resolvedLayoutProfile
+              }).paragraphs;
+              applyRepeatedNoiseSkips(pageNum, pageParagraphs, viewport.width, viewport.height);
             }
-            
-            const dummyDiv = document.createElement('div');
-            const pageViewport = await pdfDoc.getPage(pageNum).then(p => p.getViewport({ scale: 1.0 }));
-            const { paragraphs: pageParagraphs } = buildTextLayer(dummyDiv, items, pageViewport, {
-              pageNumber: pageNum
-            });
-            
-            applyRepeatedNoiseSkips(pageNum, pageParagraphs, pageViewport.width, pageViewport.height);
-            
             for (const p of pageParagraphs) {
               if (p.skipped) continue;
               paragraphs.push({
@@ -2414,7 +2427,7 @@ window.addEventListener('message', event => {
           }
           vscode.postMessage({
             type: 'pdf-pages-text-result',
-            requestId,
+            requestId, pages: targetPages,
             paragraphs
           });
         } catch (err: unknown) {
@@ -2422,7 +2435,7 @@ window.addEventListener('message', event => {
           console.error('[PDF Viewer] Background extraction error:', msg);
           vscode.postMessage({
             type: 'pdf-pages-text-result',
-            requestId,
+            requestId, error: 'extraction',
             paragraphs: []
           });
         }
@@ -2566,34 +2579,6 @@ window.addEventListener('message', event => {
     }
   }
 });
-
-function parsePageRange(rangeStr: string, maxPages: number): number[] {
-  const pages = new Set<number>();
-  const parts = rangeStr.split(',');
-  for (const part of parts) {
-    const trimmed = part.trim();
-    if (trimmed.includes('-')) {
-      const [startStr, endStr] = trimmed.split('-');
-      const start = parseInt(startStr.trim(), 10);
-      const end = parseInt(endStr.trim(), 10);
-      if (!isNaN(start) && !isNaN(end)) {
-        const low = Math.min(start, end);
-        const high = Math.max(start, end);
-        for (let i = low; i <= high; i++) {
-          if (i >= 1 && i <= maxPages) {
-            pages.add(i);
-          }
-        }
-      }
-    } else {
-      const page = parseInt(trimmed, 10);
-      if (!isNaN(page) && page >= 1 && page <= maxPages) {
-        pages.add(page);
-      }
-    }
-  }
-  return Array.from(pages).sort((a, b) => a - b);
-}
 
 function renderOutlineNode(items: any[], container: HTMLElement) {
   const ul = document.createElement('ul');

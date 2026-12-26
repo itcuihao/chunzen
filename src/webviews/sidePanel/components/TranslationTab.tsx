@@ -1179,13 +1179,6 @@ export const TranslationTab: FunctionComponent = () => {
   );
 
   const renderOriginalParagraphNode = (para: AnnotatedPara, prevPara?: AnnotatedPara) => {
-    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
-    if (para.lineMarker === 'horizontal-rule') {
-      return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
-    }
-    if (para.imageDataUrl) {
-      return renderSnapshotFigure(para, t('translation.tableImageAlt'));
-    }
     if (para.blockType === 'authors' && para.text.trim()) {
       return (
         <p key={para.id} className="font-serif text-[11px] text-center leading-[1.5] text-secondary-foreground/80 mb-3">
@@ -1193,8 +1186,14 @@ export const TranslationTab: FunctionComponent = () => {
         </p>
       );
     }
+    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
+    if (para.lineMarker === 'horizontal-rule') {
+      return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
+    }
+    if (para.imageDataUrl) {
+      return renderSnapshotFigure(para, t('translation.tableImageAlt'));
+    }
     if (para.skipped) {
-      if (isCollapsibleNoiseSkip(para)) return null;
       const h = Math.max(4, Math.min(220, para.height || para.fontSize || 12));
       return <div key={para.id} className="opacity-0 pointer-events-none" style={{ height: `${h}px` }} aria-hidden />;
     }
@@ -1206,13 +1205,6 @@ export const TranslationTab: FunctionComponent = () => {
   };
 
   const renderTranslatedParagraphNode = (para: AnnotatedPara, prevPara?: AnnotatedPara) => {
-    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
-    if (para.lineMarker === 'horizontal-rule') {
-      return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
-    }
-    if (para.imageDataUrl) {
-      return renderSnapshotFigure(para, t('translation.tableImageAlt'));
-    }
     if (para.blockType === 'authors' && para.text.trim()) {
       return (
         <p key={para.id} className="font-serif text-[11px] text-center leading-[1.5] text-secondary-foreground/80 mb-3">
@@ -1220,8 +1212,14 @@ export const TranslationTab: FunctionComponent = () => {
         </p>
       );
     }
+    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
+    if (para.lineMarker === 'horizontal-rule') {
+      return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
+    }
+    if (para.imageDataUrl) {
+      return renderSnapshotFigure(para, t('translation.tableImageAlt'));
+    }
     if (para.skipped) {
-      if (isCollapsibleNoiseSkip(para)) return null;
       const h = Math.max(4, Math.min(220, para.height || para.fontSize || 12));
       return <div key={para.id} className="opacity-0 pointer-events-none" style={{ height: `${h}px` }} aria-hidden />;
     }
@@ -1310,13 +1308,6 @@ export const TranslationTab: FunctionComponent = () => {
   };
 
   const renderBilingualParagraphNode = (para: AnnotatedPara, prevPara?: AnnotatedPara) => {
-    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
-    if (para.lineMarker === 'horizontal-rule') {
-      return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
-    }
-    if (para.imageDataUrl) {
-      return renderSnapshotFigure(para, t('translation.tableImageAlt'));
-    }
     if (para.blockType === 'authors' && para.text.trim()) {
       return (
         <p key={para.id} className="font-serif text-[11px] text-left leading-[1.5] text-secondary-foreground/80 mb-2">
@@ -1324,8 +1315,14 @@ export const TranslationTab: FunctionComponent = () => {
         </p>
       );
     }
+    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
+    if (para.lineMarker === 'horizontal-rule') {
+      return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
+    }
+    if (para.imageDataUrl) {
+      return renderSnapshotFigure(para, t('translation.tableImageAlt'));
+    }
     if (para.skipped) {
-      if (isCollapsibleNoiseSkip(para)) return null;
       const h = Math.max(4, Math.min(220, para.height || para.fontSize || 12));
       return <div key={para.id} className="opacity-0 pointer-events-none" style={{ height: `${h}px` }} aria-hidden />;
     }
@@ -1652,25 +1649,6 @@ export const TranslationTab: FunctionComponent = () => {
           >
             <button
               type="button"
-              aria-label={t('translation.trigger.auto')}
-              aria-pressed={translationTrigger === 'auto'}
-              onClick={() => setTranslationTrigger('auto')}
-              className={`relative group/tip inline-flex items-center justify-center w-7 h-6 rounded-md cursor-pointer transition-all duration-150 ${
-                translationTrigger === 'auto'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-secondary-foreground hover:text-foreground'
-              }`}
-            >
-              <Zap className="w-3.5 h-3.5" aria-hidden />
-              <span
-                aria-hidden
-                className="absolute top-full left-0 mt-1.5 pointer-events-none whitespace-nowrap z-50 px-2 py-0.5 rounded bg-foreground text-background text-[11px] font-medium shadow-md opacity-0 group-hover/tip:opacity-100 group-focus-visible/tip:opacity-100 transition-opacity duration-75"
-              >
-                {t('translation.trigger.auto')}
-              </span>
-            </button>
-            <button
-              type="button"
               aria-label={t('translation.trigger.click')}
               aria-pressed={translationTrigger === 'click'}
               onClick={() => setTranslationTrigger('click')}
@@ -1683,9 +1661,28 @@ export const TranslationTab: FunctionComponent = () => {
               <MousePointerClick className="w-3.5 h-3.5" aria-hidden />
               <span
                 aria-hidden
-                className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 pointer-events-none whitespace-nowrap z-50 px-2 py-0.5 rounded bg-foreground text-background text-[11px] font-medium shadow-md opacity-0 group-hover/tip:opacity-100 group-focus-visible/tip:opacity-100 transition-opacity duration-75"
+                className="absolute top-full left-0 mt-1.5 pointer-events-none whitespace-nowrap z-50 px-2 py-0.5 rounded bg-foreground text-background text-[11px] font-medium shadow-md opacity-0 group-hover/tip:opacity-100 group-focus-visible/tip:opacity-100 transition-opacity duration-75"
               >
                 {t('translation.trigger.click')}
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-label={t('translation.trigger.auto')}
+              aria-pressed={translationTrigger === 'auto'}
+              onClick={() => setTranslationTrigger('auto')}
+              className={`relative group/tip inline-flex items-center justify-center w-7 h-6 rounded-md cursor-pointer transition-all duration-150 ${
+                translationTrigger === 'auto'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-secondary-foreground hover:text-foreground'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" aria-hidden />
+              <span
+                aria-hidden
+                className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 pointer-events-none whitespace-nowrap z-50 px-2 py-0.5 rounded bg-foreground text-background text-[11px] font-medium shadow-md opacity-0 group-hover/tip:opacity-100 group-focus-visible/tip:opacity-100 transition-opacity duration-75"
+              >
+                {t('translation.trigger.auto')}
               </span>
             </button>
           </div>
