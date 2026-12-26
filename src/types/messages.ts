@@ -47,6 +47,8 @@ export interface PdfHoverMessage {
   id?: string;
   /** 仅当为 true 时侧边栏才滚动定位到该段落（悬停默认不滚动） */
   scroll?: boolean;
+  /** 可选：当前悬停句子的索引（用于左右句级双向联动高亮） */
+  sentenceIndex?: number;
 }
 
 export interface PageParagraphBBox {
@@ -257,6 +259,7 @@ export interface SyncPanelHoverMessage {
   type: 'sync-panel-hover';
   id?: string;
   scroll?: boolean;
+  sentenceIndex?: number;
 }
 
 export interface TriageJumpCaptionToViewerMessage {
@@ -700,6 +703,8 @@ export interface PanelHoverMessage {
   id?: string;
   /** 点击段落触发：要求左侧 PDF 居中平滑滚动定位；悬停时不带此字段 */
   scroll?: boolean;
+  /** 可选：当前悬停句子的索引（用于左右句级双向联动高亮） */
+  sentenceIndex?: number;
 }
 
 export interface ExportDocMessage {

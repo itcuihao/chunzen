@@ -182,8 +182,12 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
 
           case 'pdf-hover':
             if (this.sessionStore.isActive(key)) {
-              console.log('[Extension] PdfEditorProvider received pdf-hover from webview, forwarding to sidePanel with id:', msg.id);
-              this.sidePanel.postMessage({ type: 'pdf-hover', id: msg.id, scroll: msg.scroll });
+              this.sidePanel.postMessage({
+                type: 'pdf-hover',
+                id: msg.id,
+                scroll: msg.scroll,
+                ...(msg.sentenceIndex !== undefined ? { sentenceIndex: msg.sentenceIndex } : {})
+              });
             }
             break;
 
@@ -614,14 +618,14 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     await this.handleTranslatePageParagraphs(panel, key, pageNumber, paragraphs);
   }
 
-  public hoverActivePageElement(id?: string, scroll?: boolean): void {
+  public hoverActivePageElement(id?: string, scroll?: boolean, sentenceIndex?: number): void {
     const panel = this.resolveActivePanel();
     if (panel) {
-      console.log('[Extension] PdfEditorProvider hoverActivePageElement, posting sync-panel-hover to active PDF viewer webview with id:', id, 'scroll:', scroll === true);
       panel.webview.postMessage({
         type: 'sync-panel-hover',
         id,
-        scroll
+        scroll,
+        ...(sentenceIndex !== undefined ? { sentenceIndex } : {})
       });
     } else {
       console.warn('[Extension] PdfEditorProvider hoverActivePageElement, no activeWebviewPanel or other panels found to send sync-panel-hover.');

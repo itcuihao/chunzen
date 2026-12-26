@@ -79,8 +79,8 @@ export async function activate(context: vscode.ExtensionContext) {
   sidePanel.onRefreshPageTextRequested = async () => {
     await pdfProvider.refreshActivePageText();
   };
-  sidePanel.onPanelHoverRequested = async (id, scroll) => {
-    pdfProvider.hoverActivePageElement(id, scroll);
+  sidePanel.onPanelHoverRequested = async (id, scroll, sentenceIndex) => {
+    pdfProvider.hoverActivePageElement(id, scroll, sentenceIndex);
   };
   sidePanel.onLayoutConfigChanged = async () => {
     pdfProvider.syncLayoutConfigToAllViewers();

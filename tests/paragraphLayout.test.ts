@@ -88,6 +88,7 @@ import {
   alignSentences,
   translationUnits,
   takeTranslationPrefix,
+  mapSentenceIndexAcrossLanguages,
   paraClass
 } from '../src/webviews/sidePanel/paragraphLayout.ts';
 
@@ -232,4 +233,26 @@ test('findMissingTranslatableParagraphs: 筛选可翻译且尚无有效译文的
   );
   // 空列表
   assert.deepEqual(findMissingTranslatableParagraphs([], undefined), []);
+});
+
+test('mapSentenceIndexAcrossLanguages: 句数一致时 1:1 映射，句数不等时按字符比例区间映射', () => {
+  // 1:1 精确映射
+  assert.deepEqual(
+    mapSentenceIndexAcrossLanguages(1, ['First.', 'Second.', 'Third.'], ['第一句。', '第二句。', '第三句。']),
+    [1]
+  );
+  // 2 句英文合并为 1 句中文
+  assert.deepEqual(
+    mapSentenceIndexAcrossLanguages(0, ['First sentence.', 'Second sentence.'], ['合并成一句中文。']),
+    [0]
+  );
+  // 1 句长英文拆为 2 句中文
+  assert.deepEqual(
+    mapSentenceIndexAcrossLanguages(0, ['Long sentence split into two.'], ['前半句。', '后半句。']),
+    [0, 1]
+  );
+  // 越界与空输入保护
+  assert.deepEqual(mapSentenceIndexAcrossLanguages(-1, ['A.'], ['甲。']), []);
+  assert.deepEqual(mapSentenceIndexAcrossLanguages(2, ['A.'], ['甲。']), []);
+  assert.deepEqual(mapSentenceIndexAcrossLanguages(0, [], ['甲。']), []);
 });

@@ -71,8 +71,8 @@ test('compact-bilingual: 翻译页收紧间距、卡片 p-4、单行控件、去
   assert.ok(!/t\('translation\.header\.original'\)/.test(translationTab));
   assert.ok(!/t\('translation\.header\.translation'\)/.test(translationTab));
   assert.ok(!/t\('translation\.header\.bilingual'\)/.test(translationTab));
-  // 目标语言选择器与模式切换同处一行（不再单独占一行）
-  const modeRow = translationTab.slice(translationTab.indexOf('Layout Mode Switcher'));
+  // 目标语言选择器与高频触发开关同处一行（不再单独占一行）
+  const modeRow = translationTab.slice(translationTab.indexOf('Minimalist Sub-bar'));
   assert.ok(modeRow.indexOf('translation-target-language') > -1, '目标语言选择器应合并进模式切换行');
   // 保留状态徽章与补译剩余按钮
   assert.match(translationTab, /translation\.status\.translated/);
@@ -92,9 +92,9 @@ test('bilingual: 双语块去掉译文竖线缩进，收紧块间距并区分原
   assert.ok(!/border-l-2/.test(bilingualNode), '双语段落不应再有左侧竖线缩进');
   assert.ok(!/pl-3/.test(bilingualNode), '双语段落不应再有 pl-3 缩进');
   assert.match(bilingualNode, /mb-2\.5 pb-2/);
-  // 段落布局中 bi-en 原文更淡、bi-zh 译文为主阅读色
+  // 段落布局中 bi-en 原文更淡（正体去斜体）、bi-zh 译文为主阅读色
   const layout = read('../src/webviews/sidePanel/paragraphLayout.ts');
-  assert.match(layout, /body: 'font-serif text-\[10\.5px\] text-left leading-\[1\.5\] italic text-secondary-foreground\/80'/);
+  assert.match(layout, /body: 'font-serif text-\[11\.5px\] text-left leading-\[1\.55\] text-secondary-foreground\/80'/);
   assert.match(layout, /body: 'font-zhSerif text-\[14px\] leading-\[1\.9\] font-medium tracking-wide text-left text-foreground'/);
 });
 
@@ -127,18 +127,18 @@ test('hover: 悬停只同步高亮，不触发 scrollIntoView；点击段落才�
   assert.ok(!/block: 'nearest'/.test(paragraphHoverBody), '段落联动不应再用 block: nearest 滚动');
   assert.ok(!/scrollIntoView/.test(paragraphHoverBody), '悬停只同步高亮，不直接触发滚动');
 
-  // 宿主透传 scroll
-  assert.match(sidePanel, /onPanelHoverRequested\?\.\(msg\.id, msg\.scroll\)/);
-  assert.match(extension, /sidePanel\.onPanelHoverRequested = async \(id, scroll\)/);
-  assert.match(pdfProvider, /hoverActivePageElement\(id\?: string, scroll\?: boolean\)/);
+  // 宿主透传 scroll（与可选 sentenceIndex）
+  assert.match(sidePanel, /onPanelHoverRequested\?\.\(msg\.id, msg\.scroll, msg\.sentenceIndex\)/);
+  assert.match(extension, /sidePanel\.onPanelHoverRequested = async \(id, scroll, sentenceIndex\)/);
+  assert.match(pdfProvider, /hoverActivePageElement\(id\?: string, scroll\?: boolean, sentenceIndex\?: number\)/);
   assert.match(pdfProvider, /type: 'sync-panel-hover',\s*\n\s*id,\s*\n\s*scroll/);
-  assert.match(pdfProvider, /this\.sidePanel\.postMessage\(\{ type: 'pdf-hover', id: msg\.id, scroll: msg\.scroll \}\)/);
+  assert.match(pdfProvider, /type: 'pdf-hover',\s*\n\s*id: msg\.id,\s*\n\s*scroll: msg\.scroll/);
 
   // PDF 阅读器始终高亮，仅 message.scroll === true 才滚动，且 block: 'center'
   const syncHover = pdfViewer.slice(pdfViewer.indexOf("case 'sync-panel-hover'"));
   const syncHoverBody = syncHover.slice(0, syncHover.indexOf('break;'));
   assert.match(syncHoverBody, /highlightPdfParagraph\(message\.id\)/);
-  assert.match(syncHoverBody, /if \(message\.scroll === true\)/);
+  assert.match(syncHoverBody, /message\.scroll === true/);
   assert.match(syncHoverBody, /block: 'center'/);
   assert.ok(!/block: 'nearest'/.test(syncHoverBody), 'PDF 阅读器不应再用 block: nearest');
 });

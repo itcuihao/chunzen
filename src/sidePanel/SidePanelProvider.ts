@@ -129,7 +129,7 @@ export class SidePanelProvider {
   public onTranslatePageRequested?: (pageNumber: number, paragraphs: Array<{ id: string; text: string }>, pdfUri?: string) => Promise<void>;
   public onGetPdfPagesTextRequested?: (pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string) => void;
   public onRefreshPageTextRequested?: () => Promise<void>;
-  public onPanelHoverRequested?: (id?: string, scroll?: boolean) => Promise<void>;
+  public onPanelHoverRequested?: (id?: string, scroll?: boolean, sentenceIndex?: number) => Promise<void>;
   public onLayoutConfigChanged?: (layoutConfig: LayoutConfig) => Promise<void> | void;
   public onLayoutProfileRequested?: (profile: LayoutProfileId) => void;
   public onJumpToPageRequested?: (request: { pageNumber: number; citationKey?: string; citationText?: string }) => void;
@@ -1456,8 +1456,7 @@ export class SidePanelProvider {
         break;
       }
       case 'panel-hover':
-        console.log('[Extension] SidePanelProvider received panel-hover from side panel webview with id:', msg.id);
-        await this.onPanelHoverRequested?.(msg.id, msg.scroll);
+        await this.onPanelHoverRequested?.(msg.id, msg.scroll, msg.sentenceIndex);
         break;
       case 'jump-to-page':
         this.onJumpToPageRequested?.({

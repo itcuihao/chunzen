@@ -85,6 +85,11 @@ interface PanelState {
   setActiveTab: (tab: TabId) => void;
   activeParagraphId: string | null;
   setActiveParagraphId: (id: string | null) => void;
+  activeSentence: { paragraphId: string; index: number } | null;
+  setActiveSentence: (val: { paragraphId: string; index: number } | null) => void;
+  /** 高频翻译触发方式：auto 翻页自动译整页；click 按需点击单段翻译 */
+  translationTrigger: 'auto' | 'click';
+  setTranslationTrigger: (mode: 'auto' | 'click') => void;
   /** 被动激活时的滚动请求：仅当消息显式要求滚动才递增 token，避免悬停抢滚动条 */
   paragraphScrollRequest: { id: string; token: number } | null;
   requestParagraphScroll: (id: string) => void;
@@ -295,6 +300,10 @@ export const useStore = create<PanelState>((set) => ({
     })),
   activeParagraphId: null,
   setActiveParagraphId: (activeParagraphId) => set({ activeParagraphId }),
+  activeSentence: null,
+  setActiveSentence: (activeSentence) => set({ activeSentence }),
+  translationTrigger: 'auto',
+  setTranslationTrigger: (translationTrigger) => set({ translationTrigger }),
   paragraphScrollRequest: null,
   requestParagraphScroll: (id) => set({ paragraphScrollRequest: { id, token: ++paragraphScrollToken } }),
 

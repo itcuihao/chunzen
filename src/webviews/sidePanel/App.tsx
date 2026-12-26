@@ -257,8 +257,13 @@ export const App: FunctionComponent = () => {
         break;
       }
       case 'pdf-hover': {
-        console.log('[Side Panel Webview] received pdf-hover with id:', msg.id);
-        useStore.setState({ activeParagraphId: msg.id || null });
+        useStore.setState({
+          activeParagraphId: msg.id || null,
+          activeSentence:
+            msg.id && typeof msg.sentenceIndex === 'number'
+              ? { paragraphId: msg.id, index: msg.sentenceIndex }
+              : null
+        });
         // 仅带滚动请求时才滚动侧边栏，纯悬停只同步高亮；点击 PDF 段落时若停在其他 Tab 则切回翻译页
         if (msg.scroll === true && msg.id) {
           if (useStore.getState().activeTab !== 'translation') {

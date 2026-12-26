@@ -1256,3 +1256,21 @@ html body.theme-dark .reflow-note-badge {
     animation: none;
   }
 }
+
+/* ── 句级双向 Hover 波浪线联动（与永久划线视觉隔离） ── */
+.reflow-sentence {
+  border-radius: 3px;
+  transition: background 100ms ease, text-decoration-color 100ms ease;
+}
+
+.reflow-sentence.sentence-sync-hover {
+  background: rgba(212, 163, 89, 0.14);
+  text-decoration: underline wavy rgba(217, 119, 6, 0.8);
+  text-underline-offset: 4px;
+}
+
+body.vscode-dark:not(.theme-light) .reflow-sentence.sentence-sync-hover,
+html body.theme-dark .reflow-sentence.sentence-sync-hover {
+  background: rgba(212, 163, 89, 0.16);
+  text-decoration-color: rgba(245, 158, 11, 0.85);
+}

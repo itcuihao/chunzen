@@ -3,7 +3,7 @@ import { useStore } from '../store';
 import { 
   Languages, FileCheck, RefreshCw, Compass, Plus, Copy,
   Highlighter, MessageSquareText, Sparkles, Trash2, X,
-  Maximize2, Minimize2
+  Maximize2, Minimize2, MoreHorizontal
 } from 'lucide-react';
 import { postMessage } from '../vscode';
 import { SelectionHighlight } from '../../../types/models';
@@ -27,6 +27,8 @@ import {
   getParagraphColumnIndex,
   groupParagraphsIntoBlocks,
   alignSentences,
+  splitTranslatedSentences,
+  mapSentenceIndexAcrossLanguages,
   translationUnits,
   paraClass,
   findMissingTranslatableParagraphs
@@ -64,8 +66,30 @@ export const TranslationTab: FunctionComponent = () => {
   const languageResetToken = useStore((state) => state.languageResetToken);
   const suppressAutoTranslate = useStore((state) => state.suppressAutoTranslate);
   const activeParagraphId = useStore((state) => state.activeParagraphId);
+  const activeSentence = useStore((state) => state.activeSentence);
   const paragraphScrollRequest = useStore((state) => state.paragraphScrollRequest);
   const bibliography = useStore((state) => state.bibliography);
+  const translationTrigger = useStore((state) => state.translationTrigger);
+  const setTranslationTrigger = useStore((state) => state.setTranslationTrigger);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-more-actions-menu="true"]')) return;
+      setMoreMenuOpen(false);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreMenuOpen]);
 
   const layoutMode = useStore((state) => state.layoutMode);
   const setLayoutMode = useStore((state) => state.setLayoutMode);
@@ -592,7 +616,7 @@ export const TranslationTab: FunctionComponent = () => {
   const lastAutoTranslateKeyRef = useRef<string | null>(null);
   const lastAutoResumeKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (layoutMode === 'original') {
+    if (layoutMode === 'original' || translationTrigger === 'click') {
       lastAutoTranslateKeyRef.current = null;
       lastAutoResumeKeyRef.current = null;
       return;
@@ -622,7 +646,21 @@ export const TranslationTab: FunctionComponent = () => {
       }, 350);
       return () => clearTimeout(timer);
     }
-  }, [activePdfUri, currentPageText?.pageNumber, layoutMode, pageHasTranslations, missingParagraphs.length, isStreamingThisPage, loading, suppressAutoTranslate, error, targetLanguage, languageResetToken]);
+  }, [activePdfUri, currentPageText?.pageNumber, layoutMode, translationTrigger, pageHasTranslations, missingParagraphs.length, isStreamingThisPage, loading, suppressAutoTranslate, error, targetLanguage, languageResetToken]);
+
+  // 「点译」模式下，点击左侧任意未翻译段落时按需翻译该单段
+  useEffect(() => {
+    if (translationTrigger !== 'click' || !paragraphScrollRequest || !currentPageText) return;
+    const targetPara = currentPageText.paragraphs.find((p) => p.id === paragraphScrollRequest.id);
+    if (!targetPara || targetPara.skipped || !targetPara.text.trim()) return;
+    if (currentPageText.translations?.[targetPara.id]) return;
+    postMessage({
+      type: 'translate-page',
+      pageNumber: currentPageText.pageNumber,
+      paragraphs: [{ id: targetPara.id, text: protectTextWithPlaceholders(targetPara.text) }],
+      pdfUri: activePdfUri ?? undefined
+    });
+  }, [paragraphScrollRequest?.token]);
 
   // ── 字符级打字机流式 ──
   // 后端按块/段翻译；前端把流式期间到达的译文按字符逐步放出（占位符整体放出）。
@@ -834,12 +872,27 @@ export const TranslationTab: FunctionComponent = () => {
     }
   }, [paragraphScrollRequest?.token]);
 
-  const handleParagraphHover = (id: string | null, scroll = false) => {
-    useStore.setState({ activeParagraphId: id });
+  const handleParagraphHover = (id: string | null, scroll = false, sentenceIndex?: number) => {
+    useStore.setState({
+      activeParagraphId: id,
+      activeSentence: id && sentenceIndex !== undefined ? { paragraphId: id, index: sentenceIndex } : null
+    });
     postMessage({
       type: 'panel-hover',
       id: id || undefined,
-      ...(scroll ? { scroll: true } : {})
+      ...(scroll ? { scroll: true } : {}),
+      ...(sentenceIndex !== undefined ? { sentenceIndex } : {})
+    });
+  };
+
+  const handleTranslateSingleParagraph = (para: AnnotatedPara) => {
+    if (!currentPageText || !para.text.trim()) return;
+    useStore.setState({ suppressAutoTranslate: false, translationError: '' });
+    postMessage({
+      type: 'translate-page',
+      pageNumber: currentPageText.pageNumber,
+      paragraphs: [{ id: para.id, text: protectTextWithPlaceholders(para.text) }],
+      pdfUri: activePdfUri ?? undefined
     });
   };
 
@@ -857,15 +910,28 @@ export const TranslationTab: FunctionComponent = () => {
 
   const renderEnglishParagraph = (para: AnnotatedPara) => {
     if (para.sentences && para.sentences.length > 0) {
-      return para.sentences.map((sent) => (
-        <span
-          key={sent.id}
-          data-sentence-id={sent.id}
-          className="translation-tab-sentence"
-        >
-          {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, displayHighlights, handleHighlightClick, t)}{' '}
-        </span>
-      ));
+      return para.sentences.map((sent, idx) => {
+        const isSentenceSynced =
+          activeSentence?.paragraphId === para.id && activeSentence.index === idx;
+        return (
+          <span
+            key={sent.id}
+            data-sentence-id={sent.id}
+            data-sentence-index={idx}
+            onMouseEnter={(e) => {
+              if (e.buttons === 1) return;
+              handleParagraphHover(para.id, false, idx);
+            }}
+            className={`translation-tab-sentence transition-colors duration-100 ${
+              isSentenceSynced
+                ? 'bg-amber-500/15 underline decoration-wavy decoration-amber-500/80 underline-offset-4 rounded-sm'
+                : ''
+            }`}
+          >
+            {renderTextWithHighlightsAndCitations(sent.text, para.id, bibliography, displayHighlights, handleHighlightClick, t)}{' '}
+          </span>
+        );
+      });
     }
     return renderTextWithHighlightsAndCitations(para.text, para.id, bibliography, displayHighlights, handleHighlightClick, t);
   };
@@ -880,6 +946,42 @@ export const TranslationTab: FunctionComponent = () => {
     const hasPlaceholders = /\[\[(?:CZNUM|CZFIG|CZNAR|CZPAR|CZHTML|CZURL|CZDOI|CZSUP)_\d+\]\]/.test(translation);
     if (hasPlaceholders) {
       return renderTextWithPlaceholders(translation, para, bibliography, t);
+    }
+
+    const sourceSentences = (para.sentences && para.sentences.length > 0)
+      ? para.sentences.map((s) => s.text)
+      : [para.text];
+    const targetSentences = splitTranslatedSentences(translation, targetLanguage);
+
+    if (targetSentences.length > 0) {
+      const activeTargetIndices =
+        activeSentence && activeSentence.paragraphId === para.id
+          ? new Set(mapSentenceIndexAcrossLanguages(activeSentence.index, sourceSentences, targetSentences))
+          : null;
+
+      return targetSentences.map((sentText, idx) => {
+        const isSynced = Boolean(activeTargetIndices?.has(idx));
+        const mappedSourceIdx = mapSentenceIndexAcrossLanguages(idx, targetSentences, sourceSentences)[0] ?? 0;
+        const sentId = para.sentences?.[mappedSourceIdx]?.id;
+        return (
+          <span
+            key={`${para.id}-zh-${idx}`}
+            data-sentence-id={sentId || undefined}
+            data-sentence-index={idx}
+            onMouseEnter={(e) => {
+              if (e.buttons === 1) return;
+              handleParagraphHover(para.id, false, mappedSourceIdx);
+            }}
+            className={`translation-tab-sentence transition-colors duration-100 ${
+              isSynced
+                ? 'bg-amber-500/15 underline decoration-wavy decoration-amber-500/80 underline-offset-4 rounded-sm'
+                : ''
+            }`}
+          >
+            {renderTextWithHighlightsAndCitations(sentText, para.id, bibliography, displayHighlights, handleHighlightClick, t)}
+          </span>
+        );
+      });
     }
 
     const aligned = alignSentences(para.sentences, translation, targetLanguage);
@@ -1111,6 +1213,30 @@ export const TranslationTab: FunctionComponent = () => {
         <p className={`${className} opacity-40 animate-pulse`}>{renderEnglishParagraph(para)}</p>
       );
     }
+    // 「点译」模式下未翻译的段落：点击按需翻译本段，不自动消耗额度
+    if (!translatedFull && translationTrigger === 'click') {
+      return wrapHoverableParagraph(
+        para,
+        <button
+          type="button"
+          data-no-paragraph-click="true"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleTranslateSingleParagraph(para);
+          }}
+          className="w-full text-left group/clickpara rounded-md border border-dashed border-border/55 hover:border-amber-500/50 bg-secondary/15 hover:bg-amber-500/5 px-2.5 py-2 mb-2.5 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-2 mb-0.5">
+            <span className="text-[11px] font-medium text-secondary-foreground/70 group-hover/clickpara:text-primary transition-colors">
+              {t('translation.clickToTranslatePara')}
+            </span>
+          </div>
+          <p className="text-[11.5px] font-serif text-secondary-foreground/55 line-clamp-2 leading-snug">
+            {para.text}
+          </p>
+        </button>
+      );
+    }
     const translated = revealedTranslationFast(para.id, translatedFull);
     // 译文已到达但尚未放出第一句：骨架占位，避免空白闪烁
     if (translatedFull && !translated) {
@@ -1122,9 +1248,36 @@ export const TranslationTab: FunctionComponent = () => {
         </div>
       );
     }
+
+    // 跨栏高亮/想法同步标记：左侧原文有划线/想法时，右侧纯译文边缘以 2px 暖琥珀竖条 + 可点「注」胶囊呼应
+    const paraHighlights = highlights.filter(
+      (h) => h.paragraphId === para.id && h.pageNumber === currentPageText?.pageNumber
+    );
+    const hasSyncedHighlight = paraHighlights.length > 0;
+    const syncedNoteHl = paraHighlights.find((h) => h.note && h.note.trim());
+
     return wrapHoverableParagraph(
       para,
-      <p className={translated ? `${className} cz-para-appear` : className}>{renderChineseParagraph(para, translated)}</p>
+      <div className={hasSyncedHighlight ? 'border-l-2 border-amber-500/75 pl-2.5 -ml-2.5 transition-colors' : ''}>
+        <p className={translated ? `${className} cz-para-appear` : className}>
+          {renderChineseParagraph(para, translated)}
+          {syncedNoteHl && (
+            <button
+              type="button"
+              data-no-paragraph-click="true"
+              title={syncedNoteHl.note || t('translation.syncedNoteHint')}
+              onClick={(e) => {
+                e.stopPropagation();
+                const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                handleHighlightClick(syncedNoteHl, rect, 'note');
+              }}
+              className="inline-flex items-center ml-1.5 px-1.5 py-0.5 text-[10px] font-sans font-medium leading-none rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-amber-700 dark:text-amber-300 cursor-pointer align-middle"
+            >
+              {t('renderer.noteBadge')}
+            </button>
+          )}
+        </p>
+      </div>
     );
   };
 
@@ -1436,127 +1589,174 @@ export const TranslationTab: FunctionComponent = () => {
           </button>
         </div>
       )}
-      {/* Layout Mode Switcher & Refresh Button */}
-      <div className="flex items-center gap-2 flex-nowrap">
-        <div className="flex-1 min-w-0 flex items-center bg-secondary/25 p-0.5 rounded-lg border border-border/40 text-[11px] font-semibold shadow-inner overflow-x-auto subtle-scrollbar">
-          <button
-            onClick={() => handleSelectLayoutMode('translation')}
-            className={`flex-1 px-2 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
-              layoutMode === 'translation'
-                ? 'bg-primary text-primary-foreground shadow-sm font-bold'
-                : 'text-secondary-foreground hover:text-foreground'
-            }`}
+      {/* Minimalist Sub-bar (aligned with Stitch v2.1.4): [● 自动译 | 点译] 简体中文 ▾ ... [双语] [···] [⤢] */}
+      <div className="flex items-center justify-between gap-2 flex-nowrap">
+        <div className="flex items-center gap-2 min-w-0">
+          <div
+            className="inline-flex items-center bg-secondary/30 p-0.5 rounded-lg border border-border/50 text-[11px] font-semibold shrink-0"
+            role="group"
+            aria-label={t('translation.trigger.autoHint')}
           >
-            {t('translation.mode.translation')}
-          </button>
-          <button
-            onClick={() => handleSelectLayoutMode('bilingual')}
-            className={`flex-1 px-2 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
-              layoutMode === 'bilingual'
-                ? 'bg-primary text-primary-foreground shadow-sm font-bold'
-                : 'text-secondary-foreground hover:text-foreground'
-            }`}
-          >
-            {t('translation.mode.bilingual')}
-          </button>
-          {experimentalOverlay && (
             <button
-              onClick={() => handleSelectLayoutMode('overlay')}
-              className={`flex-1 px-2 py-1 rounded text-center whitespace-nowrap cursor-pointer transition-all duration-150 ${
-                layoutMode === 'overlay'
+              type="button"
+              title={t('translation.trigger.autoHint')}
+              onClick={() => setTranslationTrigger('auto')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md whitespace-nowrap cursor-pointer transition-all duration-150 ${
+                translationTrigger === 'auto'
                   ? 'bg-primary text-primary-foreground shadow-sm font-bold'
                   : 'text-secondary-foreground hover:text-foreground'
               }`}
             >
-              {t('translation.mode.overlay')}
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  translationTrigger === 'auto' ? 'bg-amber-200 dark:bg-amber-950' : 'bg-secondary-foreground/40'
+                }`}
+              />
+              {t('translation.trigger.auto')}
             </button>
+            <button
+              type="button"
+              title={t('translation.trigger.clickHint')}
+              onClick={() => setTranslationTrigger('click')}
+              className={`px-2.5 py-1 rounded-md whitespace-nowrap cursor-pointer transition-all duration-150 ${
+                translationTrigger === 'click'
+                  ? 'bg-primary text-primary-foreground shadow-sm font-bold'
+                  : 'text-secondary-foreground hover:text-foreground'
+              }`}
+            >
+              {t('translation.trigger.click')}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 flex-shrink-0" title={t('translation.targetLanguage')}>
+            <Languages className="w-3.5 h-3.5 text-secondary-foreground/70 flex-shrink-0" aria-hidden />
+            <select
+              id="translation-target-language"
+              aria-label={t('translation.targetLanguageAria')}
+              value={pendingTargetLanguage ?? targetLanguage}
+              disabled={!!pendingLanguageRequestId}
+              onChange={(e) => requestTargetLanguageSwitch(e.target.value)}
+              className="h-7 px-2 text-[11px] font-semibold rounded-md border border-border/60 bg-secondary/30 text-foreground outline-none focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+            >
+              {TARGET_LANGUAGES.map((def) => (
+                <option key={def.code} value={def.code}>{def.label}</option>
+              ))}
+            </select>
+          </div>
+          {pendingLanguageRequestId && (
+            <RefreshCw className="w-3 h-3 text-primary animate-spin flex-shrink-0" aria-label={t('translation.switching')} />
           )}
         </div>
-        {/* Compact Target Language Switcher（与模式切换同一行，节省首屏高度） */}
-        <div className="flex items-center gap-1 flex-shrink-0" title={t('translation.targetLanguage')}>
-          <Languages className="w-3.5 h-3.5 text-secondary-foreground/70 flex-shrink-0" aria-hidden />
-          <select
-            id="translation-target-language"
-            aria-label={t('translation.targetLanguageAria')}
-            value={pendingTargetLanguage ?? targetLanguage}
-            disabled={!!pendingLanguageRequestId}
-            onChange={(e) => requestTargetLanguageSwitch(e.target.value)}
-            className="h-6 px-1.5 text-[10px] font-semibold rounded-md border border-border/60 bg-secondary/30 text-foreground outline-none focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {TARGET_LANGUAGES.map((def) => (
-              <option key={def.code} value={def.code}>{def.label}</option>
-            ))}
-          </select>
-        </div>
-        <select
-          id="translation-layout-profile"
-          aria-label={t('translation.layoutProfile')}
-          title={t('translation.layoutProfile')}
-          value={layoutProfileState.selection}
-          onChange={(e) => {
-            postMessage({
-              type: 'set-layout-profile',
-              profile: e.target.value as typeof layoutProfileState.selection
-            });
-          }}
-          className="h-6 px-1.5 text-[10px] font-semibold rounded-md border border-border/60 bg-secondary/30 text-foreground outline-none focus:border-primary cursor-pointer flex-shrink-0"
-        >
-          <option value="auto">
-            {t('translation.layoutProfile.autoWithDetected', {
-              label: t(`translation.layoutProfile.${layoutProfileState.resolved}` as const)
-            })}
-          </option>
-          <option value="biomed-2col">{t('translation.layoutProfile.biomed-2col')}</option>
-          <option value="cs-2col">{t('translation.layoutProfile.cs-2col')}</option>
-          <option value="preprint-1col">{t('translation.layoutProfile.preprint-1col')}</option>
-          <option value="dense-compact">{t('translation.layoutProfile.dense-compact')}</option>
-        </select>
-        {pendingLanguageRequestId && (
-          <RefreshCw className="w-3 h-3 text-primary animate-spin flex-shrink-0" aria-label={t('translation.switching')} />
-        )}
-        {/* {activePdfUri && (
-          <label 
-            onClick={_handleMineruToggle}
-            className={`flex items-center gap-1.5 text-[10px] font-bold cursor-pointer select-none bg-secondary/25 border border-border/40 rounded-lg px-2.5 py-1.5 hover:bg-secondary/40 active:scale-95 transition-all duration-150 flex-shrink-0 ${
-              mineruStatus === 'done' ? 'text-primary' : 'text-secondary-foreground/60'
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            aria-pressed={layoutMode === 'bilingual'}
+            title={t('translation.mode.bilingual')}
+            onClick={() => handleSelectLayoutMode(layoutMode === 'bilingual' ? 'translation' : 'bilingual')}
+            className={`h-7 px-2.5 rounded-md border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+              layoutMode === 'bilingual'
+                ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                : 'border-border/50 bg-secondary/25 text-secondary-foreground hover:text-foreground hover:bg-secondary/45'
             }`}
           >
-            <input 
-              type="checkbox"
-              checked={mineruStatus === 'done' ? mineruViewActive : (mineruStatus === 'parsing')}
-              disabled={mineruStatus === 'parsing'}
-              readOnly
-              className="w-3 h-3 accent-primary cursor-pointer disabled:cursor-not-allowed"
-            />
-            {mineruStatus === 'parsing' ? (
-              <RefreshCw className="w-3 h-3 text-primary animate-spin" />
-            ) : (
-              <Sparkles className={`w-3 h-3 ${mineruStatus === 'done' ? 'text-primary animate-pulse' : 'text-secondary-foreground/60'}`} />
+            {t('translation.bilingualShort')}
+          </button>
+
+          <div className="relative" data-more-actions-menu="true">
+            <button
+              type="button"
+              aria-expanded={moreMenuOpen}
+              aria-label={t('translation.moreActions')}
+              title={t('translation.moreActions')}
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              className={`h-7 w-7 rounded-md border flex items-center justify-center cursor-pointer transition-colors ${
+                moreMenuOpen
+                  ? 'border-primary/60 bg-secondary/60 text-foreground'
+                  : 'border-border/50 bg-secondary/25 text-secondary-foreground hover:text-foreground hover:bg-secondary/45'
+              }`}
+            >
+              <MoreHorizontal className="w-3.5 h-3.5" />
+            </button>
+            {moreMenuOpen && (
+              <div className="absolute right-0 top-full mt-1.5 z-50 w-56 rounded-lg border border-border bg-card shadow-xl p-2.5 flex flex-col gap-2 text-[11px] animate-in fade-in duration-100">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="translation-layout-profile" className="text-[11px] font-semibold text-secondary-foreground">
+                    {t('translation.layoutProfile')}
+                  </label>
+                  <select
+                    id="translation-layout-profile"
+                    aria-label={t('translation.layoutProfile')}
+                    value={layoutProfileState.selection}
+                    onChange={(e) => {
+                      postMessage({
+                        type: 'set-layout-profile',
+                        profile: e.target.value as typeof layoutProfileState.selection
+                      });
+                      setMoreMenuOpen(false);
+                    }}
+                    className="h-7 px-2 text-[11px] font-medium rounded-md border border-border bg-background text-foreground outline-none focus:border-primary cursor-pointer"
+                  >
+                    <option value="auto">
+                      {t('translation.layoutProfile.autoWithDetected', {
+                        label: t(`translation.layoutProfile.${layoutProfileState.resolved}` as const)
+                      })}
+                    </option>
+                    <option value="biomed-2col">{t('translation.layoutProfile.biomed-2col')}</option>
+                    <option value="cs-2col">{t('translation.layoutProfile.cs-2col')}</option>
+                    <option value="preprint-1col">{t('translation.layoutProfile.preprint-1col')}</option>
+                    <option value="dense-compact">{t('translation.layoutProfile.dense-compact')}</option>
+                  </select>
+                </div>
+                <div className="h-px bg-border/50" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    handleTranslatePage();
+                  }}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left text-foreground hover:bg-secondary/50 cursor-pointer border-0 bg-transparent transition-colors"
+                >
+                  <Languages className="w-3.5 h-3.5 text-primary shrink-0" />
+                  <span>{t('translation.retranslatePage')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    handleRefreshText();
+                  }}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left text-foreground hover:bg-secondary/50 cursor-pointer border-0 bg-transparent transition-colors"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-secondary-foreground shrink-0" />
+                  <span>{t('translation.refreshTitle')}</span>
+                </button>
+                {experimentalOverlay && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      handleSelectLayoutMode(layoutMode === 'overlay' ? 'translation' : 'overlay');
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left text-foreground hover:bg-secondary/50 cursor-pointer border-0 bg-transparent transition-colors"
+                  >
+                    <span>{t('translation.mode.overlay')}</span>
+                    {layoutMode === 'overlay' && <span className="text-[10px] text-primary font-bold">✓</span>}
+                  </button>
+                )}
+              </div>
             )}
-            <span>
-              {mineruStatus === 'parsing' && `AI排版解析中...`}
-              {mineruStatus === 'failed' && `使用AI排版 (重试)`}
-              {mineruStatus === 'idle' && `使用AI排版`}
-              {mineruStatus === 'done' && (
-                layoutMode === 'original' ? '只展示 MinerU 原文' : 'AI 排版重构'
-              )}
-            </span>
-          </label>
-        )} */}
-        <button
-          onClick={handleRefreshText}
-          title={t('translation.refreshTitle')}
-          className="p-1.5 rounded-lg border border-border/40 bg-secondary/25 text-secondary-foreground hover:text-foreground hover:bg-secondary/40 active:scale-95 transition-all duration-150 cursor-pointer flex-shrink-0"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={handleToggleFullscreen}
-          title={t('translation.fullscreenTitle')}
-          className="p-1.5 rounded-lg border border-border/40 bg-secondary/25 text-secondary-foreground hover:text-foreground hover:bg-secondary/40 active:scale-95 transition-all duration-150 cursor-pointer flex-shrink-0"
-        >
-          {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-        </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            title={t('translation.fullscreenTitle')}
+            className="h-7 w-7 rounded-md border border-border/50 bg-secondary/25 text-secondary-foreground hover:text-foreground hover:bg-secondary/45 active:scale-95 transition-all duration-150 cursor-pointer flex items-center justify-center flex-shrink-0"
+          >
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+        </div>
       </div>
       {/* MinerU Parsing Progress Bar */}
       {/* {mineruStatus === 'parsing' && (
@@ -1722,7 +1922,7 @@ export const TranslationTab: FunctionComponent = () => {
             isMineruActiveView ? (
               layoutMode === 'original' ? (
                 renderMineruLayout()
-              ) : !pageHasTranslations && !isStreamingThisPage ? (
+              ) : !pageHasTranslations && !isStreamingThisPage && translationTrigger !== 'click' ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4 animate-in fade-in duration-300">
                   <Languages className="w-12 h-12 mb-4 text-primary/70 stroke-[1.2]" />
                   <h3 className="font-zhSerif text-base font-bold text-foreground mb-2">{t('translation.mineru.title')}</h3>
@@ -1753,7 +1953,7 @@ export const TranslationTab: FunctionComponent = () => {
                     </p>
                   </div>
                 )
-              ) : !pageHasTranslations && !isStreamingThisPage ? (
+              ) : !pageHasTranslations && !isStreamingThisPage && translationTrigger !== 'click' ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4 animate-in fade-in duration-300">
                   <Languages className="w-12 h-12 mb-4 text-primary/70 stroke-[1.2]" />
                   <h3 className="font-zhSerif text-base font-bold text-foreground mb-2">{t('translation.cta.title')}</h3>

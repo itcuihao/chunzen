@@ -46,12 +46,12 @@ const ZH_STYLES: Record<ParagraphRole, string> = {
 };
 
 // 双语对照：原文与译文保持一致的左对齐（避免原文居中/译文缩进竖线的跳跃感），
-// 并用更淡、更小的原文与主阅读色译文拉开视觉层级。
+// 正体柔和浅灰英文与主阅读色中文拉开层级，消除长段斜体带来的视觉疲劳。
 const BI_EN_STYLES: Record<ParagraphRole, string> = {
-  title: 'font-serif text-[12px] font-bold text-left leading-[1.4] italic text-secondary-foreground/80',
-  heading: 'font-serif text-[11px] font-bold text-left leading-[1.4] italic text-secondary-foreground/80',
-  body: 'font-serif text-[10.5px] text-left leading-[1.5] italic text-secondary-foreground/80',
-  small: 'font-serif text-[9.5px] text-left leading-[1.4] italic text-secondary-foreground/60',
+  title: 'font-serif text-[12.5px] font-bold text-left leading-[1.45] text-secondary-foreground/80',
+  heading: 'font-serif text-[12px] font-bold text-left leading-[1.45] text-secondary-foreground/80',
+  body: 'font-serif text-[11.5px] text-left leading-[1.55] text-secondary-foreground/80',
+  small: 'font-serif text-[11px] text-left leading-[1.45] text-secondary-foreground/65',
 };
 
 const BI_ZH_STYLES: Record<ParagraphRole, string> = {
@@ -306,6 +306,50 @@ export function alignSentences(
   }
 
   return [{ id: englishSentences[0].id, text: translatedText }];
+}
+
+/**
+ * 跨语言句级索引映射（用于左右句级 Hover 波浪线双向联动）：
+ * - 句数一致时直接 1:1 映射；
+ * - 句数不一致时按字符占比区间映射，返回覆盖该区间的 1~N 个目标句索引。
+ */
+export function mapSentenceIndexAcrossLanguages(
+  sourceIndex: number,
+  sourceSentences: string[],
+  targetSentences: string[]
+): number[] {
+  const sLen = sourceSentences.length;
+  const tLen = targetSentences.length;
+  if (sLen === 0 || tLen === 0 || sourceIndex < 0 || sourceIndex >= sLen) return [];
+  if (sLen === tLen) return [sourceIndex];
+  if (tLen === 1) return [0];
+
+  const sourceLengths = sourceSentences.map((s) => Math.max(1, s.trim().length));
+  const totalSource = sourceLengths.reduce((a, b) => a + b, 0);
+  let sStart = 0;
+  for (let i = 0; i < sourceIndex; i++) sStart += sourceLengths[i];
+  const sEnd = sStart + sourceLengths[sourceIndex];
+  const startRatio = sStart / totalSource;
+  const endRatio = sEnd / totalSource;
+
+  const targetLengths = targetSentences.map((s) => Math.max(1, s.trim().length));
+  const totalTarget = targetLengths.reduce((a, b) => a + b, 0);
+  const matched: number[] = [];
+  let tCursor = 0;
+  for (let j = 0; j < tLen; j++) {
+    const tStart = tCursor / totalTarget;
+    tCursor += targetLengths[j];
+    const tEnd = tCursor / totalTarget;
+    // 区间有实质重叠即命中
+    if (tEnd > startRatio + 0.001 && tStart < endRatio - 0.001) {
+      matched.push(j);
+    }
+  }
+  if (matched.length > 0) return matched;
+  // 极短句边界兜底：按中点比例取最接近的目标句
+  const midRatio = (startRatio + endRatio) / 2;
+  const fallbackIdx = Math.min(tLen - 1, Math.max(0, Math.floor(midRatio * tLen)));
+  return [fallbackIdx];
 }
 
 export function paraClass(

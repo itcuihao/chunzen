@@ -7,7 +7,12 @@
  */
 import type { Paragraph } from './textLayer';
 import type { SelectionHighlight } from '../../types/models';
-import { classifyParagraphs, splitTableCells, splitTextByHighlightLayers } from '../sidePanel/textProcessing';
+import {
+  classifyParagraphs,
+  resolveHighlightSegmentText,
+  splitTableCells,
+  splitTextByHighlightLayers
+} from '../sidePanel/textProcessing';
 import {
   getParagraphColumnIndex,
   groupParagraphsIntoBlocks,
@@ -18,7 +23,7 @@ import type { MessageKey, MessageParams } from '../sidePanel/i18n/dictionary';
 
 export interface ReflowViewCallbacks {
   postMessage: (msg: unknown) => void;
-  onParagraphHover: (paragraphId: string | null, scroll: boolean) => void;
+  onParagraphHover: (paragraphId: string | null, scroll: boolean, sentenceIndex?: number) => void;
   getTranslate: () => (key: MessageKey, params?: MessageParams) => string;
 }
 
@@ -63,6 +68,7 @@ export class ReflowView {
   private columnsCount = 1;
   private highlights: SelectionHighlight[] = [];
   private activeParagraphId: string | null = null;
+  private activeSentenceIndex: number | null = null;
   private fontScale = 1;
 
   private bubbleEl: HTMLDivElement | null = null;
@@ -108,17 +114,23 @@ export class ReflowView {
     this.render();
   }
 
-  public setActiveParagraph(paragraphId: string | null, scroll = false): void {
-    if (this.activeParagraphId === paragraphId && !scroll) return;
+  public setActiveParagraph(paragraphId: string | null, scroll = false, sentenceIndex?: number): void {
+    const nextSentIdx = typeof sentenceIndex === 'number' ? sentenceIndex : null;
+    if (this.activeParagraphId === paragraphId && this.activeSentenceIndex === nextSentIdx && !scroll) return;
     this.activeParagraphId = paragraphId;
-    const prev = this.container.querySelectorAll('.reflow-para.active');
-    prev.forEach((el) => el.classList.remove('active'));
+    this.activeSentenceIndex = nextSentIdx;
+    this.container.querySelectorAll('.reflow-para.active').forEach((el) => el.classList.remove('active'));
+    this.container.querySelectorAll('.reflow-sentence.sentence-sync-hover').forEach((el) => el.classList.remove('sentence-sync-hover'));
     if (paragraphId) {
       const target = this.container.querySelector(
         `.reflow-para[data-paragraph-id="${this.escapeSelector(paragraphId)}"]`
       ) as HTMLElement | null;
       if (target) {
         target.classList.add('active');
+        if (nextSentIdx !== null) {
+          const sentEl = target.querySelector(`.reflow-sentence[data-sentence-index="${nextSentIdx}"]`);
+          sentEl?.classList.add('sentence-sync-hover');
+        }
         if (scroll) {
           target.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
@@ -238,17 +250,45 @@ export class ReflowView {
           cap.innerHTML = this.buildHighlightedHtml(para.text, para.id, pageHighlights);
           el.appendChild(cap);
         }
+      } else if (para.sentences && para.sentences.length > 1) {
+        el.innerHTML = para.sentences
+          .map((sent, sIdx) => {
+            const isSynced = this.activeParagraphId === para.id && this.activeSentenceIndex === sIdx;
+            const sentHtml = this.buildHighlightedHtml(sent.text, para.id, pageHighlights);
+            return `<span class="reflow-sentence${isSynced ? ' sentence-sync-hover' : ''}" data-sentence-index="${sIdx}">${sentHtml}</span>`;
+          })
+          .join(' ');
       } else {
         el.innerHTML = this.buildHighlightedHtml(para.text, para.id, pageHighlights);
       }
 
-      el.addEventListener('mouseenter', () => {
+      el.addEventListener('mouseover', (e) => {
+        const target = e.target as HTMLElement | null;
+        const sentEl = target?.closest('.reflow-sentence') as HTMLElement | null;
+        if (!sentEl || !el.contains(sentEl)) return;
+        const sIdx = Number(sentEl.dataset.sentenceIndex);
+        if (!Number.isFinite(sIdx)) return;
+        if (this.activeParagraphId === para.id && this.activeSentenceIndex === sIdx) return;
         this.activeParagraphId = para.id;
-        el.classList.add('hovered');
-        this.cb.onParagraphHover(para.id, false);
+        this.activeSentenceIndex = sIdx;
+        this.container.querySelectorAll('.reflow-sentence.sentence-sync-hover').forEach((n) => n.classList.remove('sentence-sync-hover'));
+        sentEl.classList.add('sentence-sync-hover');
+        this.cb.onParagraphHover(para.id, false, sIdx);
+      });
+      el.addEventListener('mouseenter', () => {
+        if (this.activeParagraphId !== para.id) {
+          this.activeParagraphId = para.id;
+          this.activeSentenceIndex = null;
+          el.classList.add('hovered');
+          this.cb.onParagraphHover(para.id, false);
+        } else {
+          el.classList.add('hovered');
+        }
       });
       el.addEventListener('mouseleave', () => {
         el.classList.remove('hovered');
+        el.querySelectorAll('.reflow-sentence.sentence-sync-hover').forEach((n) => n.classList.remove('sentence-sync-hover'));
+        this.activeSentenceIndex = null;
         this.cb.onParagraphHover(null, false);
       });
       el.addEventListener('click', (e) => {
@@ -413,14 +453,22 @@ export class ReflowView {
       return sanitizeInlineAcademicHtml(rawText);
     }
 
-    const slices = splitTextByHighlightLayers(
-      rawText,
-      paraHls.map((h) => ({
-        id: h.id,
-        matchText: h.text,
-        hasNote: Boolean(h.note && h.note.trim())
-      }))
-    );
+    const matchedLayers: Array<{ id: string; matchText: string; hasNote: boolean }> = [];
+    for (const h of paraHls) {
+      const seg = resolveHighlightSegmentText(rawText, h.text);
+      if (seg) {
+        matchedLayers.push({
+          id: h.id,
+          matchText: seg,
+          hasNote: Boolean(h.note && h.note.trim())
+        });
+      }
+    }
+    if (matchedLayers.length === 0) {
+      return sanitizeInlineAcademicHtml(rawText);
+    }
+
+    const slices = splitTextByHighlightLayers(rawText, matchedLayers);
 
     const hlById = new Map(paraHls.map((h) => [h.id, h]));
     return slices

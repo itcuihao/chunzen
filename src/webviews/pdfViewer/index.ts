@@ -169,8 +169,13 @@ let leftViewMode: 'pdf' | 'reflow' = 'pdf';
 const reflowView = reflowContainer
   ? new ReflowView(reflowContainer, {
       postMessage: (msg) => vscode.postMessage(msg),
-      onParagraphHover: (paragraphId, scroll) => {
-        vscode.postMessage({ type: 'pdf-hover', id: paragraphId ?? undefined, scroll });
+      onParagraphHover: (paragraphId, scroll, sentenceIndex) => {
+        vscode.postMessage({
+          type: 'pdf-hover',
+          id: paragraphId ?? undefined,
+          scroll,
+          ...(sentenceIndex !== undefined ? { sentenceIndex } : {})
+        });
       },
       getTranslate: () => translate
     })
@@ -2215,11 +2220,11 @@ window.addEventListener('message', event => {
       break;
     }
     case 'sync-panel-hover': {
-      console.log('[PDF Viewer] received sync-panel-hover with id:', message.id);
       if (message.id) {
         highlightPdfParagraph(message.id);
-        // 悬停只同步高亮，仅点击触发（scroll === true）才滚动定位，避免鼠标滑过时页面乱跳
-        if (message.scroll === true) {
+        if (leftViewMode === 'reflow' && reflowView) {
+          reflowView.setActiveParagraph(message.id, message.scroll === true, message.sentenceIndex);
+        } else if (message.scroll === true) {
           const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(message.id) : message.id.replace(/"/g, '\\"');
           const firstSpan = textLayer.querySelector(`span[data-paragraph-id="${escapedId}"]`);
           if (firstSpan) {
