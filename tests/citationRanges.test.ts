@@ -42,3 +42,15 @@ test('narrative and soft line breaks preserve the source offsets', () => {
     ['Faus\u00ad\nther et al., 2015', 'fausther-2015']
   ]);
 });
+
+test('图表链接跨 PDF 字形片段保留完整查询，与数字引用互不覆盖', () => {
+  const slices = findCitationSlices(['See Fig.', ' 2b and Table 1 [3].']);
+  assert.deepEqual(slices, [
+    [{ start: 4, end: 8, key: 'Fig. 2b', caption: true }],
+    [
+      { start: 0, end: 3, key: 'Fig. 2b', caption: true },
+      { start: 8, end: 15, key: 'Table 1', caption: true },
+      { start: 17, end: 18, key: '3' }
+    ]
+  ]);
+});

@@ -1,8 +1,7 @@
 // Pure render helpers: turn paragraph text into React nodes with citation/figure/DOI/URL jumps and highlights.
-// No hooks and no store access — they depend only on their arguments and postMessage.
+// No hooks and no store access — they depend only on their arguments.
 
 import { ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
-import { postMessage } from '../vscode';
 import { SelectionHighlight } from '../../../types/models';
 import { convertSupTagsToUnicode, parseCitationKeys, parseAuthorYearCitations } from '../../../utils/academicHelper';
 import {
@@ -153,14 +152,7 @@ function renderTextSegmentWithJumps(
         <span 
           key={`fig-${matchIndex}`}
           className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-sans font-bold px-0.5"
-          onClick={(e) => {
-            e.stopPropagation();
-            window.getSelection()?.removeAllRanges();
-            postMessage({
-              type: 'find-and-jump-to-caption',
-              query: figQuery
-            });
-          }}
+          data-jump-caption={figQuery}
           title={t('renderer.jumpToFigure', { query: figQuery })}
         >
           {renderFormattedContent(taggedMatchText)}
@@ -644,14 +636,7 @@ export function renderTextWithPlaceholders(
             <span 
               key={`placeholder-fig-${i}`}
               className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-sans font-bold px-0.5"
-              onClick={(e) => {
-                e.stopPropagation();
-                window.getSelection()?.removeAllRanges();
-                postMessage({
-                  type: 'find-and-jump-to-caption',
-                  query: data.query
-                });
-              }}
+              data-jump-caption={data.query}
               title={t('renderer.jumpToFigure', { query: data.query })}
             >
               {renderFormattedContent(data.match)}

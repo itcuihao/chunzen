@@ -5,6 +5,7 @@
  * slicer so both panes share identical semantics and stay 100% in sync via
  * Extension Host HighlightService.
  */
+import { captionReference } from '../captionLinks';
 import { scrollToReadingAnchor } from '../readingScroll';
 import { parseAuthorYearCitations, parseCitationKeys } from '../../utils/academicHelper';
 import type { Paragraph } from './textLayer';
@@ -24,6 +25,7 @@ import {
 import type { MessageKey, MessageParams } from '../sidePanel/i18n/dictionary';
 
 export interface ReflowViewCallbacks {
+  onCaptionClick?: (query: string) => void;
   onCitationHover?: (key: string, rect: DOMRect) => void;
   onCitationLeave?: () => void;
   onCitationClick?: (key: string, rect: DOMRect) => void;
@@ -82,10 +84,7 @@ function sanitizeInlineAcademicHtml(raw: string): string {
     })
     .join('')
     .replace(/&lt;(\/?)(i|sup|sub)&gt;/gi, '<$1$2>')
-    .replace(
-      /(\b(?:Figure|Fig\.|Table)\s*(?:S\d+|\d+)(?:\s*[a-zA-Z])?\b)/gi,
-      '<span class="reflow-cite-link">$1</span>'
-    )
+    .replace(captionReference, '<span class="reflow-cite-link" data-jump-caption="$&">$&</span>')
     .replace(/\[(\d+(?:\s*[-–—,]\s*\d+)*)\]/g, (match, body: string) => {
       const keys = parseCitationKeys(body);
       return keys.length ? `[${keys.map(key => citationSpan(key, key)).join(',')}]` : match;
@@ -158,17 +157,19 @@ export class ReflowView {
     this.dirty = false;
   }
 
+  public findParagraph(paragraphId: string): HTMLElement | null {
+    return this.container.querySelector<HTMLElement>(`[data-paragraph-id="${this.escapeSelector(paragraphId)}"]`);
+  }
+
   public setActiveParagraph(paragraphId: string | null, scroll = false, sentenceIndex?: number): void {
     const nextSentIdx = typeof sentenceIndex === 'number' ? sentenceIndex : null;
     if (this.activeParagraphId === paragraphId && this.activeSentenceIndex === nextSentIdx && !scroll) return;
     this.activeParagraphId = paragraphId;
     this.activeSentenceIndex = nextSentIdx;
-    this.container.querySelectorAll('.reflow-para.active').forEach((el) => el.classList.remove('active'));
+    this.container.querySelectorAll('[data-paragraph-id].active').forEach((el) => el.classList.remove('active'));
     this.container.querySelectorAll('.reflow-sentence.sentence-sync-hover').forEach((el) => el.classList.remove('sentence-sync-hover'));
     if (paragraphId) {
-      const target = this.container.querySelector(
-        `.reflow-para[data-paragraph-id="${this.escapeSelector(paragraphId)}"]`
-      ) as HTMLElement | null;
+      const target = this.findParagraph(paragraphId);
       if (target) {
         target.classList.add('active');
         const sentEl = nextSentIdx === null ? null
@@ -343,7 +344,7 @@ export class ReflowView {
         if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
 
         const target = e.target as HTMLElement | null;
-        if (target?.closest('[data-citation-key]')) return;
+        if (target?.closest('[data-citation-key], [data-jump-caption]')) return;
         const noteBadge = target?.closest('[data-reflow-note-badge="true"]') as HTMLElement | null;
         if (noteBadge) {
           e.stopPropagation();
@@ -557,12 +558,17 @@ export class ReflowView {
       this.cb.onCitationLeave?.();
     });
     this.container.addEventListener('click', (e) => {
+      const caption = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-jump-caption]') : null;
       const el = citationTarget(e.target);
-      if (!el?.dataset.citationKey) return;
       const selection = window.getSelection();
       if (selection && !selection.isCollapsed && selection.toString().length) return;
-      e.stopPropagation();
-      this.cb.onCitationClick?.(el.dataset.citationKey, el.getBoundingClientRect());
+      if (caption?.dataset.jumpCaption) {
+        e.stopPropagation();
+        this.cb.onCaptionClick?.(caption.dataset.jumpCaption);
+      } else if (el?.dataset.citationKey) {
+        e.stopPropagation();
+        this.cb.onCitationClick?.(el.dataset.citationKey, el.getBoundingClientRect());
+      }
     });
 
     this.container.addEventListener('mouseup', () => {

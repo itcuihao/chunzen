@@ -1023,7 +1023,8 @@ export function buildTextLayer(
       }
     }
   } else {
-    blocks = detectStructuralBlocks(orderedSegments, columnMargins, pageWidth, endsBoldHeading);
+    const abstractLines = findAbstractLines(orderedSegments, (options?.pageNumber ?? 1) === 1 ? firstBodyY : 0);
+    blocks = detectStructuralBlocks(orderedSegments, columnMargins, pageWidth, endsBoldHeading, abstractLines);
 
     const logicalParas: LogicalParagraph[] = [];
     let paraId = 0;
@@ -1552,14 +1553,42 @@ function isReferenceHeadingSegment(seg: LineSegment): boolean {
 
 // ── Pass 1: detect structural blocks ──
 
+/** 首页摘要也可能使用标题字体。先识别连续正文，避免把大写续行单独切成标题。 */
+function findAbstractLines(segments: LineSegment[], firstBodyY: number): Set<LineSegment> {
+  const lines = new Set<LineSegment>();
+  if (!firstBodyY) return lines;
+  // PDF.js 字体名可能只有内部编号。用最长文本片段比较字体与基线，排除上标对行框的影响。
+  const mainRun = (line: LineSegment) => line.items.reduce((a, b) => a.str.length >= b.str.length ? a : b);
+  for (let i = 1; i < segments.length; i++) {
+    const prev = segments[i - 1];
+    const cur = segments[i];
+    if (cur.y >= firstBodyY || prev.flowBand !== cur.flowBand || prev.columnIndex !== cur.columnIndex ||
+        prev.section !== cur.section || !prev.items.length || !cur.items.length) continue;
+    const text = prev.str.replace(/<[^>]+>/g, '').trim();
+    if (!lines.has(prev) && (isLikelyAuthorList(text) || isFigureCaptionSegment(prev) ||
+        (text.length < 55 && text.split(/\s+/).length < 6))) continue;
+    if (/[.!?。！？]$/.test(text) && cur.str.trim().length < 55) continue;
+    const a = mainRun(prev);
+    const b = mainRun(cur);
+    if (a.fontName !== b.fontName || Math.abs(a.height - b.height) > a.height * 0.12 ||
+        b.y <= a.y || b.y - a.y > a.height * 1.65 || Math.abs(cur.x - prev.x) > a.height ||
+        isFigureCaptionSegment(cur)) continue;
+    lines.add(prev);
+    lines.add(cur);
+  }
+  return lines;
+}
+
 function detectStructuralBlocks(
   segments: LineSegment[],
   columnMargins: Map<number, { left: number; width: number }>,
   pageWidth: number,
-  endsBoldHeading: (line: ColLayoutItem[], next: ColLayoutItem[]) => boolean
+  endsBoldHeading: (line: ColLayoutItem[], next: ColLayoutItem[]) => boolean,
+  abstractLines: Set<LineSegment>
 ): StructuralBlock[] {
   const startsHeading = (idx: number) => {
     const line = segments[idx];
+    if (abstractLines.has(line)) return false;
     const next = segments[idx + 1];
     return isHeadingSegment(line) || (next && next.flowBand === line.flowBand &&
       next.columnIndex === line.columnIndex && endsBoldHeading(line.items, next.items));
@@ -1650,6 +1679,7 @@ function detectStructuralBlocks(
       i++;
       while (i < segments.length) {
         const next = segments[i];
+        if (abstractLines.has(next)) break;
         const prev = headingSegs[headingSegs.length - 1];
         if (!next.str.trim()) break;
         if (next.flowBand !== seg.flowBand || next.columnIndex !== seg.columnIndex) break;
@@ -1728,7 +1758,7 @@ function detectStructuralBlocks(
       const next = segments[i];
       if (!next.str.trim()) { i++; continue; }
       if (next.flowBand !== seg.flowBand) break;
-      if (startsHeading(i)) break;
+      if (abstractLines.has(next) !== abstractLines.has(seg) || startsHeading(i)) break;
       if (isFigureCaptionSegment(next)) break;
       if (isSidebarTocHeading(next, columnMargins, pageWidth)) break;
       const nextColWidth = columnMargins.get(next.columnIndex)?.width ?? pageWidth;

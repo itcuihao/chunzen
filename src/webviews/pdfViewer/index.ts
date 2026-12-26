@@ -1,3 +1,5 @@
+import { captionPatterns, findTriageCaption, matchesCaption } from '../captionLinks';
+import { positionCitationPopover, watchCitationPopover } from '../citationPopover';
 import { resolvePageHighlightQuads } from './pdfHighlightQuads';
 import type { GetPdfHighlightQuadsMessage, PdfHighlightQuadsResultMessage } from '../../types/messages';
 import { parseExportRange } from '../../services/exportPageRange';
@@ -19,7 +21,7 @@ import { DoiExtractor } from '../../services/doiExtractor';
 import { findCitationSlices } from './citationRanges';
 import { generateBibTeX, sanitizeHttpsPdfUrl, safeDoiUrl } from '../../services/citationHelpers';
 import { extractStandaloneReferenceNumber } from './textRules';
-import type { CitationDocumentState, CitationWork, LocalBibliographyEntry, SelectionHighlight, TriageParagraph } from '../../types/models';
+import type { CitationDocumentState, CitationWork, LocalBibliographyEntry, SelectionHighlight, TriageCaption, TriageParagraph } from '../../types/models';
 import { extractPaperTriage, normalizeCaptionMatchText } from '../../services/paperTriageExtractor';
 import { ReflowView, type ReflowAiResult } from './reflowView';
 
@@ -176,6 +178,7 @@ const reflowView = reflowContainer
       onCitationHover: schedulePdfCitationHover,
       onCitationLeave: leavePdfCitation,
       onCitationClick: pinPdfCitation,
+      onCaptionClick: findAndJumpToCaption,
       postMessage: (msg) => vscode.postMessage(msg),
       onParagraphHover: (paragraphId, scroll, sentenceIndex) => {
         vscode.postMessage({
@@ -1115,6 +1118,9 @@ function ensurePdfCitationPopover(): HTMLDivElement {
   });
   el.addEventListener('click', (e) => e.stopPropagation());
   document.body.appendChild(el);
+  watchCitationPopover(el, () => {
+    if (pdfCitationPopoverState) positionCitationPopover(el, pdfCitationPopoverState.rect);
+  });
   pdfCitationPopoverEl = el;
   return el;
 }
@@ -1171,6 +1177,9 @@ function renderPdfCitationPopover(): void {
   while (el.firstChild) el.removeChild(el.firstChild);
   el.classList.remove('hidden');
 
+  const body = document.createElement('div');
+  body.className = 'citation-popover-body';
+  el.appendChild(body);
   const resolved = resolvePdfCitationEntry(state.key);
   const local = resolved.local;
   const work = resolved.work;
@@ -1200,26 +1209,26 @@ function renderPdfCitationPopover(): void {
       retracted.textContent = translate('popover.retracted');
       header.appendChild(retracted);
     }
-    el.appendChild(header);
+    body.appendChild(header);
 
     if (work.title) {
       const title = document.createElement('div');
       title.className = 'citation-title';
       title.textContent = work.title;
-      el.appendChild(title);
+      body.appendChild(title);
     }
     if (work.authors && work.authors.length > 0) {
       const authors = document.createElement('div');
       authors.className = 'citation-authors';
       const first = work.authors.slice(0, 3).join(', ');
       authors.textContent = work.authors.length > 3 ? `${first}, ${translate('popover.authorsMore')}` : first;
-      el.appendChild(authors);
+      body.appendChild(authors);
     }
     if (work.venue) {
       const venue = document.createElement('div');
       venue.className = 'citation-venue';
       venue.textContent = work.venue;
-      el.appendChild(venue);
+      body.appendChild(venue);
     }
     if (work.abstract) {
       const toggle = makePdfPopoverButton(
@@ -1230,12 +1239,12 @@ function renderPdfCitationPopover(): void {
           renderPdfCitationPopover();
         }
       );
-      el.appendChild(toggle);
+      body.appendChild(toggle);
       if (pdfCitationAbstractOpen) {
         const abstract = document.createElement('p');
         abstract.className = 'citation-abstract';
         abstract.textContent = work.abstract;
-        el.appendChild(abstract);
+        body.appendChild(abstract);
       }
     }
 
@@ -1299,14 +1308,14 @@ function renderPdfCitationPopover(): void {
     meta.className = 'citation-meta';
     meta.textContent = translate('popover.localRef', { page: local.pageNumber });
     header.appendChild(meta);
-    el.appendChild(header);
+    body.appendChild(header);
 
     const text = document.createElement('p');
     text.className = `citation-local-text${pdfCitationExpandedText ? ' expanded' : ''}`;
     text.textContent = local.text;
-    el.appendChild(text);
+    body.appendChild(text);
     if (local.text.length > 220) {
-      el.appendChild(makePdfPopoverButton(
+      body.appendChild(makePdfPopoverButton(
         pdfCitationExpandedText ? translate('popover.collapseText') : translate('popover.expandText'),
         'citation-link-btn',
         () => {
@@ -1348,13 +1357,13 @@ function renderPdfCitationPopover(): void {
       const notice = document.createElement('div');
       notice.className = 'citation-error';
       notice.textContent = pdfCitationLlmNotice;
-      el.appendChild(notice);
+      body.appendChild(notice);
     }
   } else {
     const unknown = document.createElement('div');
     unknown.className = 'citation-unknown';
     unknown.textContent = translate('popover.unknown', { key: state.key });
-    el.appendChild(unknown);
+    body.appendChild(unknown);
     const footer = document.createElement('div');
     footer.className = 'citation-popover-footer';
     footer.appendChild(makePdfPopoverButton(
@@ -1368,16 +1377,7 @@ function renderPdfCitationPopover(): void {
     el.appendChild(footer);
   }
 
-  const rect = state.rect;
-  const width = 340;
-  const margin = 8;
-  let left = rect ? rect.left : 24;
-  let top = rect ? rect.bottom + 8 : 80;
-  left = Math.max(margin, Math.min(left, Math.max(margin, window.innerWidth - width - margin)));
-  if (rect && top + 320 > window.innerHeight) top = Math.max(margin, rect.top - 320);
-  top = Math.max(margin, Math.min(top, Math.max(margin, window.innerHeight - 120)));
-  el.style.left = `${left}px`;
-  el.style.top = `${top}px`;
+  positionCitationPopover(el, state.rect);
 }
 
 function showPdfCitationPopover(
@@ -1408,11 +1408,12 @@ function annotateCitationSpans(spans: HTMLSpanElement[]): void {
     const text = parts[index];
     const fragment = document.createDocumentFragment();
     let cursor = 0;
-    for (const { start, end, key } of slices[index]) {
+    for (const { start, end, key, caption } of slices[index]) {
       if (cursor < start) fragment.appendChild(document.createTextNode(text.slice(cursor, start)));
       const hit = document.createElement('span');
       hit.className = 'pdf-citation-hit';
-      hit.dataset.citationKey = key;
+      if (caption) hit.dataset.jumpCaption = key;
+      else hit.dataset.citationKey = key;
       hit.appendChild(document.createTextNode(text.slice(start, end)));
       fragment.appendChild(hit);
       cursor = end;
@@ -1496,6 +1497,12 @@ textLayer.addEventListener('click', (e) => {
   const target = e.target as HTMLElement | null;
   if (target?.closest?.('span[data-citation-key]')) return;
 
+  const caption = target?.closest<HTMLElement>('[data-jump-caption]')?.dataset.jumpCaption;
+  if (caption) {
+    void findAndJumpToCaption(caption);
+    return;
+  }
+
   let paragraphId = target?.closest?.<HTMLElement>('span[data-paragraph-id]')?.dataset.paragraphId;
   if (!paragraphId) {
     const layerRect = textLayer.getBoundingClientRect();
@@ -1561,7 +1568,8 @@ document.addEventListener('keydown', e => {
     return;
   }
 
-  if (e.key === 'Escape' && pdfCitationPopoverState) {
+  if (e.key === 'Escape') {
+    clearPdfCitationHoverTimer();
     hidePdfCitationPopover();
     return;
   }
@@ -1687,12 +1695,22 @@ function clearCitationJumpHighlight(): void {
     window.clearTimeout(citationHighlightTimer);
     citationHighlightTimer = null;
   }
-  for (const el of citationHighlightEls) el.classList.remove('citation-jump-highlight');
+  for (const el of citationHighlightEls) el.classList.remove('citation-jump-highlight', 'reflow-jump-flash');
   citationHighlightEls = [];
 }
 
 function applyCitationJumpHighlight(paragraphId?: string, fallbackSpans?: HTMLElement[]): void {
   clearCitationJumpHighlight();
+  if (leftViewMode === 'reflow' && reflowView) {
+    reflowView.ensureRendered();
+    const target = paragraphId && reflowView.findParagraph(paragraphId);
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.add('reflow-jump-flash');
+    citationHighlightEls = [target];
+    citationHighlightTimer = window.setTimeout(clearCitationJumpHighlight, 1800);
+    return;
+  }
   let targets: HTMLElement[] = [];
   if (paragraphId) {
     targets = Array.from(textLayer.querySelectorAll<HTMLElement>('span[data-paragraph-id]'))
@@ -2115,6 +2133,7 @@ function injectTableImageFallback(
   }
 }
 
+let triageCaptions: TriageCaption[] = [];
 let triageMarkerEl: HTMLElement | null = null;
 let triageNoticeTimer: number | null = null;
 
@@ -2152,7 +2171,46 @@ function clearTriageMarker(): void {
   }
 }
 
+async function findAndJumpToCaption(query: string): Promise<void> {
+  const doc = pdfDoc;
+  if (!doc) return;
+  clearPdfCitationHoverTimer();
+  hidePdfCitationPopover();
+  const caption = findTriageCaption(triageCaptions, query);
+  if (caption) {
+    await handleTriageJumpCaption({ pageNumber: caption.pageNumber, label: caption.label, ...caption.anchor });
+    return;
+  }
+  const id = navigationId;
+  for (const pattern of captionPatterns(query)) {
+    for (let pageNumber = 1; pageNumber <= totalPages; pageNumber++) {
+      let paragraphs = currentParagraphs;
+      if (pageNumber !== currentParagraphsPage) {
+        try {
+          const page = await doc.getPage(pageNumber);
+          const content = pageRichContentCache.get(pageNumber) ?? await getPageText(page);
+          if (doc !== pdfDoc || id !== navigationId) return;
+          pageRichContentCache.set(pageNumber, content);
+          paragraphs = buildTextLayer(document.createElement('div'), content, page.getViewport({ scale: 1 }), {
+            pageNumber, layoutProfile: resolvedLayoutProfile
+          }).paragraphs;
+        } catch (error) {
+          console.warn('[PDF Viewer] Caption search skipped page', pageNumber, error);
+          continue;
+        }
+      }
+      const match = paragraphs.find(p => !p.skipped && matchesCaption(p.text, pattern));
+      if (match) {
+        const label = normalizeCaptionMatchText(match.text).slice(0, 80);
+        await handleTriageJumpCaption({ pageNumber, paragraphId: match.id, label, normalizedPrefix: label, occurrence: 1 });
+        return;
+      }
+    }
+  }
+}
+
 async function handleTriageJumpCaption(message: {
+  paragraphId?: string;
   pageNumber: number;
   label: string;
   normalizedPrefix: string;
@@ -2160,6 +2218,8 @@ async function handleTriageJumpCaption(message: {
   bbox?: { x: number; y: number; width: number; height: number };
 }): Promise<void> {
   if (!pdfDoc) return;
+  clearPdfCitationHoverTimer();
+  hidePdfCitationPopover();
   const targetPage = Math.max(1, Math.min(totalPages, message.pageNumber));
   recordJumpBefore(targetPage);
   const jump = goToPage(targetPage);
@@ -2179,15 +2239,12 @@ async function handleTriageJumpCaption(message: {
     return (labelNorm.length > 0 && norm.startsWith(labelNorm)) ||
       (prefixNorm.length >= 8 && norm.startsWith(prefixNorm.slice(0, 80)));
   };
-  const candidates = visible.filter(p => matchesLabel(p.text));
   const occurrence = Math.max(1, message.occurrence || 1);
-  let target = candidates.length > 0
-    ? candidates[Math.min(occurrence - 1, candidates.length - 1)]
-    : undefined;
-  if (!target && prefixNorm.length >= 8) {
-    const shorter = prefixNorm.slice(0, 60);
-    target = visible.find(p => normalize(p.text).includes(shorter));
-  }
+  const candidates = visible.filter(p => matchesLabel(p.text));
+  const prefix = prefixNorm.slice(0, 60);
+  const target = candidates.find(p => p.id === message.paragraphId)
+    ?? (prefix.length >= 8 ? visible.find(p => normalize(p.text).includes(prefix)) : undefined)
+    ?? candidates[Math.min(occurrence, candidates.length) - 1];
   if (target) {
     applyCitationJumpHighlight(target.id);
     return;
@@ -2496,93 +2553,9 @@ window.addEventListener('message', event => {
       void runTriageScan();
       break;
     }
-    case 'find-and-jump-to-caption': {
-      (async () => {
-        if (!pdfDoc || totalPages === 0 || !message.query) return;
-        let query = String(message.query).trim().toLowerCase();
-        // Normalize Chinese labels
-        query = query.replace(/^(图|插图)\s*(\d+)/i, 'fig $2');
-        query = query.replace(/^(表|表格)\s*(\d+)/i, 'table $2');
-
-        const numMatch = query.match(/(?:s\d+|\d+)(?:\s*[a-z])?/i);
-        if (!numMatch) return;
-        const num = numMatch[0].replace(/\s+/g, ''); // e.g. "2f" or "s2d"
-        const endsWithLetter = /[a-z]$/i.test(num);
-        
-        const buildRegex = (n: string) => {
-          const endsWithL = /[a-z]$/i.test(n);
-          const suff = endsWithL ? '\\b' : '(?!\\d)';
-          if (query.startsWith('fig')) {
-            return new RegExp(`^\\s*(?:\\d+(?:\\.\\d+)*\\s+)?(?:fig|figure)\\b\\.?\\s*${n}${suff}`, 'i');
-          } else if (query.startsWith('table')) {
-            return new RegExp(`^\\s*(?:\\d+(?:\\.\\d+)*\\s+)?table\\b\\s*${n}${suff}`, 'i');
-          } else {
-            return new RegExp(`(?:fig|figure|table)\\b\\.?\\s*${n}${suff}`, 'i');
-          }
-        };
-
-        const getPageParagraphs = async (pageNum: number) => {
-          let items = pageRichContentCache.get(pageNum);
-          if (!items) {
-            try {
-              const page = await pdfDoc!.getPage(pageNum);
-              items = await getPageText(page);
-              pageRichContentCache.set(pageNum, items);
-            } catch {
-              return [];
-            }
-          }
-          const dummyDiv = document.createElement('div');
-          const pageViewport = await pdfDoc!.getPage(pageNum).then(p => p.getViewport({ scale: 1.0 }));
-          const { paragraphs } = buildTextLayer(dummyDiv, items, pageViewport, {
-            pageNumber: pageNum,
-            layoutProfile: resolvedLayoutProfile
-          });
-          return paragraphs;
-        };
-
-        const regex = buildRegex(num);
-        console.log(`[PDF Viewer] Searching for caption query: "${message.query}" -> regex: ${regex}`);
-
-        let matchedPage = -1;
-        // Search 1: with letter
-        for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-          const paragraphs = await getPageParagraphs(pageNum);
-          for (const p of paragraphs) {
-            const cleanText = p.text.replace(/<[^>]+>/g, '').trim();
-            if (regex.test(cleanText)) {
-              matchedPage = pageNum;
-              break;
-            }
-          }
-          if (matchedPage !== -1) break;
-        }
-
-        // Search 2: fallback to base number (without letter)
-        if (matchedPage === -1 && endsWithLetter) {
-          const baseNum = num.slice(0, -1);
-          const fallbackRegex = buildRegex(baseNum);
-          console.log(`[PDF Viewer] Fallback search with base number: "${baseNum}" -> regex: ${fallbackRegex}`);
-          for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-            const paragraphs = await getPageParagraphs(pageNum);
-            for (const p of paragraphs) {
-              const cleanText = p.text.replace(/<[^>]+>/g, '').trim();
-              if (fallbackRegex.test(cleanText)) {
-                matchedPage = pageNum;
-                break;
-              }
-            }
-            if (matchedPage !== -1) break;
-          }
-        }
-
-        if (matchedPage !== -1) {
-          console.log(`[PDF Viewer] Caption matched on page ${matchedPage}`);
-          jumpToPage(matchedPage);
-        }
-      })();
+    case 'find-and-jump-to-caption':
+      if (message.query) void findAndJumpToCaption(String(message.query));
       break;
-    }
   }
 });
 
@@ -2797,6 +2770,7 @@ async function runTriageScan(): Promise<void> {
 
     const { captions, skimSource } = extractPaperTriage(triageParagraphs, scanId);
     const status: 'complete' | 'partial' = failedPages.length > 0 ? 'partial' : 'complete';
+    triageCaptions = captions;
     postTriageScanState(scanId, status, scanned, totalPages, failedPages);
     vscode.postMessage({
       type: 'triage-scan-result',

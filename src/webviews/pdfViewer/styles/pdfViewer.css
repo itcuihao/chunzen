@@ -531,7 +531,10 @@ html body.theme-light {
 .citation-popover {
   position: fixed;
   width: 340px;
-  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 68px);
+  overflow: hidden;
   padding: 12px;
   border-radius: 10px;
   border: 1px solid var(--toolbar-border);
@@ -546,6 +549,17 @@ html body.theme-light {
   text-align: left;
   user-select: text;
 }
+
+.citation-popover-body {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.citation-popover-body > * { flex-shrink: 0; }
 
 .citation-popover-header {
   display: flex;
@@ -616,6 +630,10 @@ html body.theme-light {
 }
 
 .citation-abstract {
+  max-height: 160px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
   font-size: 10.5px;
   line-height: 1.55;
   color: var(--text-muted);
@@ -623,7 +641,14 @@ html body.theme-light {
   margin: 0;
 }
 
+@supports selector(::-webkit-scrollbar) {
+  .citation-abstract { scrollbar-width: auto; scrollbar-color: auto; }
+  .citation-abstract::-webkit-scrollbar { width: 5px; }
+  .citation-abstract::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 5px; }
+}
+
 .citation-popover-footer {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -871,6 +896,16 @@ html body.theme-dark .reflow-cite-link {
   background: var(--sentence-hover);
 }
 
+@keyframes reflow-jump-pulse {
+  0%, 20% { background-color: rgba(225, 153, 46, 0.38); }
+  100% { background-color: transparent; }
+}
+
+.reflow-jump-flash {
+  animation: reflow-jump-pulse 1.8s ease-out;
+}
+
+.reflow-table tr.active,
 .reflow-para.active {
   background: var(--highlight-bg);
   border-left-color: var(--accent);

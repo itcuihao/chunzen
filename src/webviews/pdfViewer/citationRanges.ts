@@ -1,9 +1,11 @@
+import { captionReference } from '../captionLinks';
 import { MAX_CITATION_KEYS, parseAuthorYearCitations } from '../../utils/academicHelper';
 
 export interface CitationRange {
   start: number;
   end: number;
   key: string;
+  caption?: boolean;
 }
 
 /** Half-open UTF-16 offsets into the original text, in reading order. */
@@ -43,7 +45,16 @@ export function findCitationRanges(fullText: string): CitationRange[] {
 
 /** Project paragraph matches onto the original, individually positioned PDF text runs. */
 export function findCitationSlices(parts: string[]): CitationRange[][] {
-  const ranges = findCitationRanges(parts.join(''));
+  const text = parts.join('');
+  const ranges = findCitationRanges(text);
+  for (const match of text.matchAll(captionReference)) {
+    const start = match.index!;
+    const end = start + match[0].length;
+    if (!ranges.some(r => r.start < end && r.end > start)) {
+      ranges.push({ start, end, key: match[0], caption: true });
+    }
+  }
+  ranges.sort((a, b) => a.start - b.start);
   let start = 0;
   let first = 0;
   return parts.map(part => {
@@ -54,9 +65,9 @@ export function findCitationSlices(parts: string[]): CitationRange[][] {
       const range = ranges[i];
       if (part.length) {
         slices.push({
+          ...range,
           start: Math.max(start, range.start) - start,
-          end: Math.min(end, range.end) - start,
-          key: range.key
+          end: Math.min(end, range.end) - start
         });
       }
     }

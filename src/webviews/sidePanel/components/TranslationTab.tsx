@@ -1,3 +1,4 @@
+import { findTriageCaption, scrollToLocalCaption } from '../../captionLinks';
 import { FunctionComponent, useState, useEffect, useMemo, useRef } from 'react';
 import { scrollToReadingAnchor } from '../../readingScroll';
 import { useStore } from '../store';
@@ -1522,6 +1523,16 @@ export const TranslationTab: FunctionComponent = () => {
       </div>
     );
   };
+  const [captionHint, setCaptionHint] = useState<{ query: string; page?: number } | null>(null);
+  useEffect(() => {
+    setCaptionHint(null);
+  }, [activePdfUri, currentPageText?.pageNumber]);
+  useEffect(() => {
+    if (!captionHint) return;
+    const timer = window.setTimeout(() => setCaptionHint(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [captionHint]);
+
   const handleArticleClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
     
@@ -1559,10 +1570,12 @@ export const TranslationTab: FunctionComponent = () => {
       const query = captionSpan.getAttribute('data-jump-caption')!;
       e.stopPropagation();
       window.getSelection()?.removeAllRanges();
-      postMessage({
-        type: 'find-and-jump-to-caption',
-        query
-      });
+      if (scrollToLocalCaption(e.currentTarget, captionSpan, query)) {
+        setCaptionHint(null);
+      } else {
+        const page = findTriageCaption(useStore.getState().triageCaptions, query)?.pageNumber;
+        setCaptionHint({ query, page });
+      }
       return;
     }
   };
@@ -1632,6 +1645,13 @@ export const TranslationTab: FunctionComponent = () => {
   };
   return (
     <div className="flex flex-col gap-2.5 animate-in fade-in duration-200">
+      {captionHint && (
+        <div role="status" className="pointer-events-none fixed bottom-5 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-600/30 bg-[#fff4df] px-3 py-1.5 text-xs text-[#70421e] shadow-sm dark:bg-[#39291e] dark:text-[#f5d6a4]">
+          {captionHint.page
+            ? t('translation.figureOnPage', { label: captionHint.query, page: captionHint.page })
+            : t('translation.figureNotOnPage')}
+        </div>
+      )}
       {targetLanguageNotice && (
         <div className="flex items-start justify-between gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">
           <span className="break-all">

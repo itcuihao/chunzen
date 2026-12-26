@@ -1,4 +1,5 @@
-import { FunctionComponent, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { positionCitationPopover, watchCitationPopover } from '../../citationPopover';
+import { FunctionComponent, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -139,7 +140,7 @@ function AbstractSection({
         {open ? hideLabel : showLabel}
       </button>
       {open && (
-        <p className="mt-1.5 text-[10.5px] leading-relaxed text-secondary-foreground/85 whitespace-pre-wrap select-text">
+        <p className="cz-thin-scroll max-h-[160px] overflow-y-auto mt-1.5 text-[10.5px] leading-relaxed text-secondary-foreground/85 whitespace-pre-wrap select-text">
           {abstract}
         </p>
       )}
@@ -373,23 +374,15 @@ export const CitationPopover: FunctionComponent = () => {
     [open, citationState, bibliographyEntries]
   );
 
-  if (!open || !resolved) return null;
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (!open || !card) return;
+    const position = () => positionCitationPopover(card, open.rect);
+    position();
+    return watchCitationPopover(card, position);
+  }, [open]);
 
-  const positionStyle: CSSProperties = (() => {
-    const width = 340;
-    const margin = 8;
-    const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
-    const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
-    const rect = open.rect;
-    let left = rect ? rect.left : 24;
-    let top = rect ? rect.bottom + 8 : 80;
-    left = Math.max(margin, Math.min(left, Math.max(margin, viewportWidth - width - margin)));
-    if (rect && top + 320 > viewportHeight) {
-      top = Math.max(margin, rect.top - 320);
-    }
-    top = Math.max(margin, Math.min(top, Math.max(margin, viewportHeight - 120)));
-    return { position: 'fixed', left, top, width, zIndex: 120, maxWidth: `calc(100vw - ${margin * 2}px)` };
-  })();
+  if (!open || !resolved) return null;
 
   const local = resolved.local;
   const work = resolved.work;
@@ -402,8 +395,8 @@ export const CitationPopover: FunctionComponent = () => {
     <div
       ref={cardRef}
       data-citation-popover="true"
-      style={positionStyle}
-      className={`rounded-lg border shadow-2xl bg-background/98 backdrop-blur-md p-3 text-foreground select-text ${
+      style={{ position: 'fixed', width: 340, maxWidth: 'calc(100vw - 24px)', maxHeight: 'calc(100vh - 68px)', zIndex: 120 }}
+      className={`flex flex-col overflow-hidden rounded-lg border shadow-2xl bg-background/98 backdrop-blur-md p-3 text-foreground select-text ${
         open.pinned ? 'border-accent/60 ring-1 ring-accent/20' : 'border-border'
       }`}
       onMouseEnter={() => clearCloseTimer()}
@@ -412,46 +405,48 @@ export const CitationPopover: FunctionComponent = () => {
     >
       {tier === 1 && work && (
         <>
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono font-bold text-[11px] text-accent">[{open.key}]</span>
-              {work.year !== undefined && (
-                <span className="inline-flex items-center gap-0.5 text-[10px] text-secondary-foreground/75">
-                  <Calendar className="w-2.5 h-2.5" />
-                  {work.year}
-                </span>
-              )}
-              {work.citedByCount !== undefined && (
-                <span className="inline-flex items-center gap-0.5 text-[10px] text-secondary-foreground/75">
-                  <Quote className="w-2.5 h-2.5" />
-                  {t('popover.citedBy', { count: work.citedByCount })}
-                </span>
-              )}
-              {work.isRetracted === true && <RetractedBadge label={t('popover.retracted')} />}
+          <div className="min-h-0 overflow-y-auto break-words">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono font-bold text-[11px] text-accent">[{open.key}]</span>
+                {work.year !== undefined && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] text-secondary-foreground/75">
+                    <Calendar className="w-2.5 h-2.5" />
+                    {work.year}
+                  </span>
+                )}
+                {work.citedByCount !== undefined && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] text-secondary-foreground/75">
+                    <Quote className="w-2.5 h-2.5" />
+                    {t('popover.citedBy', { count: work.citedByCount })}
+                  </span>
+                )}
+                {work.isRetracted === true && <RetractedBadge label={t('popover.retracted')} />}
+              </div>
             </div>
+            {work.title && (
+              <div className="mt-2 text-xs font-bold leading-snug text-foreground line-clamp-3 break-words">
+                {work.title}
+              </div>
+            )}
+            {work.authors && work.authors.length > 0 && (
+              <div className="mt-1 text-[10px] text-secondary-foreground/80 leading-relaxed">
+                {formatAuthors(work.authors, t('popover.authorsMore'))}
+              </div>
+            )}
+            {work.venue && (
+              <div className="mt-0.5 text-[10px] text-secondary-foreground/65 italic">{work.venue}</div>
+            )}
+            {work.abstract && (
+              <AbstractSection
+                key={open.key}
+                abstract={work.abstract}
+                showLabel={t('popover.abstractShow')}
+                hideLabel={t('popover.abstractHide')}
+              />
+            )}
           </div>
-          {work.title && (
-            <div className="mt-2 text-xs font-bold leading-snug text-foreground line-clamp-3 break-words">
-              {work.title}
-            </div>
-          )}
-          {work.authors && work.authors.length > 0 && (
-            <div className="mt-1 text-[10px] text-secondary-foreground/80 leading-relaxed">
-              {formatAuthors(work.authors, t('popover.authorsMore'))}
-            </div>
-          )}
-          {work.venue && (
-            <div className="mt-0.5 text-[10px] text-secondary-foreground/65 italic">{work.venue}</div>
-          )}
-          {work.abstract && (
-            <AbstractSection
-              key={open.key}
-              abstract={work.abstract}
-              showLabel={t('popover.abstractShow')}
-              hideLabel={t('popover.abstractHide')}
-            />
-          )}
-          <div className="mt-2.5 pt-2 border-t border-border/40 flex flex-wrap items-center gap-1.5">
+          <div className="shrink-0 mt-2.5 pt-2 border-t border-border/40 flex flex-wrap items-center gap-1.5">
             {local && (
               <button
                 type="button"
@@ -477,30 +472,39 @@ export const CitationPopover: FunctionComponent = () => {
 
       {tier === 2 && local && (
         <>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono font-bold text-[11px] text-accent">[{open.key}]</span>
-            <span className="text-[10px] text-secondary-foreground/70">
-              {t('popover.localRef', { page: local.pageNumber })}
-            </span>
-          </div>
-          <p
-            className={`mt-2 text-[10.5px] leading-relaxed text-secondary-foreground/90 whitespace-pre-wrap ${
-              expandedText ? '' : 'line-clamp-5'
-            }`}
-          >
-            {local.text}
-          </p>
-          {local.text.length > 220 && (
-            <button
-              type="button"
-              onClick={() => setExpandedText((v) => !v)}
-              className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-accent hover:underline"
+          <div className="min-h-0 overflow-y-auto break-words">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono font-bold text-[11px] text-accent">[{open.key}]</span>
+              <span className="text-[10px] text-secondary-foreground/70">
+                {t('popover.localRef', { page: local.pageNumber })}
+              </span>
+            </div>
+            <p
+              className={`mt-2 text-[10.5px] leading-relaxed text-secondary-foreground/90 whitespace-pre-wrap ${
+                expandedText ? '' : 'line-clamp-5'
+              }`}
             >
-              {expandedText ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-              {expandedText ? t('popover.collapseText') : t('popover.expandText')}
-            </button>
-          )}
-          <div className="mt-2.5 pt-2 border-t border-border/40 flex flex-wrap items-center gap-1.5">
+              {local.text}
+            </p>
+            {local.text.length > 220 && (
+              <button
+                type="button"
+                onClick={() => setExpandedText((v) => !v)}
+                className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-accent hover:underline"
+              >
+                {expandedText ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                {expandedText ? t('popover.collapseText') : t('popover.expandText')}
+              </button>
+            )}
+            {llmErrorForThis && (
+              <div className="mt-1.5 text-[10px] text-error">
+                {llmErrorForThis.errorCode === 'no-llm'
+                  ? t('citation.llmNoLlm')
+                  : t('citation.llmFailed', { detail: llmErrorForThis.error || '' })}
+              </div>
+            )}
+          </div>
+          <div className="shrink-0 mt-2.5 pt-2 border-t border-border/40 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -535,23 +539,18 @@ export const CitationPopover: FunctionComponent = () => {
               {llmPending ? t('popover.llmParsing') : t('popover.llmParse')}
             </button>
           </div>
-          {llmErrorForThis && (
-            <div className="mt-1.5 text-[10px] text-error">
-              {llmErrorForThis.errorCode === 'no-llm'
-                ? t('citation.llmNoLlm')
-                : t('citation.llmFailed', { detail: llmErrorForThis.error || '' })}
-            </div>
-          )}
         </>
       )}
 
       {tier === 3 && (
         <>
-          <div className="flex items-center gap-2 text-xs text-secondary-foreground">
-            <Search className="w-3.5 h-3.5 text-accent/70" />
-            <span>{t('popover.unknown', { key: open.key })}</span>
+          <div className="min-h-0 overflow-y-auto break-words">
+            <div className="flex items-center gap-2 text-xs text-secondary-foreground">
+              <Search className="w-3.5 h-3.5 text-accent/70" />
+              <span>{t('popover.unknown', { key: open.key })}</span>
+            </div>
           </div>
-          <div className="mt-2.5 pt-2 border-t border-border/40 flex items-center gap-1.5">
+          <div className="shrink-0 mt-2.5 pt-2 border-t border-border/40 flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => {

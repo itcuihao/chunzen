@@ -401,3 +401,34 @@ test('粗体 scRNA-seq 小标题与紧随的常规正文分段', () => {
     Object.assign(globals, { document, pdfjsLib });
   }
 });
+
+test('首页连续粗体摘要保留 ICC 和小写续行，与作者和 Introduction 分开', () => {
+  const lines = [
+    'Liver fibrosis and cancer progression',
+    'Alice Lee, Bob Jones, and Carol Chen',
+    'Hepatic fibroblasts have distinct functions in different regions of the liver.',
+    'We found that hepatic fibroblasts in the injured liver accelerated the progression of',
+    'ICC. Dpt-CreER lineage tracing showed that in this model Dpt+ cells',
+    'generated ~15% of the activated fibroblasts in the liver.',
+    'Introduction',
+    'The liver contains several populations of fibroblasts.'
+  ];
+  const items = lines.map((str, i) => ({
+    str, fontName: i === 1 || i === 7 ? 'Regular' : 'Bold',
+    height: i === 0 ? 18 : 10, width: i === 6 ? 70 : 430,
+    transform: [10, 0, 0, 10, 50, [90, 118, 144, 156, 168, 180, 193, 207][i]], hasEOL: true
+  }));
+  const viewport = { width: 550, height: 800, scale: 1, transform: [1, 0, 0, 1, 0, 0] };
+  const globals = globalThis as any;
+  const { document, pdfjsLib } = globals;
+  try {
+    globals.pdfjsLib = { Util: { transform: (_a: number[], b: number[]) => b } };
+    globals.document = { createElement: () => ({ dataset: {}, style: {} }) };
+    const { paragraphs } = buildTextLayer({ appendChild() {} } as HTMLElement,
+      { items, hasStructure: false, horizontalRules: [] }, viewport, { pageNumber: 1 });
+    assert.deepEqual(paragraphs.map(p => p.text), [lines[0], lines[1], lines.slice(2, 6).join(' '), lines[6], lines[7]]);
+    assert.equal(paragraphs[2].blockType, 'body');
+  } finally {
+    Object.assign(globals, { document, pdfjsLib });
+  }
+});
