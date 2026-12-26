@@ -1,3 +1,5 @@
+import { resolvePageHighlightQuads } from './pdfHighlightQuads';
+import type { GetPdfHighlightQuadsMessage, PdfHighlightQuadsResultMessage } from '../../types/messages';
 import { parseExportRange } from '../../services/exportPageRange';
 // PDF viewer webview entry point
 
@@ -2340,6 +2342,35 @@ window.addEventListener('message', event => {
           reason: msg,
         });
       });
+      break;
+    }
+    case 'get-pdf-highlight-quads': {
+      const { requestId, highlights } = message as GetPdfHighlightQuadsMessage;
+      const doc = pdfDoc;
+      void (async () => {
+        const result: PdfHighlightQuadsResultMessage = {
+          type: 'pdf-highlight-quads-result', requestId, resolvedQuads: Object.create(null)
+        };
+        const groups = new Map<number, typeof highlights>();
+        for (const target of highlights) {
+          const group = groups.get(target.pageNumber) ?? [];
+          group.push(target);
+          groups.set(target.pageNumber, group);
+        }
+        for (const [pageNumber, group] of groups) {
+          if (!doc || pageNumber < 1 || pageNumber > doc.numPages) continue;
+          try {
+            const page = await doc.getPage(pageNumber);
+            const { items } = await page.getTextContent();
+            for (const { id, quads } of resolvePageHighlightQuads(items, group)) {
+              result.resolvedQuads[id] = { pageNumber, quads };
+            }
+          } catch {
+            // 单页提取失败时仅该页回退为便签。
+          }
+        }
+        vscode.postMessage(result);
+      })();
       break;
     }
     case 'get-pdf-pages-text': {

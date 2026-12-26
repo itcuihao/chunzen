@@ -114,12 +114,18 @@ export function toUntitledPath(fileName: string, copy = 1) {
 }
 
 export function buildExportFileName(rawName: string | undefined, fallbackTitle: string, suffix = '') {
+  return buildExportBaseName(rawName, fallbackTitle, suffix) + '.md';
+}
+
+export function buildExportBaseName(rawName: string | undefined, fallbackTitle: string, suffix: string) {
   const clean = (value: string) => value.replace(/[<>:"/\\|?*\p{Cc}]+/gu, '_')
     .trim().replace(/[. ]+$/, '').replace(/(?:\.(?:md|pdf))+$/i, '').trim();
-  const base = clean(rawName ?? '') || clean((clean(fallbackTitle) || 'ChunZen') + suffix);
+  const custom = clean(rawName ?? '');
+  const ending = custom ? '' : clean(suffix);
+  const base = custom || clean(fallbackTitle) || 'ChunZen';
   const safe = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(base) ? '_' + base : base;
   const encoder = new TextEncoder();
   let name = Array.from(safe).slice(0, 240).join('');
   while (encoder.encode(name).length > 240) name = Array.from(name).slice(0, -1).join('');
-  return name.replace(/[. ]+$/, '') + '.md';
+  return name.replace(/[. ]+$/, '') + ending;
 }

@@ -1,3 +1,6 @@
+import { stat } from 'fs/promises';
+import { buildAnnotatedPdfFileName, exportAnnotatedPdf, PdfExportEncryptedError, type HighlightQuadMap } from '../services/pdfAnnotateExportService';
+import type { SelectionHighlight } from '../types/models';
 import { createTranslator } from '../webviews/sidePanel/i18n/dictionary';
 import { parseExportRange } from '../services/exportPageRange';
 import { buildExportFileName, compileHighlightsOnlyMarkdown, compilePaperMarkdown, toUntitledPath } from '../services/markdownExportService';
@@ -138,6 +141,7 @@ export class SidePanelProvider {
 
   public onTranslateParagraphRequested?: (msg: TranslateParagraphMessage) => Promise<void>;
   public onTranslatePageRequested?: (pageNumber: number, paragraphs: Array<{ id: string; text: string }>, pdfUri?: string) => Promise<void>;
+  public onGetPdfHighlightQuadsRequested?: (uri: string, requestId: number, highlights: SelectionHighlight[]) => Promise<HighlightQuadMap>;
   public onGetPdfPagesTextRequested?: (pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string, pagesOnly?: boolean) => Thenable<boolean>;
   public onRefreshPageTextRequested?: () => Promise<void>;
   public onPanelHoverRequested?: (id?: string, scroll?: boolean, sentenceIndex?: number) => Promise<void>;
@@ -157,7 +161,7 @@ export class SidePanelProvider {
     result: { ok: boolean; key: string; index?: number; error?: string; errorCode?: 'no-llm' | 'llm-failed' }
   ) => void;
   /** 高亮变化时同步给对应 PDF 阅读器（左侧精读原文模式共用同一份划线/想法数据） */
-  public onHighlightsSynced?: (uri: string, highlights: import('../types/models').SelectionHighlight[]) => void;
+  public onHighlightsSynced?: (uri: string, highlights: SelectionHighlight[]) => void;
   /** 点击图例卡片时向对应 PDF 阅读器发送定向高亮跳转 */
   public onTriageJumpCaptionRequested?: (
     uri: string,
@@ -1402,6 +1406,10 @@ export class SidePanelProvider {
           break;
         }
         const session = this.sessionStore.getOrCreate(activeUri);
+        if (msg.format === 'pdf') {
+          await this.handleAnnotatedPdfExport(activeUri, session, msg.documentName);
+          break;
+        }
         if (msg.scope === 'custom' && !parseExportRange(msg.customRange ?? '', session.triageScan?.totalPages || undefined)) {
           vscode.window.showWarningMessage(t('export.invalidRange'));
           break;
@@ -2171,6 +2179,77 @@ export class SidePanelProvider {
     this.layoutTerminal.dispose();
     this.layoutTerminal = undefined;
     vscode.window.showInformationMessage('已停止本地版面服务。');
+  }
+
+  private async handleAnnotatedPdfExport(uri: string, session: DocumentSession, name?: string) {
+    const t = createTranslator(this.configService.getResolvedUiLanguage());
+    const highlights = this.highlightService.getForPdf(uri, session.fingerprint);
+    if (!highlights.length) {
+      vscode.window.showInformationMessage(t('export.pdf.empty'));
+      return;
+    }
+    const requestId = ++this.exportRequestSeq;
+    session.lastExportRequestId = requestId;
+    session.pendingExport = null;
+    session.exportConfig = null;
+    session.exportRequestId = null;
+    this.displayedExportTask = { uri, requestId };
+    this.postMessage({ type: 'export-progress', stage: 'extracting', current: 0, total: 1 });
+    let saved = false;
+    try {
+      let resolvedQuads: HighlightQuadMap | undefined;
+      try {
+        resolvedQuads = await this.onGetPdfHighlightQuadsRequested?.(uri, requestId, highlights);
+      } catch {
+        // 阅读器已关闭或通信失败时，仍可写入页边便签。
+      }
+      const source = vscode.Uri.parse(uri);
+      const pdfBytes = await vscode.workspace.fs.readFile(source);
+      const result = await exportAnnotatedPdf({ pdfBytes, highlights, resolvedQuads });
+      if (this.displayedExportTask?.requestId !== requestId) return;
+      const fileName = buildAnnotatedPdfFileName(name, source.path.split('/').pop() || 'ChunZen');
+      const saveUri = await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(source, '..', fileName),
+        filters: { 'PDF Documents': ['pdf'] }
+      });
+      if (!saveUri) return;
+      if (await this.samePdfFile(source, saveUri)) {
+        vscode.window.showWarningMessage(t('export.pdf.original'));
+        return;
+      }
+      await vscode.workspace.fs.writeFile(saveUri, result.bytes);
+      saved = true;
+      vscode.window.showInformationMessage(t('export.pdf.success', {
+        highlights: result.highlightCount, notes: result.noteFallbackCount
+      }));
+    } catch (error) {
+      if (error instanceof PdfExportEncryptedError) {
+        vscode.window.showWarningMessage(t('export.pdf.encrypted'));
+      } else {
+        console.error('PDF export failed:', error);
+        vscode.window.showWarningMessage(t('export.failed'));
+      }
+    } finally {
+      if (this.displayedExportTask?.requestId === requestId) {
+        this.postMessage({ type: 'export-progress', stage: saved ? 'done' : 'reset', current: Number(saved), total: 1 });
+        this.displayedExportTask = null;
+      }
+    }
+  }
+
+  private async samePdfFile(source: vscode.Uri, target: vscode.Uri): Promise<boolean> {
+    if (source.scheme !== target.scheme) return false;
+    if (source.authority === target.authority && source.path.toLowerCase() === target.path.toLowerCase()) return true;
+    if (source.scheme !== 'file') return false;
+    // 本地文件还需防止通过符号链接或硬链接覆盖原件。
+    const original = await stat(source.fsPath, { bigint: true });
+    try {
+      const copy = await stat(target.fsPath, { bigint: true });
+      return original.dev === copy.dev && original.ino === copy.ino;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
   }
 
   public async handlePdfPagesTextResult(

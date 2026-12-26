@@ -78,6 +78,8 @@ export async function activate(context: vscode.ExtensionContext) {
   sidePanel.onTranslatePageRequested = async (pageNumber, paragraphs, pdfUri) => {
     await pdfProvider.translateActivePage(pageNumber, paragraphs, pdfUri);
   };
+  sidePanel.onGetPdfHighlightQuadsRequested = (uri, requestId, highlights) =>
+    pdfProvider.getPdfHighlightQuads(uri, requestId, highlights);
   sidePanel.onGetPdfPagesTextRequested = (pdfUri, requestId, scope, customRange, pagesOnly) => {
     return pdfProvider.getPdfPagesText(pdfUri, requestId, scope, customRange, pagesOnly);
   };

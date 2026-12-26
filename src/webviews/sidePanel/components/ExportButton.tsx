@@ -43,8 +43,12 @@ export function ExportButton() {
   const [scope, setScope] = useState<ExportDocMessage['scope']>('read');
   const [customRange, setCustomRange] = useState('');
   const [policy, setPolicy] = useState<ExportDocMessage['untranslatedPolicy']>('english');
-  const [format, setFormat] = useState<'bilingual' | 'notes'>('bilingual');
-  const [documentName, setDocumentName] = useState('');
+  const [format, setFormat] = useState<'bilingual' | 'notes' | 'pdf'>('bilingual');
+  const pdf = format === 'pdf';
+  const [pdfName, setPdfName] = useState('');
+  const [markdownName, setMarkdownName] = useState('');
+  const documentName = pdf ? pdfName : markdownName;
+  const setDocumentName = pdf ? setPdfName : setMarkdownName;
   const [options, setOptions] = useState(defaults);
   const progress = useStore(s => s.exportProgress);
   const count = useStore(s => s.highlights.length);
@@ -52,12 +56,12 @@ export function ExportButton() {
   const maxPages = useStore(s => s.triageScan?.totalPages);
   const paragraphs = page?.paragraphs.filter(p => !p.skipped && p.text.trim()) ?? [];
   const translated = paragraphs.filter(p => page?.translations?.[p.id]?.trim()).length;
-  const invalid = scope === 'custom' && !parseExportRange(customRange, maxPages || undefined);
+  const invalid = !pdf && scope === 'custom' && !parseExportRange(customRange, maxPages || undefined);
   const notes = format === 'notes';
   const cards = [
     ['bilingual', FileText, t('export.format.bilingual'), t('export.recommended')],
     ['notes', PenLine, t('export.format.notes'), t('export.count', { count })],
-    ['pdf', BookOpen, t('export.format.pdf'), t('export.soon')]
+    ['pdf', BookOpen, t('export.format.pdf'), t('export.pdf.tag')]
   ] as const;
   const checks = [
     ['includeOriginal', t('export.original')],
@@ -78,7 +82,7 @@ export function ExportButton() {
   function start() {
     if (invalid || progress) return;
     postMessage({
-      type: 'export-doc', format, scope, customRange: scope === 'custom' ? customRange : undefined,
+      type: 'export-doc', format, scope: pdf ? 'all' : scope, customRange: !pdf && scope === 'custom' ? customRange : undefined,
       documentName: documentName.trim() || undefined, untranslatedPolicy: notes ? 'english' : policy,
       ...options, includeHighlights: notes || options.includeHighlights
     });
@@ -102,9 +106,9 @@ export function ExportButton() {
           <div className="cz-thin-scroll flex-1 min-h-0 overflow-y-auto px-4 py-3 flex flex-col gap-3 [&>*]:shrink-0">
             {progress ? (
               <div role="status" className="flex flex-col items-center gap-3 py-6">
-                {progress.stage === 'done' ? <><CheckCircle2 className="text-success" />{t('export.success')}</> : <>
+                {progress.stage === 'done' ? <><CheckCircle2 className="text-success" />{t(pdf ? 'export.pdf.saved' : 'export.success')}</> : <>
                   <Loader2 className="text-accent animate-spin" />
-                  {t(`export.stage.${progress.stage}`)}
+                  {t(pdf ? 'export.pdf.creating' : `export.stage.${progress.stage}`)}
                   {progress.stage === 'translating' && <>
                     <progress className="accent-accent w-full" value={progress.current} max={progress.total} />
                     {t('export.progress', { current: progress.current, total: progress.total })}
@@ -117,14 +121,13 @@ export function ExportButton() {
                 <legend className="font-semibold mb-1.5">{t('export.format')}</legend>
                 <div className="grid grid-cols-3 max-[375px]:grid-cols-1 gap-2">
                   {cards.map(([id, Icon, title, badge]) => (
-                    <button key={id} aria-pressed={format === id} aria-disabled={id === 'pdf'}
-                      title={id === 'pdf' ? t('export.phaseTwo') : undefined}
-                      onClick={() => { if (id !== 'pdf') setFormat(id); }}
+                    <button key={id} aria-pressed={format === id}
+                      onClick={() => setFormat(id)}
                       className={`flex flex-col gap-1.5 rounded-lg border p-2.5 text-left transition-colors
                         ${format === id
                           ? 'border-primary bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--accent)_25%,transparent)] text-foreground'
                           : 'border-[color-mix(in_srgb,var(--border)_80%,transparent)] bg-background'}
-                        ${id === 'pdf' ? 'opacity-60 cursor-not-allowed' : format !== id ? 'hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)]' : ''}`}>
+                        ${format !== id ? 'hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)]' : ''}`}>
                       <span className="flex items-center justify-between gap-1">
                         <Icon size={14} className={format === id ? 'shrink-0 text-primary' : 'shrink-0'} />
                         <span className={`rounded-full px-1.5 text-[10px] leading-4 ${format === id
@@ -135,43 +138,47 @@ export function ExportButton() {
                   ))}
                 </div>
               </fieldset>
-              <div className="space-y-1.5">
-                <Segments label={t('export.scope')} value={scope} change={setScope}
-                  options={(['read', 'all', 'custom'] as const).map(id => [id, t(`export.scope.${id}`)] as const)} />
-                {scope === 'custom' && <>
-                  <input className={field} aria-label={t('export.scope.custom')} aria-invalid={invalid}
-                    placeholder={t('export.customRangePlaceholder')} value={customRange} onChange={e => setCustomRange(e.target.value)} />
-                  {invalid && <p role="alert" className="text-error">{t('export.invalidRange')}</p>}
-                </>}
-              </div>
-              {!notes && <div className="space-y-1.5">
-                <Segments label={t('export.untranslatedPolicy')} value={policy} change={setPolicy}
-                  hint={page && paragraphs.length > 0
-                    ? t('export.live', { page: page.pageNumber, current: translated, total: paragraphs.length }) : undefined}
-                  options={(['english', 'skip', 'translate'] as const).map(id => [id, t(`export.policy.${id}`)] as const)} />
-                {policy === 'translate' && <p className="flex gap-1 text-warning text-[11px]">
-                  <AlertTriangle size={14} className="shrink-0" />{t('export.policy.translateWarning')}
-                </p>}
-              </div>}
-              <fieldset className="flex flex-col gap-1.5 min-w-0">
-                <legend className="font-semibold mb-1.5">{t('export.extras')}</legend>
-                {checks.map(([key, label]) => {
-                  if (notes && key === 'includeOriginal') return null;
-                  const required = notes && key === 'includeHighlights';
-                  return <label key={key} className="flex items-center gap-2">
-                    <input type="checkbox" className="h-3.5 w-3.5 shrink-0 accent-primary" disabled={required} checked={required || options[key]}
-                      onChange={e => setOptions({ ...options, [key]: e.target.checked })} />
-                    {label}
-                    {key === 'includeHighlights' && <span className="ml-auto text-[11px] tabular-nums text-secondary-foreground">{t('export.count', { count })}</span>}
-                  </label>;
-                })}
-              </fieldset>
+              {pdf ? (
+                <p className="text-secondary-foreground leading-relaxed">{t('export.pdf.summary', { count })}</p>
+              ) : <>
+                <div className="space-y-1.5">
+                  <Segments label={t('export.scope')} value={scope} change={setScope}
+                    options={(['read', 'all', 'custom'] as const).map(id => [id, t(`export.scope.${id}`)] as const)} />
+                  {scope === 'custom' && <>
+                    <input className={field} aria-label={t('export.scope.custom')} aria-invalid={invalid}
+                      placeholder={t('export.customRangePlaceholder')} value={customRange} onChange={e => setCustomRange(e.target.value)} />
+                    {invalid && <p role="alert" className="text-error">{t('export.invalidRange')}</p>}
+                  </>}
+                </div>
+                {!notes && <div className="space-y-1.5">
+                  <Segments label={t('export.untranslatedPolicy')} value={policy} change={setPolicy}
+                    hint={page && paragraphs.length > 0
+                      ? t('export.live', { page: page.pageNumber, current: translated, total: paragraphs.length }) : undefined}
+                    options={(['english', 'skip', 'translate'] as const).map(id => [id, t(`export.policy.${id}`)] as const)} />
+                  {policy === 'translate' && <p className="flex gap-1 text-warning text-[11px]">
+                    <AlertTriangle size={14} className="shrink-0" />{t('export.policy.translateWarning')}
+                  </p>}
+                </div>}
+                <fieldset className="flex flex-col gap-1.5 min-w-0">
+                  <legend className="font-semibold mb-1.5">{t('export.extras')}</legend>
+                  {checks.map(([key, label]) => {
+                    if (notes && key === 'includeOriginal') return null;
+                    const required = notes && key === 'includeHighlights';
+                    return <label key={key} className="flex items-center gap-2">
+                      <input type="checkbox" className="h-3.5 w-3.5 shrink-0 accent-primary" disabled={required} checked={required || options[key]}
+                        onChange={e => setOptions({ ...options, [key]: e.target.checked })} />
+                      {label}
+                      {key === 'includeHighlights' && <span className="ml-auto text-[11px] tabular-nums text-secondary-foreground">{t('export.count', { count })}</span>}
+                    </label>;
+                  })}
+                </fieldset>
+              </>}
               <label className="space-y-1.5">
                 <span className="font-semibold">{t('export.documentName')}</span>
                 <span className="flex items-stretch bg-background border border-border rounded-md overflow-hidden focus-within:border-primary">
                   <input className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-[12px] outline-none" value={documentName}
-                    onChange={e => setDocumentName(e.target.value)} placeholder={t('export.documentNamePlaceholder')} />
-                  <span aria-hidden="true" className="flex items-center border-l border-border bg-secondary px-2.5 text-[11px] text-secondary-foreground">.md</span>
+                    onChange={e => setDocumentName(e.target.value)} placeholder={t(pdf ? 'export.pdf.placeholder' : 'export.documentNamePlaceholder')} />
+                  <span aria-hidden="true" className="flex items-center border-l border-border bg-secondary px-2.5 text-[11px] text-secondary-foreground">{pdf ? '.pdf' : '.md'}</span>
                 </span>
               </label>
             </>}

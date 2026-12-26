@@ -52,6 +52,7 @@
 2. **Open a PDF.** Open any `.pdf` file with VS Code. ChunZen takes over rendering with its bundled PDF.js custom editor and opens the side panel with the extracted source text.
 3. **Configure a translation engine.** Open the **Settings** tab in the right panel and add a profile for your provider (see the xAI Grok walkthrough below), or configure Baidu Translate or a custom HTTP endpoint.
 4. **Translate and explore.** Go to the **Translation** tab and click **Translate Page** (or enable auto-translate) to get the bilingual view, then select text in the panel to use **AI Explain**, highlights, notes and glossary terms.
+5. **Save an annotated copy.** Choose **Advanced Export → Annotated PDF** to keep the full layout in `<name>_annotated.pdf`. Notes without a highlight and selections that cannot be located reliably appear as margin notes. The original stays unchanged.
 
 ### Configure xAI (Grok) in two minutes
 

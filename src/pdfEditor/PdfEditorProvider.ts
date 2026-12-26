@@ -2,6 +2,8 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import type {
   PdfViewerToExtMessage,
+  HighlightQuadMap,
+  GetPdfHighlightQuadsMessage,
   TranslateParagraphMessage,
   CopyTextMessage,
   OpenExternalUrlMessage,
@@ -727,6 +729,28 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     }
 
     panel.webview.postMessage({ type: 'capture-figure-screenshot' });
+  }
+
+  public async getPdfHighlightQuads(uri: string, requestId: number, highlights: SelectionHighlight[]): Promise<HighlightQuadMap> {
+    const panel = this.webviews.get(uri);
+    const targets = highlights.filter(h => h.color !== 'none').map(({ id, pageNumber, text }) => ({ id, pageNumber, text }));
+    if (!panel || !targets.length) return {};
+    const request: GetPdfHighlightQuadsMessage = { type: 'get-pdf-highlight-quads', requestId, highlights: targets };
+    const subscriptions: vscode.Disposable[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await new Promise<HighlightQuadMap>((resolve, reject) => {
+        timer = setTimeout(() => resolve({}), 8000);
+        subscriptions.push(panel.onDidDispose(() => resolve({})));
+        subscriptions.push(panel.webview.onDidReceiveMessage((msg: PdfViewerToExtMessage) => {
+          if (msg.type === 'pdf-highlight-quads-result' && msg.requestId === requestId) resolve(msg.resolvedQuads);
+        }));
+        panel.webview.postMessage(request).then(sent => { if (!sent) resolve({}); }, reject);
+      });
+    } finally {
+      clearTimeout(timer);
+      subscriptions.forEach(sub => sub.dispose());
+    }
   }
 
   public getPdfPagesText(pdfUri: string, requestId: number, scope: 'read' | 'all' | 'custom', customRange?: string, pagesOnly?: boolean): Thenable<boolean> {
