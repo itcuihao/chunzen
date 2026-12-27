@@ -1218,6 +1218,7 @@ export const TranslationTab: FunctionComponent = () => {
         </p>
       );
     }
+    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
     if (para.blockType === 'formula' && para.text.trim()) {
       return (
         <p key={para.id} className="font-serif text-[13px] text-center leading-[1.6] text-foreground/90 py-1.5 px-3 my-2 rounded bg-muted/35 select-text">
@@ -1225,7 +1226,6 @@ export const TranslationTab: FunctionComponent = () => {
         </p>
       );
     }
-    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
     if (para.lineMarker === 'horizontal-rule') {
       return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
     }
@@ -1279,6 +1279,7 @@ export const TranslationTab: FunctionComponent = () => {
         </p>
       );
     }
+    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
     if (para.blockType === 'formula' && para.text.trim()) {
       return (
         <p key={para.id} className="font-serif text-[13px] text-center leading-[1.6] text-foreground/90 py-1.5 px-3 my-2 rounded bg-muted/35 select-text">
@@ -1286,7 +1287,6 @@ export const TranslationTab: FunctionComponent = () => {
         </p>
       );
     }
-    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
     if (para.lineMarker === 'horizontal-rule') {
       return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
     }
@@ -1377,6 +1377,7 @@ export const TranslationTab: FunctionComponent = () => {
         </p>
       );
     }
+    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
     if (para.blockType === 'formula' && para.text.trim()) {
       return (
         <p key={para.id} className="font-serif text-[13px] text-center leading-[1.6] text-foreground/90 py-1.5 px-3 my-2 rounded bg-muted/35 select-text">
@@ -1384,7 +1385,6 @@ export const TranslationTab: FunctionComponent = () => {
         </p>
       );
     }
-    if (para.skipped && isCollapsibleNoiseSkip(para)) return null;
     if (para.lineMarker === 'horizontal-rule') {
       return <hr key={para.id} className="border-0 border-t border-border/45 my-4" />;
     }

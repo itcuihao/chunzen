@@ -347,25 +347,34 @@ export function buildTextLayer(
     return { sentences: new Map(), spanToSentence: new Map(), paragraphs: [], columnsCount: 1 };
   }
 
-  // Sort items: Y first (top-to-bottom), then X (left-to-right)
-  allItems.sort((a, b) => {
-    if (Math.abs(a.y - b.y) > LINE_THRESHOLD) return a.y - b.y;
-    return a.x - b.x;
-  });
+  // Sort items strictly by Y then X (must be transitive so lines with both
+  // superscripts and subscripts like π_φ^RL never scramble under V8 TimSort).
+  allItems.sort((a, b) => (a.y - b.y) || (a.x - b.x));
 
   // 2. Group items into raw horizontal lines
   const rawLines: ColLayoutItem[][] = [];
   let currentLine: ColLayoutItem[] = [];
   let currentY: number | null = null;
+  let currentAnchorH = 0;
 
   for (const item of allItems) {
     if (currentY === null || Math.abs(item.y - currentY) <= LINE_THRESHOLD) {
       currentLine.push(item);
-      currentY = currentY === null ? item.y : (currentY + item.y) / 2;
+      if (currentY === null) {
+        currentY = item.y;
+        currentAnchorH = item.height;
+      } else if (item.height > currentAnchorH * 1.15) {
+        // Snap line anchor to the main baseline glyph when a superscript started the line
+        currentY = item.y;
+        currentAnchorH = item.height;
+      } else if (item.height >= currentAnchorH * 0.85) {
+        currentY = (currentY + item.y) / 2;
+      }
     } else {
       if (currentLine.length) rawLines.push(currentLine.sort((a, b) => a.x - b.x));
       currentLine = [item];
       currentY = item.y;
+      currentAnchorH = item.height;
     }
   }
   if (currentLine.length) rawLines.push(currentLine.sort((a, b) => a.x - b.x));
@@ -488,21 +497,27 @@ export function buildTextLayer(
   const splitRatio = filteredRawLines.length > 0 ? splitCount / filteredRawLines.length : 0;
   const isDoubleColumn = splitCount >= 3 || splitRatio > 0.08;
 
-  // Group split lines into continuous DoubleColumnZones
+  // Group split lines into continuous DoubleColumnZones (require >= 2 split lines
+  // so a single display equation with a center gap never creates a fake 2-column zone).
   const doubleColumnZones: Array<{ minY: number; maxY: number }> = [];
   if (isDoubleColumn && splitLineYs.length > 0) {
     splitLineYs.sort((a, b) => a - b);
-    let currentZone = { minY: splitLineYs[0], maxY: splitLineYs[0] };
+    let currentZone = { minY: splitLineYs[0], maxY: splitLineYs[0], count: 1 };
     for (let i = 1; i < splitLineYs.length; i++) {
       const y = splitLineYs[i];
       if (y - currentZone.maxY < 150) {
         currentZone.maxY = y;
+        currentZone.count++;
       } else {
-        doubleColumnZones.push(currentZone);
-        currentZone = { minY: y, maxY: y };
+        if (currentZone.count >= 2) {
+          doubleColumnZones.push({ minY: currentZone.minY, maxY: currentZone.maxY });
+        }
+        currentZone = { minY: y, maxY: y, count: 1 };
       }
     }
-    doubleColumnZones.push(currentZone);
+    if (currentZone.count >= 2) {
+      doubleColumnZones.push({ minY: currentZone.minY, maxY: currentZone.maxY });
+    }
   }
 
   // Expand double-column zones slightly (by 30px padding) to capture column start/end boundaries
@@ -620,8 +635,14 @@ export function buildTextLayer(
 
     const splitIndices = new Set<number>();
     
+    const inLineDoubleColumnZone =
+      !effectiveIsDoubleColumn ||
+      expandedZones.length === 0 ||
+      expandedZones.some(zone => lineY >= zone.minY && lineY <= zone.maxY);
+
     // Only allow splits and column assignments below body separator (firstBodyY - 5)
-    if (lineY >= firstBodyY - 5 && effectiveGutters.length > 0 && (!hasSidebar || rawLineWidth < pageWidth * 0.72)) {
+    // and inside a validated multi-column zone when the page is mixed single/double-column.
+    if (lineY >= firstBodyY - 5 && effectiveGutters.length > 0 && inLineDoubleColumnZone && (!hasSidebar || rawLineWidth < pageWidth * 0.72)) {
       // Prefer splitting around detected gutters so same-Y multi-column content doesn't get merged.
       for (let j = 0; j < line.length - 1; j++) {
         const item1 = line[j];
@@ -640,7 +661,7 @@ export function buildTextLayer(
       }
     }
 
-    if (lineY >= firstBodyY - 5 && splitIndices.size === 0) {
+    if (lineY >= firstBodyY - 5 && splitIndices.size === 0 && effectiveIsDoubleColumn && inLineDoubleColumnZone) {
       for (let j = 0; j < line.length - 1; j++) {
         const item1 = line[j];
         const item2 = line[j + 1];
@@ -2848,9 +2869,10 @@ function canMergeBodyParagraph(prev: LogicalParagraph, cur: LogicalParagraph): b
   if (yGap > Math.max(avgLineH * 1.55, 18)) return false;
 
   const prevText = prev.text.trim();
+  const prevPlain = prevText.replace(/<sup[^>]*>[^<]*<\/sup>/gi, '').replace(/<[^>]+>/g, '').trim();
   const curText = cur.text.trim();
-  const prevEndsHyphen = /[-\u2010\u2011\u2012\u2013\u2014]$/.test(prevText);
-  const prevEndsTerminal = /[.!?;:。！？；：]$/.test(prevText);
+  const prevEndsHyphen = /[-\u2010\u2011\u2012\u2013\u2014]$/.test(prevPlain);
+  const prevEndsTerminal = /[.!?;:。！？；：]["'”’»」』）】)\]]*$/.test(prevPlain);
   const curStartsUpper = /^[A-Z]/.test(curText);
   const curStartsLower = /^[a-z]/.test(curText);
   const curStartsBracket = /^[)\],.;:]/.test(curText);
@@ -2955,18 +2977,23 @@ function shouldStartNewBodyParagraph(
   const colMargin = columnMargins.get(cur.columnIndex)?.left ?? cur.x;
 
   const yGap = cur.y - prev.y;
-  const lineH = Math.max(prev.height, cur.height, 1);
+  // Use average glyph font size rather than full bounding-box height so lines
+  // carrying footnote superscripts (e.g. "instruction.6") or stacked math scripts
+  // do not inflate the line-spacing threshold and suppress real paragraph breaks.
+  const lineH = Math.max(prevFontSize || prev.height, curFontSize || cur.height, 1);
   const baseGap = lineGapStats.get(cur.columnIndex) || lineH * 1.1;
   const isLargeGap = yGap > Math.max(baseGap * 1.45, lineH * 1.85);
   if (isLargeGap) return true;
+  if (isStandaloneFormula(cur.str) && yGap > Math.max(baseGap * 1.25, lineH * 1.4)) return true;
 
   const curText = cur.str.trim();
   const prevText = prev.str.trim();
+  const prevPlain = prevText.replace(/<sup[^>]*>[^<]*<\/sup>/gi, '').replace(/<[^>]+>/g, '').trim();
   const curStartsLower = /^[a-z]/.test(curText);
   const curStartsUpper = /^[A-Z]/.test(curText);
   const curStartsList = /^(?:\(\d{1,3}\)\s+|\d{1,3}[.)]\s+|[-•*]\s+)/.test(curText);
-  let prevEndsTerminal = /[.!?;:。！？；：]$/.test(prevText);
-  if (prevEndsTerminal && /\b(et\s+al|fig|tabs?|e\.g|i\.e|vs)\.$/i.test(prevText)) {
+  let prevEndsTerminal = /[.!?;:。！？；：]["'”’»」』）】)\]]*$/.test(prevPlain);
+  if (prevEndsTerminal && /\b(et\s+al|fig|tabs?|e\.g|i\.e|vs)\.$/i.test(prevPlain)) {
     prevEndsTerminal = false;
   }
 

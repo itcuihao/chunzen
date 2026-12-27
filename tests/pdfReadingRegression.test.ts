@@ -195,9 +195,23 @@ test('InstructGPT 第 2~4 页：图注不吞正文、parskip 正常分段、± �
     assert.equal(p8FormulaBoxes.length, 1, '第 8 页应聚出 1 个 loss(θ) 高清公式截图框');
 
     const p9All = (await doc.layoutPage(9, 1)).paragraphs;
+    const p9Visible = p9All.filter(p => !p.skipped && !p.lineMarker);
+    assert.ok(p9Visible.some(p => p.text.startsWith('Reinforcement learning (RL).') && !p.text.includes('We also experiment')),
+      '第 9 页 Reinforcement learning 段末带右引号不应与 We also experiment 粘连');
+    assert.ok(p9Visible.some(p => p.text.startsWith('We also experiment') && p.text.endsWith('in RL training:')),
+      '第 9 页 We also experiment 不应吞并公式第一行');
+    assert.ok(p9Visible.some(p => p.text.startsWith('where π') && p.text.includes('learned RL policy') && p.text.includes('pretraining distribution')),
+      '第 9 页 where π_φ^RL 说明段应完整无丢字');
+    assert.ok(p9Visible.some(p => p.text.startsWith('Baselines.') && !p.text.includes('We additionally compare')),
+      '第 9 页 Baselines 段末带上标脚注 6 不应与下一段粘连');
     const p9FormulaBoxes = resolveFormulaRegions({ pageWidth: 612, pageHeight: 792, paragraphs: p9All });
     assert.equal(p9FormulaBoxes.length, 1, '第 9 页多行 objective(φ) 公式应聚成 1 个高清公式截图框');
-    assert.ok(p9FormulaBoxes[0].rect.y >= 415 && p9FormulaBoxes[0].rect.y + p9FormulaBoxes[0].rect.height <= 480);
+    assert.ok(p9FormulaBoxes[0].rect.y >= 410 && p9FormulaBoxes[0].rect.y + p9FormulaBoxes[0].rect.height <= 465,
+      `第 9 页公式框下边界应严格止于 where 正文上方，实际 bottom=${p9FormulaBoxes[0].rect.y + p9FormulaBoxes[0].rect.height}`);
+    assert.ok(p9FormulaBoxes[0].rect.x + p9FormulaBoxes[0].rect.width >= 500, '第 9 页公式框应包含右侧公式编号 (2)');
+
+    const p10Visible = (await doc.layoutPage(10, 1)).paragraphs.filter(p => !p.skipped && !p.lineMarker);
+    assert.equal(p10Visible.length, 11, '第 10 页应完整拆出 11 个段落与标题');
   } finally {
     await doc.close();
   }

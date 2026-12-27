@@ -108,17 +108,27 @@ export function resolveFormulaRegions(input: ResolveFormulaRegionsInput): Formul
       .trim();
     if (/^\(\d+(?:\.\d+)?\)$/.test(combinedClean)) continue;
 
-    // Clamp bottom above the nearest non-formula body paragraph that begins below the formula top,
-    // so leaked trailing prose lines never get cropped into the equation image.
-    let clampedMaxY = cluster.maxY;
+    const leadFontSize = Math.max(10, paragraphs[cluster.indices[0]]?.fontSize || 10);
+
+    // Compute the visual top of the nearest non-formula body paragraph below the formula.
+    // Because paragraph.y is PDF.js text baseline, its visual top sits ~1.25 * fontSize above p.y.
+    let nextBodyVisualTop = Infinity;
     for (let i = 0; i < paragraphs.length; i++) {
       const p = paragraphs[i];
       if (p.skipped || p.lineMarker || p.blockType === 'formula') continue;
-      if (p.y > cluster.minY + 14 && p.y < clampedMaxY + 4) {
-        clampedMaxY = Math.min(clampedMaxY, p.y - 3);
+      if (p.y > cluster.minY + 14) {
+        const bodyFont = Math.max(10, p.fontSize || 10);
+        const visualTop = p.y - bodyFont * 1.35;
+        if (visualTop > cluster.minY + 8) {
+          nextBodyVisualTop = Math.min(nextBodyVisualTop, visualTop);
+        }
       }
     }
-    if (clampedMaxY - cluster.minY < 8) continue;
+
+    const clampedMaxY = Number.isFinite(nextBodyVisualTop)
+      ? Math.min(cluster.maxY, nextBodyVisualTop)
+      : cluster.maxY;
+    if (clampedMaxY - cluster.minY < 6) continue;
 
     // Expand right edge to include an equation number "(1)" / "(2)" on the right margin if present
     // at the same vertical band.
@@ -133,9 +143,13 @@ export function resolveFormulaRegions(input: ResolveFormulaRegionsInput): Formul
     }
 
     const x1 = Math.max(0, cluster.minX - padX);
-    const y1 = Math.max(0, cluster.minY - padY);
+    // Account for ascenders rising above PDF.js baseline (cluster.minY)
+    const y1 = Math.max(0, cluster.minY - Math.max(padY, leadFontSize * 1.05));
     const x2 = Math.min(pageWidth, expandedMaxX + padX);
-    const y2 = Math.min(pageHeight, clampedMaxY + padY);
+    let y2 = Math.min(pageHeight, clampedMaxY + padY);
+    if (Number.isFinite(nextBodyVisualTop)) {
+      y2 = Math.min(y2, nextBodyVisualTop);
+    }
     const rect: ImageRect = { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
     if (rect.width < 24 || rect.height < 12) continue;
     if (overlapsExisting(rect, existing)) continue;
