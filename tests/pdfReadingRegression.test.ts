@@ -10,6 +10,7 @@ import { ReflowView } from '../src/webviews/pdfViewer/reflowView.ts';
 import { mapHtmlToPlain } from '../src/webviews/sidePanel/textProcessing.ts';
 import { openPdf } from './support/pageHarness.ts';
 import { detectReflowFidelityIssues, isMathArtifact } from '../src/webviews/pdfViewer/textRules.ts';
+import { resolveTableRegions } from '../src/webviews/pdfViewer/tableRegions.ts';
 
 test('引文跨行缺空格，词内跨字形：原始偏移和作者键同时正确', () => {
   const parts = ['(Popper and', 'Uenfriend, 1970; Chap', 'man', 'and Eagles, 2007) see', 'Figure', '1a'];
@@ -95,11 +96,15 @@ for (const [file, page] of [['test_1page.pdf', 1], ['jem_20232123.pdf', 2]] as c
   });
 }
 
-test('isMathArtifact 保留常规标点组合，detectReflowFidelityIssues 识别乱码与未闭合括号', () => {
+test('isMathArtifact 保留常规标点与统计符号，detectReflowFidelityIssues 识别乱码与未闭合括号', () => {
   assert.equal(isMathArtifact(').'), false);
   assert.equal(isMathArtifact('],'), false);
   assert.equal(isMathArtifact('—'), false);
   assert.equal(isMathArtifact('...'), false);
+  assert.equal(isMathArtifact('±'), false);
+  assert.equal(isMathArtifact('≤'), false);
+  assert.equal(isMathArtifact('≥'), false);
+  assert.equal(isMathArtifact('×'), false);
   assert.equal(isMathArtifact('\\alpha'), true);
   assert.equal(isMathArtifact('∑'), true);
   assert.equal(isMathArtifact('<='), true);
@@ -124,4 +129,56 @@ test('isMathArtifact 保留常规标点组合，detectReflowFidelityIssues 识�
   ]);
   assert.equal(garbled.hasIssues, true);
   assert.deepEqual(garbled.reasons, ['garbled']);
+});
+
+test('resolveTableRegions 不把含 preference 等子串的多行正文误判为表格截图', () => {
+  const proseParas = [
+    'lower performance on certain tasks without compromising labeler preference scores.',
+    'Our models generalize to the preferences of held-out labelers that did not produce any training data.',
+    'Public NLP datasets are not reflective of how our language models are used with human preference data.',
+    'Overall, our results indicate that fine-tuning large language models using human preferences significantly improves behavior.',
+  ].map((text, idx) => ({
+    id: `p-${idx}`,
+    x: 108,
+    y: 80 + idx * 80,
+    width: 396,
+    height: 54,
+    text,
+    blockType: 'body',
+  }));
+  const matches = resolveTableRegions({ pageWidth: 612, pageHeight: 792, paragraphs: proseParas });
+  assert.equal(matches.length, 0);
+});
+
+const instructGptPath = join(
+  import.meta.dirname,
+  '..',
+  'pdf',
+  'Training_language_models_to_follow_instructions_with_human_feedback.pdf'
+);
+test('InstructGPT 第 2~4 页：图注不吞正文、parskip 正常分段、± 不丢失且第 4 页不误截整页表格图', { skip: !existsSync(instructGptPath) && '缺少本地样本' }, async () => {
+  const doc = await openPdf(instructGptPath);
+  try {
+    const p2 = (await doc.layoutPage(2, 1)).paragraphs.filter(p => !p.skipped && !p.lineMarker);
+    const p2Fig = p2.find(p => p.text.startsWith('Figure 1:'));
+    assert.equal(p2Fig?.blockType, 'figure-caption');
+    assert.ok(p2Fig && p2Fig.text.length < 700, '第 2 页 Figure 1 图注不应吞并正文');
+    const p2Body = p2.filter(p => p.blockType === 'body' && p.y < 690);
+    assert.equal(p2Body.length, 4, '第 2 页 4 段 parskip 正文应独立分段');
+
+    const p3 = (await doc.layoutPage(3, 1)).paragraphs.filter(p => !p.skipped && !p.lineMarker);
+    assert.equal(p3.length, 6, '第 3 页应拆出 1 段 Figure 2 图注 + 5 段正文');
+    assert.equal(p3[0].blockType, 'figure-caption');
+    assert.ok(p3[0].text.startsWith('Figure 2:') && p3[0].text.length < 600);
+    assert.ok(p3[2].text.includes('85 ± 3%') || p3[2].text.includes('85±3%'), '应保留 ± 符号');
+
+    const p4All = (await doc.layoutPage(4, 1)).paragraphs;
+    const p4 = p4All.filter(p => !p.skipped && !p.lineMarker);
+    assert.equal(resolveTableRegions({ pageWidth: 612, pageHeight: 792, paragraphs: p4All }).length, 0, '第 4 页不应误触发表格截图');
+    assert.equal(p4.filter(p => p.blockType === 'table').length, 0, '第 4 页含 ± 的正文行不应误判为 table');
+    const nlpPara = p4.find(p => p.text.startsWith('Public NLP datasets'));
+    assert.ok(nlpPara && /73\.4\s*±\s*2%/.test(nlpPara.text), '第 4 页应完整保留 73.4 ± 2% 在正文段落中');
+  } finally {
+    await doc.close();
+  }
 });

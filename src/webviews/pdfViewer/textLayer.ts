@@ -1671,6 +1671,12 @@ function detectStructuralBlocks(
         if (!next.str.trim() || startsHeading(i) || isFigureCaptionSegment(next)) break;
         if (next.flowBand !== seg.flowBand) break;
         if (next.columnIndex !== seg.columnIndex && next.columnIndex >= 0) break;
+        const prev = captionSegs[captionSegs.length - 1];
+        const yGap = next.y - prev.y;
+        const lineH = Math.max(prev.height, next.height, 1);
+        if (yGap > lineH * 1.85 || yGap < -lineH * 0.5) break;
+        const prevClean = prev.str.replace(/<[^>]+>/g, '').trim();
+        if (/[.!?。！？]$/.test(prevClean) && yGap > lineH * 1.55) break;
         captionSegs.push(next);
         i++;
       }
@@ -2950,6 +2956,10 @@ function shouldStartNewBodyParagraph(
     prevEndsTerminal &&
     (!_activeLayoutProfile.firstLineIndentRequireSpacing || spacingBreak)
   ) {
+    return true;
+  }
+  // Paragraph-spacing break (parskip-style layouts without first-line indent, e.g. NeurIPS/arXiv)
+  if (prevEndsTerminal && !curStartsLower && yGap > Math.max(baseGap * 1.35, lineH * 1.5)) {
     return true;
   }
 

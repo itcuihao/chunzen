@@ -311,17 +311,24 @@ function findClusterFallbackTableRegions(
     if (p.y > pageHeight * 0.72) continue;
     const cleanText = stripTags(p.text);
     const lower = cleanText.toLowerCase();
+    // Never treat multi-line prose body paragraphs as fallback table rows.
+    const isProseBody =
+      p.blockType === 'body' &&
+      !/^table\s*\d*/i.test(cleanText) &&
+      (cleanText.length >= 160 || (p.height >= 36 && /[.!?。！？]/.test(cleanText)));
+    if (isProseBody) continue;
+
     const headerCue =
       /^table\s*\d*/i.test(cleanText) ||
       p.blockType === 'table' ||
       lower.includes('name and genome location') ||
       lower.includes('alias in circbase') ||
       lower.includes('gene symbol') ||
-      lower.includes('reference');
+      (/\breferences?\b/i.test(cleanText) && cleanText.length < 120);
     const rowCue =
       /\[[0-9,\-–]+\]/.test(cleanText) ||
-      lower.includes('chr') ||
-      lower.includes('circ');
+      /\bchr(?:\d+|[xy]|m)\b/i.test(cleanText) ||
+      /\bcirc[a-z0-9_-]{2,}/i.test(cleanText);
     const wideEnough = p.width >= pageWidth * 0.42;
     if ((headerCue || rowCue) && wideEnough) picked.push(i);
   }

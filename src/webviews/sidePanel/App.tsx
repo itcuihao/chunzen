@@ -398,8 +398,11 @@ export const App: FunctionComponent = () => {
           msg.targetLanguage !== state.targetLanguage &&
           (msg.languageEpoch === undefined || msg.languageEpoch === state.languageEpoch)
         ) break;
+        const wasIdentityResolved = state.triageIdentityResolved && state.triagePdfUri === msg.pdfUri;
         state.applyTriageState(msg);
-        routeRestoredPaper(hasTriageState(msg.record));
+        if (!wasIdentityResolved && msg.identityResolved) {
+          routeRestoredPaper(hasTriageState(msg.record));
+        }
         break;
       }
       case 'triage-operation-result': {

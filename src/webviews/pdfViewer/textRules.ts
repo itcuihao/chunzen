@@ -226,8 +226,8 @@ export function isMathArtifact(str: string): boolean {
   // Never discard ordinary prose punctuation combinations (e.g. ").", "],", "—", "...")
   if (ORDINARY_PUNCT_RE.test(str)) return false;
 
-  // Pure math symbols (single char)
-  if (str.length === 1 && /[∫∑∏∞∂√∇×±≤≥→←↑↓↔⇒⇐⇔ℕℝℂℤ]/.test(str)) return true;
+  // Pure math symbols (single char) — keep prose statistical/scientific operators (±, ≤, ≥, ×)
+  if (str.length === 1 && /[∫∑∏∞∂√∇→←↑↓↔⇒⇐⇔ℕℝℂℤ]/.test(str)) return true;
 
   // Filter only if it has no alphanumeric/CJK characters and length > 1 (e.g. math operators like "+-", "<=")
   if (str.length > 1 && !/[a-zA-Z0-9\u4e00-\u9fff]/.test(str)) return true;
