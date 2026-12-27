@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Cloud, ExternalLink, RefreshCw } from 'lucide-react';
+import { Cloud, ExternalLink, QrCode, RefreshCw } from 'lucide-react';
 import { AFDIAN_BETA_URL } from '../../../services/cloudService';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { postMessage } from '../vscode';
+import { QrCodeSvg } from './QrCodeSvg';
 import { useInlineConfirm } from './useInlineConfirm';
 
 export function CloudSettingsCard() {
@@ -12,6 +13,7 @@ export function CloudSettingsCard() {
   const placeholder = en ? 'Paste subscription code or order no.' : '粘贴订阅码或订单号';
   const { enabled, hasKey, loading, status, error } = useStore(s => s.cloud);
   const [code, setCode] = useState('');
+  const [showQr, setShowQr] = useState(false);
   const value = code.trim();
   const { isConfirming, trigger } = useInlineConfirm();
   const refresh = () => postMessage({ type: 'cloudGetState' });
@@ -49,12 +51,38 @@ export function CloudSettingsCard() {
         {isConfirming('cloud') ? t('cloud.confirm') : t('cloud.clear')}
       </button>
     </div>}
-    <button className="cloud-link" type="button" onClick={() => {
-      postMessage({ type: 'open-external-url', url: AFDIAN_BETA_URL });
-      postMessage({ type: 'telemetry', event: 'cloud_cta_click' });
+    <button className="cloud-link" type="button" aria-expanded={showQr} onClick={() => {
+      const next = !showQr;
+      setShowQr(next);
+      if (next) postMessage({ type: 'telemetry', event: 'cloud_cta_click' });
     }}>
-      {hasKey ? t('cloud.renew') : t('cloud.beta')} <ExternalLink size={12} />
+      <QrCode size={12} /> {hasKey ? t('cloud.renew') : t('cloud.beta')}
     </button>
+    {showQr && <div className="cloud-qr-guide" style={{ marginTop: 10, padding: 12, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-elevated, var(--bg))' }}>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ width: 132, height: 132, padding: 6, borderRadius: 8, background: '#ffffff', flexShrink: 0 }}>
+          <QrCodeSvg type="afdian" className="w-full h-full" />
+        </div>
+        <div style={{ flex: 1, minWidth: 160, fontSize: 12, lineHeight: 1.65 }}>
+          <strong style={{ display: 'block', marginBottom: 4 }}>
+            {en ? '7-Day Pilot Pass (¥5)' : '7 天体验卡（¥5）'}
+          </strong>
+          <ol style={{ margin: 0, paddingLeft: 16 }}>
+            <li>{en ? 'Scan the QR code or open Aifadian' : '扫码或打开爱发电，选择 7 天体验卡'}</li>
+            <li>{en ? 'Copy your code (cz_live_...) or order no.' : '复制收到的订阅码（cz_live_...）或订单号'}</li>
+            <li>{en ? 'Paste above and click Activate' : '粘贴到上方输入框，点击「激活」'}</li>
+          </ol>
+          <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+            <button type="button" onClick={() => postMessage({ type: 'open-external-url', url: AFDIAN_BETA_URL })}>
+              {en ? 'Open in Browser' : '在浏览器中打开'} <ExternalLink size={11} />
+            </button>
+            <button type="button" onClick={() => setShowQr(false)}>
+              {en ? 'Collapse' : '收起'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>}
     {loading && <span role="status">{t('cloud.loading')}</span>}
     {error && <p role="alert" className="text-error">{error}</p>}
   </section>;

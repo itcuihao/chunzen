@@ -836,6 +836,73 @@
     .status-standby { background: var(--card); color: var(--muted); border: 1px solid var(--border); }
     .status-disabled { color: var(--faint); }
 
+    /* ── Section 4b: Optional Cloud Pilot (QR + 3-step guide) ── */
+    .cloud-pilot {
+      display: grid;
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      gap: 36px;
+      align-items: center;
+      padding: 36px;
+      border-radius: 20px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
+    }
+    .cloud-pilot p {
+      margin: 12px 0 18px;
+      font-size: 14.5px;
+      line-height: 1.65;
+      color: var(--muted);
+      max-width: 56ch;
+    }
+    .cloud-steps {
+      margin: 0 0 22px;
+      padding-left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text);
+    }
+    .cloud-steps code {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .qr-panel {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 24px;
+      border-radius: 16px;
+      background: var(--card-soft);
+      border: 1px solid var(--border);
+    }
+    .qr-frame {
+      width: 196px;
+      padding: 10px;
+      border-radius: 12px;
+      background: #ffffff;
+      box-shadow: 0 6px 20px rgba(36, 31, 27, 0.08);
+    }
+    .qr-frame img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 6px;
+    }
+    .qr-caption {
+      font-size: 12.5px;
+      color: var(--muted);
+      text-align: center;
+    }
+
     /* ── Section 5: Privacy (Option 2 — Asymmetric 4/8 + 2x2) ── */
     .privacy-layout {
       display: grid;
@@ -1034,6 +1101,7 @@
       .hero-grid { grid-template-columns: 1fr; gap: 36px; }
       .hero-sub { max-width: 60ch; }
       .setup-shell { grid-template-columns: 1fr; padding: 28px; }
+      .cloud-pilot { grid-template-columns: 1fr; padding: 28px; }
       .privacy-layout { grid-template-columns: 1fr; gap: 28px; }
       .section-head-row { flex-direction: column; align-items: flex-start; gap: 10px; }
       .span-3, .span-2 { grid-column: span 3; }
@@ -1394,6 +1462,33 @@
                 <span class="status-pill status-disabled" data-en="Disabled" data-zh="已停用">Disabled</span>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4b. Optional Cloud Pilot (QR + 3-step guide) -->
+    <section class="section" id="cloud">
+      <div class="container">
+        <div class="cloud-pilot">
+          <div>
+            <span class="eyebrow" data-en="Optional Cloud · Pilot" data-zh="可选云端 · 试点">Optional Cloud · Pilot</span>
+            <h2 data-en="Skip Setup with the 7-Day Pass" data-zh="不想配 Key？试试 7 天云端体验">Skip Setup with the 7-Day Pass</h2>
+            <p data-en="Bring-Your-Own-Key (BYOK) stays 100% free and open source. If you want zero-config setup, the optional ¥5 / 7-day pilot pass includes cloud academic translation, AI Figure Analysis, Paper Q&A with evidence preview, and Related Paper Recommendations." data-zh="自带密钥（BYOK）永久免费开源。如果想省去配置步骤，可选 ¥5 / 7 天体验卡，包含云端学术翻译、AI 图表解析、带原文证据定位的论文问答以及相关论文推荐。">Bring-Your-Own-Key (BYOK) stays 100% free and open source. If you want zero-config setup, the optional ¥5 / 7-day pilot pass includes cloud academic translation, AI Figure Analysis, Paper Q&amp;A with evidence preview, and Related Paper Recommendations.</p>
+            <ol class="cloud-steps">
+              <li data-en="Scan the QR code or open Aifadian and choose the ¥5 · 7-day pilot pass." data-zh="扫码或打开爱发电，选择 ¥5 · 7 天体验卡。">Scan the QR code or open Aifadian and choose the ¥5 · 7-day pilot pass.</li>
+              <li><span data-en="Copy your subscription code (" data-zh="复制收到的订阅码（">Copy your subscription code (</span><code>cz_live_...</code><span data-en=") or Aifadian order number." data-zh="）或爱发电订单号。">) or Aifadian order number.</span></li>
+              <li data-en="Open ChunZen Settings → Cloud Translation, paste it, and click Activate." data-zh="打开春蝉设置页 → 春蝉云端翻译，粘贴后点击「激活」即可使用。">Open ChunZen Settings → Cloud Translation, paste it, and click Activate.</li>
+            </ol>
+            <a class="btn btn-bamboo" href="https://afdian.com/item/94819bec01df11f2ab8c52540083324c" target="_blank" rel="noopener">
+              <span data-en="Get 7-Day Pass on Aifadian" data-zh="前往爱发电获取体验卡">Get 7-Day Pass on Aifadian</span>
+            </a>
+          </div>
+          <div class="qr-panel">
+            <div class="qr-frame">
+              <img src="assets/afdian-qr.png" alt="Aifadian QR code for ChunZen 7-day cloud translation pass" data-en-alt="Aifadian QR code for ChunZen 7-day cloud translation pass" data-zh-alt="春蝉 7 天云端翻译体验卡爱发电二维码" />
+            </div>
+            <span class="qr-caption" data-en="Scan with WeChat / Alipay (¥5 · 7 days)" data-zh="微信 / 支付宝扫码获取 7 天体验卡（¥5）">Scan with WeChat / Alipay (¥5 · 7 days)</span>
           </div>
         </div>
       </div>
