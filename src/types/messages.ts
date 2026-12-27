@@ -1,3 +1,4 @@
+import type { Candidate, CloudStatus, FigureAnalysis, FigureInput, Recommendation } from '../services/cloudService';
 // All message types for webview ↔ extension host communication
 
 import type { LayoutProfileId, ResolvedLayoutProfileId } from '../webviews/pdfViewer/layoutProfiles';
@@ -607,7 +608,39 @@ export interface TriageOperationResultMessage {
   record?: PaperTriageRecord;
 }
 
+export interface CloudState {
+  enabled: boolean;
+  hasKey: boolean;
+  loading: boolean;
+  status?: Pick<CloudStatus, 'active' | 'expired' | 'exhausted' | 'remaining_percent' | 'expires_at'>;
+  error?: string;
+}
+
+export type CloudSettingsRequest =
+  | { type: 'cloudGetState' }
+  | { type: 'cloudSaveKey'; key: string }
+  | { type: 'cloudClearKey' }
+  | { type: 'cloudSetEnabled'; enabled: boolean }
+  | { type: 'cloudRedeemOrder'; orderNo: string; renew?: boolean };
+
+interface CloudContext { pdfUri: string; requestId: string }
+export type CloudTaskRequest = CloudContext & (
+  | ({ type: 'cloudFigureAnalyze'; page?: number } & FigureInput)
+  | { type: 'cloudPaperQA'; question: string }
+  | { type: 'cloudRelatedRecommend' }
+);
+export interface CloudEvidence { id: string; page: number; snippet: string }
+export interface CloudAnswer { answer: string; evidence: CloudEvidence[]; insufficient_evidence: boolean }
+export type CloudPaper = Recommendation & Omit<Candidate, 'abstract'> & { url: string };
+export type CloudTaskResult = CloudContext & { error?: string } & (
+  | { type: 'cloudFigureAnalyzeResult'; result?: FigureAnalysis }
+  | { type: 'cloudPaperQAResult'; result?: CloudAnswer }
+  | { type: 'cloudRelatedRecommendResult'; result?: CloudPaper[] }
+);
+
 export type ExtToPanelMessage =
+  | ({ type: 'cloudState' } & CloudState)
+  | CloudTaskResult
   | FigurePreviewResult
   | TranslateResultMessage
   | TranslateErrorMessage
@@ -893,6 +926,8 @@ export interface RetractionIndexStatusMessage {
 }
 
 export type PanelToExtMessage =
+  | CloudSettingsRequest
+  | CloudTaskRequest
   | { type: 'open-home'; query?: string }
   | FigurePreviewRequest
   | TopicSearchRequestMessage

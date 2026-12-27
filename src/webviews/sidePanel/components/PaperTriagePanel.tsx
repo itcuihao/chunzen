@@ -1,3 +1,4 @@
+import { CloudInsightsPanel } from './CloudInsightsPanel';
 import { FunctionComponent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -422,6 +423,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
         </div>
       </section>
 
+      <CloudInsightsPanel key={activePdfUri + targetLanguage} />
       <PaperKeywordsCard defaultExpanded={false} />
 
       {/* 5) Full-text figures & tables gallery */}

@@ -1,3 +1,4 @@
+import type { CloudState } from '../../types/messages';
 import { create } from 'zustand';
 import type { LayoutProfileId, ResolvedLayoutProfileId } from '../pdfViewer/layoutProfiles';
 import type {
@@ -240,6 +241,7 @@ interface PanelState {
     errorCode?: 'no-llm' | 'llm-failed';
   } | null;
   setCitationLlmNotice: (notice: PanelState['citationLlmNotice']) => void;
+  cloud: CloudState;
   activePdfUri: string | null;
   setActivePdfUri: (uri: string | null) => void;
   highlights: SelectionHighlight[];
@@ -577,6 +579,7 @@ export const useStore = create<PanelState>((set) => ({
   setCitationState: (citationState) => set({ citationState }),
   citationLlmNotice: null,
   setCitationLlmNotice: (citationLlmNotice) => set({ citationLlmNotice }),
+  cloud: { enabled: false, hasKey: false, loading: false },
   activePdfUri: null,
   setActivePdfUri: (activePdfUri) => set({ activePdfUri }),
   highlights: [],

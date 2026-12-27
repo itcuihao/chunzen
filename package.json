@@ -248,6 +248,18 @@
             "%chunzen.interval.weekly%"
           ]
         },
+        "chunzen.cloud.enabled": {
+          "type": "boolean",
+          "scope": "application",
+          "default": false,
+          "description": "%chunzen.config.cloud.enabled%"
+        },
+        "chunzen.cloud.baseUrl": {
+          "type": "string",
+          "scope": "application",
+          "default": "",
+          "description": "%chunzen.config.cloud.baseUrl%"
+        },
         "chunzen.telemetry.enabled": {
           "type": "boolean",
           "scope": "application",

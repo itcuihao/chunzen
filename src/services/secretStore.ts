@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { parseOpenAiProfiles } from './engines/openaiProfiles';
 
 export const SECRET_KEYS = {
+  CLOUD_KEY: 'chunzen.secret.cloud.subscription',
   BAIDU_SECRET_KEY: 'chunzen.secret.baidu.secretKey',
   DEEPL_API_KEY: 'chunzen.secret.deepl.apiKey',
   OPENAI_LEGACY_API_KEY: 'chunzen.secret.openai.legacyApiKey',

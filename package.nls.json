@@ -1,4 +1,6 @@
 {
+  "chunzen.config.cloud.enabled": "Enable ChunZen Cloud Translation.",
+  "chunzen.config.cloud.baseUrl": "Trusted cloud service address. Leave empty for the official service. Your subscription code is sent to this address.",
   "chunzen.command.openHome.title": "ChunZen: Open Home",
   "chunzen.activitybar.title": "ChunZen",
   "chunzen.homeSidebar.name": "Home",

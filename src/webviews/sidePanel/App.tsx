@@ -111,6 +111,9 @@ export const App: FunctionComponent = () => {
 
   const handleMessage = useCallback((msg: ExtToPanelMessage) => {
     switch (msg.type) {
+      case 'cloudState':
+        useStore.setState({ cloud: msg });
+        break;
       case 'init-state':
         handleInitState(msg);
         break;

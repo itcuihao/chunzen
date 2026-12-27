@@ -1341,3 +1341,51 @@ html body.theme-light .border-dashed.border-border {
     border-radius: 999px;
   }
 }
+
+.cloud-card {
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.cloud-settings, .cloud-body { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.cloud-card details + details { border-top: 1px solid var(--border); }
+.cloud-card summary { cursor: pointer; padding: 9px 13px; list-style: none; }
+.cloud-card summary::-webkit-details-marker { display: none; }
+.cloud-card details[open] summary svg:last-child { transform: rotate(90deg); }
+.cloud-body { padding: 0 13px 12px; }
+.cloud-body p { white-space: pre-wrap; user-select: text; }
+.cloud-row { display: flex; align-items: center; gap: 7px; }
+.cloud-card :is(input, select, option, textarea) {
+  background: var(--bg);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+}
+body.vscode-dark:not(.theme-light):not(.theme-white) .cloud-card :is(input, select, option, textarea),
+body.theme-dark .cloud-card :is(input, select, option, textarea) { color-scheme: dark; }
+.cloud-card button, .cloud-card .cloud-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  background: var(--bg-section);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px 9px;
+  font: inherit;
+}
+.cloud-card button:not(:disabled):hover { border-color: var(--accent); cursor: pointer; }
+.cloud-card button:disabled { opacity: .55; }
+.cloud-card .cloud-pill { border-radius: 20px; background: var(--accent-glow); padding: 2px 8px; }
+.cloud-card .cloud-link { color: var(--accent); background: transparent; border: 0; text-align: left; padding: 0; }
+.cloud-card .cloud-link:hover { text-decoration: underline; }
+.cloud-card .cloud-switch { border-radius: 12px; width: 32px; padding: 2px; background: var(--bg-hover); }
+.cloud-switch::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--text-primary); }
+.cloud-switch[aria-checked=true] { background: var(--accent); justify-content: flex-end; }
+.cloud-switch[aria-checked=true]::before { background: var(--bg); }

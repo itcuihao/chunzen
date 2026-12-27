@@ -1,4 +1,6 @@
 {
+  "chunzen.config.cloud.enabled": "启用春蝉云端翻译。",
+  "chunzen.config.cloud.baseUrl": "可信的云端服务地址，留空使用官方服务。订阅码将发送到此地址。",
   "chunzen.command.openHome.title": "春蝉：打开主页",
   "chunzen.activitybar.title": "春蝉",
   "chunzen.homeSidebar.name": "主页",

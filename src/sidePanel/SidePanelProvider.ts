@@ -1,3 +1,4 @@
+import { CloudCoordinator } from './cloudCoordinator';
 import { randomUUID } from 'node:crypto';
 import { buildAiHandoffPrompt } from '../services/aiHandoffService';
 import { detectLocalOllama } from '../services/ollamaService';
@@ -151,6 +152,7 @@ export class SidePanelProvider {
   private paperTriageService: PaperTriageService;
   private triageSkimCoordinator = new Map<string, number>();
   private layoutTerminal: vscode.Terminal | undefined;
+  private cloud: CloudCoordinator;
   private mineru: MineruCoordinator;
 
   public onTranslateParagraphRequested?: (msg: TranslateParagraphMessage) => Promise<void>;
@@ -226,6 +228,8 @@ export class SidePanelProvider {
     this.paperTriageService = paperTriageService ?? new PaperTriageService(context.globalState);
     this.targetLanguage = configService.getTranslationConfig().targetLanguage;
     this.highlightService = new HighlightService(context);
+    this.cloud = new CloudCoordinator(configService, sessionStore, msg => this.postMessage(msg),
+      (...args) => this.onGetPdfPagesTextRequested?.(...args), () => this.targetLanguage);
     this.mineru = new MineruCoordinator(
       () => this.configService.getMineruConfig(),
       msg => this.postMessage(msg),
@@ -1390,6 +1394,16 @@ export class SidePanelProvider {
       case 'telemetry':
         trackPanelEvent(msg.event, msg.props);
         break;
+      case 'cloudGetState':
+      case 'cloudSaveKey':
+      case 'cloudClearKey':
+      case 'cloudSetEnabled':
+      case 'cloudRedeemOrder':
+        return this.cloud.settings(msg);
+      case 'cloudPaperQA':
+      case 'cloudRelatedRecommend':
+      case 'cloudFigureAnalyze':
+        return this.cloud.task(msg);
       case 'request-state':
         this.sendInitState();
         break;
@@ -2184,6 +2198,7 @@ export class SidePanelProvider {
   }
 
   syncSettingsState(): void {
+    this.cloud.sync();
     const journalCfg = this.configService.getJournalConfig();
     this.postMessage({
       type: 'init-state',
@@ -2534,6 +2549,7 @@ export class SidePanelProvider {
     pages?: number[],
     error?: 'range' | 'extraction'
   ): Promise<void> {
+    if (requestId < 0) return this.cloud.pagesReceived(uri, requestId, paragraphs);
     const pending = this.sessionStore.get(uri);
     if (!isExportRequestValid(pending, requestId)) return;
     const config = pending.exportConfig;

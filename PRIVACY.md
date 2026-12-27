@@ -2,6 +2,8 @@
 
 ## English
 
+ChunZen contacts `api.chunzen.haocit.com` only when you explicitly activate ChunZen Cloud Translation.
+
 ChunZen uses anonymous usage statistics to see where setup and translation fail. The built-in endpoint is empty, so no events are collected and no notice appears by default. With an endpoint configured, collection requires both VS Code usage telemetry and the extension setting. To opt out, uncheck **ChunZen › Telemetry: Enabled** (`chunzen.telemetry.enabled: false`) or set `telemetry.telemetryLevel` to `off` in VS Code. Error-only and crash-only levels also exclude all these events. The first notice offers **Disable**. Collection can begin at activation, without waiting for a response. Disabling takes effect immediately, discards pending events and attempts to cancel in-flight uploads. It cannot retract data already received.
 
 Every event includes its name (`event`), a random UUID saved in extension global state (`installId`), extension and editor versions (`extVersion`, `vscodeVersion`), extension host OS (`platform`), editor locale (`uiLanguage`), editor name (`appName`) and event time (`timestamp`, Unix milliseconds). The ID links events from the same installation across sessions. It is independent of your account and machine ID. The table below lists **all** additional fields.
@@ -11,6 +13,8 @@ Events are buffered in memory and sent to the configured Cloudflare Worker every
 Telemetry never includes file names or paths, PDFs or their contents, titles, DOIs, source or translated text, prompts, glossary entries, notes, API keys, provider URLs, error messages or stack traces. Feature requests are separate. PDFs render locally. Translation and explanation send text and credentials directly to your configured provider. Enabled academic lookups can send identifiers to metadata services as described in the [README](README.md#privacy--data-flow).
 
 ## 中文
+
+仅当你主动启用春蝉云端翻译时，春蝉才会连接 `api.chunzen.haocit.com`。
 
 春蝉通过匿名使用统计了解配置和翻译过程中遇到的问题。内置端点默认为空，不收集事件，也不显示提示。配置端点后，仅当 VS Code 和扩展均允许使用情况遥测时才会发送。在设置中关闭 `chunzen.telemetry.enabled`，或将 VS Code 的 `telemetry.telemetryLevel` 设为 `off`，即可退出。仅错误、仅崩溃模式也不会发送这些事件。首次提示可直接选择“禁用”。统计可能从激活时开始，无需等待点击。关闭后立即清空待发送队列并尝试取消传输，已收到的数据无法撤回。
 

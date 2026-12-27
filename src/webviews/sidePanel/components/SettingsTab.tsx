@@ -1,3 +1,4 @@
+import { CloudSettingsCard } from './CloudSettingsCard';
 import { FunctionComponent, useEffect, useRef, useState } from 'react';
 import { useStore, EngineConfigFields, EngineTestResult } from '../store';
 import type { ExtToPanelMessage } from '../../../types/messages';
@@ -38,6 +39,7 @@ import { useI18n, requestUiLanguageSwitch, type TranslateFn, type MessageKey } f
 export const SettingsTab: FunctionComponent = () => {
   return (
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
+      <CloudSettingsCard />
       <LanguageSettings />
       <EngineSettings />
       <AppearanceSettings />

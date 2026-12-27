@@ -1,0 +1,188 @@
+import { CloudError, CloudService, cloudErrorMessage, retrieveChunks, type PageBlock } from '../services/cloudService';
+import type { ConfigService } from '../services/configService';
+import type { DocumentSession, DocumentSessionStore } from '../services/documentSessionStore';
+import { SECRET_KEYS, secretStore } from '../services/secretStore';
+import { TopicTrackerService } from '../services/topicTrackerService';
+import type { CloudSettingsRequest, CloudState, CloudTaskRequest, ExtToPanelMessage } from '../types/messages';
+
+type ReadPages = (uri: string, id: number, scope: 'all' | 'custom', range?: string) => PromiseLike<boolean> | undefined;
+
+export class CloudCoordinator {
+  private busy = false;
+  private status?: CloudState['status'];
+  private sequence = 0;
+  private pending = new Map<number, { uri: string; finish: (blocks: PageBlock[]) => void }>();
+
+  private readonly config: ConfigService;
+  private readonly sessions: DocumentSessionStore;
+  private readonly post: (msg: ExtToPanelMessage) => void;
+  private readonly readPages: ReadPages;
+  private readonly target: () => string;
+
+  constructor(config: ConfigService, sessions: DocumentSessionStore, post: (msg: ExtToPanelMessage) => void,
+    readPages: ReadPages, target: () => string) {
+    this.config = config;
+    this.sessions = sessions;
+    this.post = post;
+    this.readPages = readPages;
+    this.target = target;
+  }
+
+  private client() {
+    return new CloudService(this.config.getCloudBaseUrl(), fetch, this.config.getResolvedUiLanguage());
+  }
+
+  private get key() { return secretStore.getCached(SECRET_KEYS.CLOUD_KEY); }
+  private get en() { return this.config.getResolvedUiLanguage() === 'en'; }
+
+  private message(error: unknown) {
+    return error instanceof CloudError ? error.message : cloudErrorMessage(0, '', this.config.getResolvedUiLanguage());
+  }
+
+  sync(error?: string) {
+    const enabled = this.config.cloudEnabled();
+    const hasKey = this.config.hasCloudKey();
+    if (!enabled || !hasKey) this.status = undefined;
+    this.post({ type: 'cloudState', enabled, hasKey, status: this.status, loading: this.busy, error });
+  }
+
+  async settings(msg: CloudSettingsRequest) {
+    if (this.busy) return this.sync();
+    this.busy = true;
+    this.sync();
+    let error: string | undefined;
+    try {
+      if (msg.type === 'cloudClearKey') {
+        await this.config.setCloudEnabled(false);
+        await secretStore.delete(SECRET_KEYS.CLOUD_KEY);
+      } else if (msg.type === 'cloudSetEnabled') {
+        await this.config.setCloudEnabled(msg.enabled && !!this.key);
+      } else if (msg.type === 'cloudSaveKey' || msg.type === 'cloudRedeemOrder') {
+        if (!secretStore.isInitialized()) throw new CloudError(this.en ? 'Secure storage unavailable.' : '暂时无法安全保存订阅码。');
+        if (msg.type === 'cloudSaveKey') {
+          const key = msg.key.trim();
+          if (!/^cz_live_\S+$/.test(key)) throw new CloudError(cloudErrorMessage(401, '', this.config.getResolvedUiLanguage()));
+          await secretStore.set(SECRET_KEYS.CLOUD_KEY, key);
+        } else {
+          if (msg.renew && !this.key) throw new CloudError(cloudErrorMessage(401, '', this.config.getResolvedUiLanguage()));
+          const result = await this.client().redeemOrder(msg.orderNo, msg.renew ? this.key : undefined);
+          if (result.key) await secretStore.set(SECRET_KEYS.CLOUD_KEY, result.key);
+        }
+        await this.config.setCloudEnabled(true);
+      }
+      this.status = undefined;
+      if (this.config.cloudEnabled() && this.key) {
+        const { active, expired, exhausted, remaining_percent, expires_at } = await this.client().getStatus(this.key);
+        this.status = { active, expired, exhausted, remaining_percent, expires_at };
+      }
+    } catch (err) {
+      error = this.message(err);
+    } finally {
+      this.busy = false;
+      this.sync(error);
+    }
+  }
+
+  // Export jobs use positive IDs. Keep background reading independent of export state.
+  pagesReceived(uri: string, id: number, blocks: PageBlock[]) {
+    const job = this.pending.get(id);
+    if (job?.uri === uri) job.finish(blocks);
+  }
+
+  private pages(uri: string, session: DocumentSession, page?: number): Promise<PageBlock[]> {
+    const id = --this.sequence;
+    return new Promise(resolve => {
+      const finish = (blocks: PageBlock[]) => {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        const last = session.lastPageText;
+        resolve(blocks.length || !last || (page && last.pageNumber !== page) ? blocks :
+          last.paragraphs.map(p => ({ text: p.text, page: last.pageNumber })));
+      };
+      const timer = setTimeout(() => finish([]), 30000);
+      this.pending.set(id, { uri, finish });
+      Promise.resolve().then(() => this.readPages(uri, id, page ? 'custom' : 'all', page?.toString()))
+        .then(sent => { if (!sent) finish([]); }, () => finish([]));
+    });
+  }
+
+  async task(msg: CloudTaskRequest) {
+    const { pdfUri, requestId } = msg;
+    const context = { pdfUri, requestId };
+    const session = this.sessions.get(pdfUri);
+    const key = this.key;
+    const lang = this.target();
+    const check = () => {
+      if (!key || key !== this.key || !this.config.cloudEnabled() ||
+          this.sessions.get(pdfUri) !== session || !this.sessions.isActive(pdfUri) || this.target() !== lang) {
+        throw new CloudError(this.en ? 'Check the active paper and cloud settings.' : '请检查当前论文和云端设置。');
+      }
+    };
+    try {
+      if (!session) throw new CloudError(this.en ? 'Open a paper first.' : '请先打开论文。');
+      check();
+      const client = this.client();
+      if (msg.type === 'cloudPaperQA') {
+        const chunks = retrieveChunks(msg.question, await this.pages(pdfUri, session));
+        if (!chunks.length) throw new CloudError(this.en ? 'No readable text yet. Try again later.' : '暂未读到论文正文，请稍后重试。');
+        check();
+        const { answer, evidence_ids, insufficient_evidence } = await client.paperQA(key, lang, msg.question, chunks);
+        const evidence = evidence_ids.flatMap(id => {
+          const block = chunks.find(c => c.id === id);
+          return block ? [{ id, page: Number(id.slice(1, id.indexOf('-'))), snippet: block.text.slice(0, 240) }] : [];
+        });
+        check();
+        this.post({ ...context, type: 'cloudPaperQAResult', result: { answer, evidence, insufficient_evidence } });
+      } else if (msg.type === 'cloudFigureAnalyze') {
+        const refs = msg.refs?.slice() ?? [];
+        if (msg.page && !refs.length) {
+          const caption = session.triageCaptions.find(c => c.pageNumber === msg.page && c.text === msg.caption);
+          if (caption) {
+            const blocks = await this.pages(pdfUri, session, msg.page);
+            for (const { text } of blocks) {
+              if (text.includes(caption.label) && text !== caption.text) refs.push(text);
+            }
+          }
+        }
+        check();
+        const result = await client.figureAnalyze(key, lang, {
+          caption: msg.caption.slice(0, 2000), refs: refs.filter(s => s.trim()).slice(0, 6).map(s => s.slice(0, 1000)), image: msg.image
+        });
+        check();
+        this.post({ ...context, type: 'cloudFigureAnalyzeResult', result });
+      } else {
+        const paper = session.lastCitationState?.paper;
+        let title = paper?.title || session.citationQuery?.title;
+        let abstract = paper?.abstract || session.triageSkimSource?.abstract;
+        if (!title || !abstract) {
+          const first = (await this.pages(pdfUri, session, 1)).map(b => b.text.trim()).filter(Boolean);
+          title ||= first.find(t => t.length > 10);
+          abstract ||= first.filter(t => t !== title).join(' ');
+        }
+        if (!title || !abstract) throw new CloudError(this.en ? 'Waiting for the title and abstract.' : '暂未读到标题和摘要，请稍后重试。');
+        check();
+        const current = { title: title.slice(0, 400), abstract: abstract.slice(0, 3000) };
+        const query = (session.lastPaperKeywords.slice(0, 3).join(' ') || title).slice(0, 180);
+        const tracker = new TopicTrackerService({ ...this.config.getAcademicDataConfig(), limitPerSource: 8 });
+        const { papers } = await tracker.search(query, 'relevance', { sources: ['openalex'] });
+        const choices = papers.filter(p => p.url && p.title.toLowerCase() !== current.title.toLowerCase() &&
+          (!p.doi || p.doi !== paper?.doi)).slice(0, 8);
+        if (!choices.length) throw new CloudError(this.en ? 'No related papers found yet.' : '暂未找到相关论文，请稍后重试。');
+        const candidates = choices.map((p, i) => ({
+          id: 'c' + i, title: p.title.slice(0, 400), abstract: p.abstract?.slice(0, 1400),
+          venue: p.venue?.slice(0, 200), year: p.year && p.year >= 1900 && p.year <= 2100 ? p.year : undefined
+        }));
+        check();
+        const { recommendations } = await client.relatedRecommend(key, lang, current, candidates);
+        const result = recommendations.flatMap(item => {
+          const p = choices[candidates.findIndex(c => c.id === item.id)];
+          return p?.url ? [{ ...item, title: p.title, year: p.year, venue: p.venue, url: p.url }] : [];
+        });
+        check();
+        this.post({ ...context, type: 'cloudRelatedRecommendResult', result });
+      }
+    } catch (err) {
+      this.post({ ...context, type: `${msg.type}Result`, error: this.message(err) });
+    }
+  }
+}

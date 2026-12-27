@@ -1,3 +1,4 @@
+import { DEFAULT_CLOUD_BASE_URL } from './cloudService';
 import * as vscode from 'vscode';
 import type { AcademicDataConfig, GeneralSettings, JournalSourceType, LayoutConfig, MineruConfig, UiLanguage, ResolvedUiLanguage } from '../types/config';
 import { normalizeUiLanguage, resolveUiLanguage } from './uiLanguage';
@@ -19,6 +20,26 @@ const HOVER_STYLES = ['overlay', 'bar'] as const;
 const RENDER_SCALES = ['auto', 'balanced', 'high'] as const;
 
 export class ConfigService {
+  cloudEnabled(): boolean {
+    return vscode.workspace.getConfiguration('chunzen.cloud').get('enabled') === true;
+  }
+
+  setCloudEnabled(enabled: boolean) {
+    return vscode.workspace.getConfiguration('chunzen.cloud').update('enabled', enabled, vscode.ConfigurationTarget.Global);
+  }
+
+  getCloudBaseUrl(): string {
+    return vscode.workspace.getConfiguration('chunzen.cloud').get<string>('baseUrl', '').trim() || DEFAULT_CLOUD_BASE_URL;
+  }
+
+  setCloudBaseUrl(url: string) {
+    return vscode.workspace.getConfiguration('chunzen.cloud').update('baseUrl', url.trim(), vscode.ConfigurationTarget.Global);
+  }
+
+  hasCloudKey(): boolean {
+    return Boolean(secretStore.getCached(SECRET_KEYS.CLOUD_KEY));
+  }
+
   telemetryEnabled(): boolean {
     return vscode.workspace.getConfiguration('chunzen').get('telemetry.enabled') === true;
   }
