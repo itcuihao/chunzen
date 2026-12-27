@@ -7,9 +7,12 @@ import { postMessage } from '../vscode';
 import { useInlineConfirm } from './useInlineConfirm';
 
 export function CloudSettingsCard() {
-  const { t } = useI18n();
+  const { t, resolvedUiLanguage } = useI18n();
+  const en = resolvedUiLanguage === 'en';
+  const placeholder = en ? 'Paste subscription code or order no.' : '粘贴订阅码或订单号';
   const { enabled, hasKey, loading, status, error } = useStore(s => s.cloud);
   const [code, setCode] = useState('');
+  const value = code.trim();
   const { isConfirming, trigger } = useInlineConfirm();
   const refresh = () => postMessage({ type: 'cloudGetState' });
   useEffect(refresh, []);
@@ -27,12 +30,15 @@ export function CloudSettingsCard() {
     <p className="text-secondary-foreground">{t('cloud.subtitle')}</p>
     {!hasKey ? <form className="cloud-row" onSubmit={event => {
       event.preventDefault();
-      postMessage({ type: 'cloudSaveKey', key: code.trim() });
+      if (loading || !value) return;
+      postMessage(value.startsWith('cz_live_')
+        ? { type: 'cloudSaveKey', key: value }
+        : { type: 'cloudRedeemOrder', orderNo: value });
       setCode('');
     }}>
-      <input type="password" autoComplete="off" spellCheck={false} aria-label={t('cloud.code')}
-        placeholder={t('cloud.code') + ' · cz_live_…'} value={code} onChange={e => setCode(e.target.value)} />
-      <button disabled={loading || !code.trim()}>{t('cloud.save')}</button>
+      <input type="password" autoComplete="off" spellCheck={false} aria-label={placeholder}
+        placeholder={placeholder} value={code} onChange={e => setCode(e.target.value)} />
+      <button disabled={loading || !value}>{en ? 'Activate' : '激活'}</button>
     </form> : <div className="cloud-row flex-wrap" role="status">
       {status && <span>{status.expires_at ? t('cloud.expires', { date: status.expires_at.slice(0, 10) }) : t('cloud.permanent')}</span>}
       {pill && <span className="cloud-pill">{pill}</span>}
