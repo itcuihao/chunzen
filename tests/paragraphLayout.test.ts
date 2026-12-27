@@ -352,8 +352,8 @@ test('12 句生物医学图注逐句对应，合并一句后按覆盖率双向�
   assert.equal(merged.length, 11);
   assert.deepEqual(mapSentenceIndexAcrossLanguages(1, source, merged), [1]);
   assert.deepEqual(mapSentenceIndexAcrossLanguages(2, merged, source), [2]);
-  // 反向覆盖约 45%、100%、39%，都达到阈值。
-  assert.deepEqual(mapSentenceIndexAcrossLanguages(5, merged, source), [5, 6, 7]);
+  // 强锚点锁定 Fig. S4 J (4↔4) 与 P < 0.05 (10↔9) 后，合并句精准对应 [5, 6]，不再误扩到第 7 句。
+  assert.deepEqual(mapSentenceIndexAcrossLanguages(5, merged, source), [5, 6]);
 });
 
 test('12↔11 句图注只覆盖比例尺句的 10% 时不扩散到第三句', () => {
@@ -368,6 +368,35 @@ test('覆盖率含 35% 边界，无达标句时取重叠最长的一句', () => 
   const target = ['甲'.repeat(20), '乙'.repeat(20)];
   assert.deepEqual(mapSentenceIndexAcrossLanguages(0, ['a'.repeat(27), 'b', 'c'.repeat(12)], target), [0, 1]);
   assert.deepEqual(mapSentenceIndexAcrossLanguages(1, ['a'.repeat(18), 'b'.repeat(5), 'c'.repeat(17)], target), [1]);
+});
+
+test('强锚点单调锁定：尾部缺标点合并两句时，前段句子和含 Fig./引文句仍精准 1:1 对应', () => {
+  const en = [
+    'We aimed to identify markers that would allow the specific and inducible fate mapping of hepatic fibroblasts.',
+    'To this end, we compared the single-cell transcriptomes of all liver cell types.',
+    'We chose scRNA-seq datasets from Wang et al. (2021) that included most liver cell types except for VSMCs and Dobie et al. (2019) that included HSCs, fibroblasts, and VSMCs (Fig. S1 A).',
+    'These datasets were combined to ensure a complete representation of all liver cell types for our analyses, and all samples originated from normal liver conditions.',
+    't-Distributed stochastic neighbor embedding (t-SNE) analysis identified eight main cell clusters (Fig. 1 A).',
+    'Based on the expression patterns of known cell type-specific marker genes (Fig. 1 B) and the top 100 differentially expressed genes (Fig. S1 B), we defined these cell types as HSCs and cholangiocytes (Sox9+ Among known fibroblast markers, Entpd2, but not Thy1, showed robust expression (Fig. 1, C and D).'
+  ];
+  const zh = [
+    '我们旨在鉴定能够实现肝成纤维细胞特异性和诱导性命运图谱的标记物。',
+    '为此，我们比较了所有肝细胞类型的单细胞转录组。',
+    '我们选择了来自 Wang et al. (2021) 的scRNA-seq数据集（包含除VSMCs外的大多数肝细胞类型）和来自 Dobie et al. (2019) 的数据集（包含HSCs、成纤维细胞和VSMCs）（Fig. S1 A）。',
+    '这些数据集被合并以确保我们的分析中所有肝细胞类型得到完整代表，且所有样本均来源于正常肝脏条件。',
+    't-分布随机邻域嵌入（t-SNE）分析鉴定了八个主要细胞簇（Fig. 1 A）。',
+    '基于已知细胞类型特异性标记基因的表达模式（Fig. 1 B）和前100个差异表达基因（Fig. S1 B），我们将这些细胞类型定义为HSCs和胆管细胞（Sox9+）。',
+    '在已知的成纤维细胞标记物中，Entpd2（而非Thy1）表现出稳健表达（Fig. 1, C and D）。'
+  ];
+
+  // 正向 EN → ZH：前 5 句全部精确 1:1，不再偏移到下一句
+  for (let i = 0; i < 5; i++) {
+    assert.deepEqual(mapSentenceIndexAcrossLanguages(i, en, zh), [i], `EN[${i}] 映射偏移`);
+  }
+  // 反向 ZH → EN：前 5 句同样精确 1:1
+  for (let j = 0; j < 5; j++) {
+    assert.deepEqual(mapSentenceIndexAcrossLanguages(j, zh, en), [j], `ZH[${j}] 反向映射偏移`);
+  }
 });
 
 test('滚动请求保留句子 0，重复请求更新 token，长锚点靠顶部对齐', () => {
