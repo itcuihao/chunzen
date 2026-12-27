@@ -625,7 +625,7 @@ export type CloudSettingsRequest =
   | { type: 'cloudRedeemOrder'; orderNo: string; renew?: boolean };
 
 interface CloudContext { pdfUri: string; requestId: string }
-export type CloudTaskRequest = CloudContext & (
+export type CloudTaskRequest = CloudContext & { forceRefresh?: boolean } & (
   | ({ type: 'cloudFigureAnalyze'; page?: number } & FigureInput)
   | { type: 'cloudPaperQA'; question: string }
   | { type: 'cloudRelatedRecommend' }
@@ -633,7 +633,7 @@ export type CloudTaskRequest = CloudContext & (
 export interface CloudEvidence { id: string; page: number; snippet: string }
 export interface CloudAnswer { answer: string; evidence: CloudEvidence[]; insufficient_evidence: boolean }
 export type CloudPaper = Recommendation & Omit<Candidate, 'abstract'> & { url: string };
-export type CloudTaskResult = CloudContext & { error?: string } & (
+export type CloudTaskResult = CloudContext & { error?: string; cached?: boolean } & (
   | { type: 'cloudFigureAnalyzeResult'; result?: FigureAnalysis }
   | { type: 'cloudPaperQAResult'; result?: CloudAnswer }
   | { type: 'cloudRelatedRecommendResult'; result?: CloudPaper[] }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Images, ChevronRight, ExternalLink, Library, MessageCircle, type LucideIcon } from 'lucide-react';
+import { Images, ChevronRight, ExternalLink, Library, MessageCircle, RefreshCw, type LucideIcon } from 'lucide-react';
 import type { CloudTaskRequest, CloudTaskResult } from '../../../types/messages';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
@@ -58,26 +58,29 @@ function Field({ label, value }: { label: string; value?: string | null }) {
 }
 
 function FigureTool() {
-  const { t } = useI18n();
+  const { t, resolvedUiLanguage } = useI18n();
   const captions = useStore(s => s.triageCaptions);
   const [id, select] = useState('');
   const caption = captions.find(c => c.id === id) ?? captions[0];
   const { run, busy, response, notice, reset } = useTask();
   const result = response?.type === 'cloudFigureAnalyzeResult' && response.result;
   if (!caption) return <p>{t('cloud.noFigure')}</p>;
+  const runFigure = (forceRefresh?: boolean) => {
+    const page = useStore.getState().currentPageText;
+    const refs = page?.pageNumber === caption.pageNumber
+      ? page.paragraphs.filter(p => p.text.includes(caption.label) && p.text !== caption.text).map(p => p.text).slice(0, 6)
+      : [];
+    run({ type: 'cloudFigureAnalyze', caption: caption.text, page: caption.pageNumber, refs, forceRefresh });
+  };
   return <>
     <div className="cloud-row">
       <select aria-label={t('cloud.choose')} value={caption.id} disabled={busy}
         onChange={e => { select(e.target.value); reset(); }}>
         {captions.map(c => <option key={c.id} value={c.id}>{c.label} · {t('triage.caption.page', { page: c.pageNumber })}</option>)}
       </select>
-      <button disabled={busy} onClick={() => {
-        const page = useStore.getState().currentPageText;
-        const refs = page?.pageNumber === caption.pageNumber
-          ? page.paragraphs.filter(p => p.text.includes(caption.label) && p.text !== caption.text).map(p => p.text).slice(0, 6)
-          : [];
-        run({ type: 'cloudFigureAnalyze', caption: caption.text, page: caption.pageNumber, refs });
-      }}>{t('cloud.analyze')}</button>
+      <button disabled={busy} onClick={() => runFigure(Boolean(result))}>
+        {result && <RefreshCw size={12} />} {result ? (resolvedUiLanguage === 'en' ? 'Re-analyze' : '重新解析') : t('cloud.analyze')}
+      </button>
     </div>
     <p className="text-secondary-foreground">{t('cloud.source')}</p>
     {notice}
@@ -125,11 +128,13 @@ function QuestionTool() {
 }
 
 function RelatedTool() {
-  const { t } = useI18n();
+  const { t, resolvedUiLanguage } = useI18n();
   const { run, busy, response, notice } = useTask();
   const papers = response?.type === 'cloudRelatedRecommendResult' ? response.result : undefined;
   return <>
-    <button disabled={busy} onClick={() => run({ type: 'cloudRelatedRecommend' })}>{t('cloud.recommend')}</button>
+    <button disabled={busy} onClick={() => run({ type: 'cloudRelatedRecommend', forceRefresh: Boolean(papers) })}>
+      {papers && <RefreshCw size={12} />} {papers ? (resolvedUiLanguage === 'en' ? 'Refresh' : '重新推荐') : t('cloud.recommend')}
+    </button>
     {notice}
     {papers?.length === 0 && <p>{t('cloud.none')}</p>}
     {papers?.map(p => <article key={p.id} className="border-t border-border pt-2 space-y-1">

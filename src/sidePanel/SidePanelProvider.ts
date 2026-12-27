@@ -229,7 +229,7 @@ export class SidePanelProvider {
     this.targetLanguage = configService.getTranslationConfig().targetLanguage;
     this.highlightService = new HighlightService(context);
     this.cloud = new CloudCoordinator(configService, sessionStore, msg => this.postMessage(msg),
-      (...args) => this.onGetPdfPagesTextRequested?.(...args), () => this.targetLanguage);
+      (...args) => this.onGetPdfPagesTextRequested?.(...args), () => this.targetLanguage, context.globalState);
     this.mineru = new MineruCoordinator(
       () => this.configService.getMineruConfig(),
       msg => this.postMessage(msg),

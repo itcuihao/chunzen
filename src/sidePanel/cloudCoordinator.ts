@@ -1,10 +1,12 @@
-import { CloudError, CloudService, cloudErrorMessage, retrieveChunks, type PageBlock } from '../services/cloudService';
+import { CloudError, CloudService, cloudErrorMessage, retrieveChunks, type FigureAnalysis, type PageBlock } from '../services/cloudService';
 import type { ConfigService } from '../services/configService';
 import type { DocumentSession, DocumentSessionStore } from '../services/documentSessionStore';
 import { SECRET_KEYS, secretStore } from '../services/secretStore';
 import { TopicTrackerService } from '../services/topicTrackerService';
 import { track } from '../telemetry';
-import type { CloudSettingsRequest, CloudState, CloudTaskRequest, ExtToPanelMessage } from '../types/messages';
+import { customFetch } from '../utils/fetch';
+import type { CloudAnswer, CloudPaper, CloudSettingsRequest, CloudState, CloudTaskRequest, ExtToPanelMessage } from '../types/messages';
+import { CloudInsightsCache, buildCloudCacheKey, type CacheStorage } from './cloudCache';
 
 type ReadPages = (uri: string, id: number, scope: 'all' | 'custom', range?: string) => PromiseLike<boolean> | undefined;
 
@@ -19,18 +21,20 @@ export class CloudCoordinator {
   private readonly post: (msg: ExtToPanelMessage) => void;
   private readonly readPages: ReadPages;
   private readonly target: () => string;
+  private readonly cache: CloudInsightsCache;
 
   constructor(config: ConfigService, sessions: DocumentSessionStore, post: (msg: ExtToPanelMessage) => void,
-    readPages: ReadPages, target: () => string) {
+    readPages: ReadPages, target: () => string, cacheStorage?: CacheStorage) {
     this.config = config;
     this.sessions = sessions;
     this.post = post;
     this.readPages = readPages;
     this.target = target;
+    this.cache = new CloudInsightsCache(cacheStorage);
   }
 
   private client() {
-    return new CloudService(this.config.getCloudBaseUrl(), fetch, this.config.getResolvedUiLanguage());
+    return new CloudService(this.config.getCloudBaseUrl(), customFetch as unknown as typeof fetch, this.config.getResolvedUiLanguage());
   }
 
   private get key() { return secretStore.getCached(SECRET_KEYS.CLOUD_KEY); }
@@ -125,6 +129,15 @@ export class CloudCoordinator {
       check();
       const client = this.client();
       if (msg.type === 'cloudPaperQA') {
+        const paperKey = session.fingerprint || pdfUri;
+        const cacheKey = buildCloudCacheKey(paperKey, 'paper_qa', lang, msg.question);
+        if (!msg.forceRefresh) {
+          const hit = this.cache.get<CloudAnswer>(cacheKey);
+          if (hit) {
+            this.post({ ...context, type: 'cloudPaperQAResult', result: hit, cached: true });
+            return;
+          }
+        }
         const chunks = retrieveChunks(msg.question, await this.pages(pdfUri, session));
         if (!chunks.length) throw new CloudError(this.en ? 'No readable text yet. Try again later.' : '暂未读到论文正文，请稍后重试。');
         check();
@@ -135,8 +148,19 @@ export class CloudCoordinator {
           return block ? [{ id, page: Number(id.slice(1, id.indexOf('-'))), snippet: block.text.slice(0, 240) }] : [];
         });
         check();
-        this.post({ ...context, type: 'cloudPaperQAResult', result: { answer, evidence, insufficient_evidence } });
+        const result: CloudAnswer = { answer, evidence, insufficient_evidence };
+        this.cache.set(cacheKey, result);
+        this.post({ ...context, type: 'cloudPaperQAResult', result, cached: false });
       } else if (msg.type === 'cloudFigureAnalyze') {
+        const paperKey = session.fingerprint || pdfUri;
+        const cacheKey = buildCloudCacheKey(paperKey, 'figure_analyze', lang, `${msg.page ?? 0}|${msg.caption}`);
+        if (!msg.forceRefresh && !msg.image) {
+          const hit = this.cache.get<FigureAnalysis>(cacheKey);
+          if (hit) {
+            this.post({ ...context, type: 'cloudFigureAnalyzeResult', result: hit, cached: true });
+            return;
+          }
+        }
         const refs = msg.refs?.slice() ?? [];
         if (msg.page && !refs.length) {
           const caption = session.triageCaptions.find(c => c.pageNumber === msg.page && c.text === msg.caption);
@@ -153,8 +177,18 @@ export class CloudCoordinator {
           caption: msg.caption.slice(0, 2000), refs: refs.filter(s => s.trim()).slice(0, 6).map(s => s.slice(0, 1000)), image: msg.image
         });
         check();
-        this.post({ ...context, type: 'cloudFigureAnalyzeResult', result });
+        if (!msg.image) this.cache.set(cacheKey, result);
+        this.post({ ...context, type: 'cloudFigureAnalyzeResult', result, cached: false });
       } else {
+        const paperKey = session.fingerprint || pdfUri;
+        const cacheKey = buildCloudCacheKey(paperKey, 'related_recommend', lang, 'default');
+        if (!msg.forceRefresh) {
+          const hit = this.cache.get<CloudPaper[]>(cacheKey);
+          if (hit) {
+            this.post({ ...context, type: 'cloudRelatedRecommendResult', result: hit, cached: true });
+            return;
+          }
+        }
         const paper = session.lastCitationState?.paper;
         let title = paper?.title || session.citationQuery?.title;
         let abstract = paper?.abstract || session.triageSkimSource?.abstract;
@@ -184,7 +218,8 @@ export class CloudCoordinator {
           return p?.url ? [{ ...item, title: p.title, year: p.year, venue: p.venue, url: p.url }] : [];
         });
         check();
-        this.post({ ...context, type: 'cloudRelatedRecommendResult', result });
+        this.cache.set(cacheKey, result);
+        this.post({ ...context, type: 'cloudRelatedRecommendResult', result, cached: false });
       }
     } catch (err) {
       this.post({ ...context, type: `${msg.type}Result`, error: this.message(err) });

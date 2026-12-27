@@ -191,10 +191,10 @@ test('only cited local chunks become previews and switching documents cancels a 
   }));
   const msg = { type: 'cloudPaperQA' as const, pdfUri, requestId: 'one', question: 'Evidence?' };
   await cloud.task(msg);
-  assert.deepEqual(messages.pop(), { type: 'cloudPaperQAResult', pdfUri, requestId: 'one',
+  assert.deepEqual(messages.pop(), { type: 'cloudPaperQAResult', pdfUri, requestId: 'one', cached: false,
     result: { answer: 'Yes', evidence: [{ id: 'p9-b0', page: 9, snippet: 'Local evidence' }], insufficient_evidence: false } });
   switchPaper = true;
-  await cloud.task(msg);
+  await cloud.task({ ...msg, forceRefresh: true });
   assert.equal(send.mock.callCount(), 1);
   const failure = messages.pop();
   assert.ok(failure?.type === 'cloudPaperQAResult' && failure.error);
