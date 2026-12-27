@@ -280,8 +280,7 @@ dialog {
 p {
   margin: 7px 0;
 }
-small,
-.pins button {
+small {
   display: inline-block;
   padding: 2px 8px;
   background: var(--wash);
@@ -289,49 +288,52 @@ small,
   color: var(--accent);
   font: 12px/1.6 var(--vscode-font-family, system-ui);
 }
-.hero {
-  text-align: center;
-  padding: 12px 0;
+.discover {
+  grid-template-columns: clamp(276px, 24vw, 312px) minmax(0, 1fr);
 }
-form {
-  padding: 6px 7px 6px 16px;
+.discover main {
+  padding: 16px clamp(16px, 2.5vw, 36px) 36px;
+  min-width: 0;
+}
+.topic-search {
+  width: 100%;
+  padding: 5px 6px 5px 14px;
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: 11px;
   background: var(--surface);
   box-shadow: var(--shadow);
-  max-width: 850px;
-  margin: auto;
   color: var(--muted);
+  white-space: nowrap;
 }
-form:focus-within {
+.topic-search:focus-within {
   border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
 }
-form input {
+.topic-search input {
   flex: 1;
-  font-size: 15px;
+  padding: 5px 2px;
   border: none;
 }
-form input:focus-visible {
+.topic-search input:focus-visible {
   outline: none;
 }
-.pins {
-  justify-content: center;
-  margin-top: 12px;
+.topic-search button,
+.topic-filter button {
+  flex: none;
+  font-size: 13px;
+  gap: 4px;
 }
-.pins button {
-  display: inline-flex;
-}
-.pins button:last-child {
-  background: none;
-}
-.pins svg {
-  width: 13px;
+.track-topic {
+  background: var(--wash);
 }
 .filters {
   padding: 12px 0 18px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 10px;
   gap: 12px;
+}
+.discover .filters {
+  padding: 10px 0 12px;
 }
 .filters select {
   max-width: 165px;
@@ -482,14 +484,182 @@ aside nav button {
   flex: 1;
   min-height: 110px;
 }
+.discover aside {
+  border: 0;
+  border-right: 1px solid var(--line);
+  padding: 16px 12px 10px;
+  gap: 10px;
+  min-width: 0;
+}
+.discover aside > :not(.list) {
+  flex-shrink: 0;
+}
+.all-updates {
+  justify-content: flex-start;
+  padding: 8px 10px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.topic-filter input {
+  flex: 1;
+  width: 100%;
+}
+.unread {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 1px 7px;
+  border-radius: 12px;
+  background: var(--button);
+  color: var(--on);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .watch {
-  border-bottom: 1px solid var(--line);
-  padding: 8px 0;
+  border: 1px solid transparent;
+  border-bottom-color: var(--line);
+  padding: 8px 6px;
+  margin-bottom: 3px;
+  border-radius: 8px;
+}
+.watch:hover {
+  background: var(--bg);
+}
+.watch[aria-current='true'],
+.all-updates[aria-current='true'] {
+  background: var(--wash);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.watch .row {
+  gap: 5px;
+}
+.watch .row:first-child {
+  align-items: flex-start;
+}
+.watch button {
+  padding: 3px;
+  color: var(--muted);
+}
+.watch button[aria-pressed='true'],
+.watch .end:hover {
+  color: var(--accent);
+}
+.watch .name {
+  padding: 2px;
+}
+.watch .unread {
+  margin-top: 3px;
 }
 .watch select {
-  margin-left: 34px;
+  margin-left: 31px;
   font-size: 12px;
-  padding: 3px;
+  padding: 2px 4px;
+}
+.watch .row + .row {
+  margin-top: 5px;
+}
+.watch svg,
+.topic-card svg {
+  width: 14px;
+  height: 14px;
+}
+.checked-date {
+  font-size: 11px;
+  color: var(--muted);
+}
+.topic-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  gap: 6px;
+  text-align: start;
+  color: var(--ink);
+}
+.topic-preview strong,
+.topic-chips span,
+.checked-date {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topic-preview strong {
+  font-weight: 600;
+}
+.topic-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.topic-chips span {
+  min-width: 0;
+  padding: 0 5px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.topic-chips b {
+  flex: none;
+  color: var(--accent);
+  font-weight: 500;
+}
+.overview-heading {
+  gap: 10px;
+  margin: 4px 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.overview-heading h2 {
+  font-size: 17px;
+  color: var(--ink);
+}
+.overview-heading button {
+  margin-inline-start: auto;
+  border-color: var(--line);
+  background: var(--surface);
+}
+.overview .notice {
+  margin-bottom: 12px;
+}
+.topic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 252px), 1fr));
+  gap: 12px;
+}
+.topic-card {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  box-shadow: var(--shadow);
+}
+.topic-card:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--surface) 94%, var(--accent));
+}
+.topic-card strong {
+  font-size: 15px;
+}
+.topic-footer {
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  font-size: 12px;
+  gap: 5px;
+}
+.topic-footer > svg {
+  color: var(--muted);
+}
+.topic-footer .end {
+  flex: none;
+  gap: 4px;
 }
 .name {
   flex: 1;
@@ -582,27 +752,20 @@ dialog select {
   .filters {
     gap: 7px;
   }
-  form {
-    flex-wrap: wrap;
-  }
-  form input {
-    min-width: 120px;
-  }
 }
 @media (max-width: 800px) {
-  .layout {
+  .layout:not(.discover) {
     display: block;
     overflow: auto;
   }
-  main,
-  aside {
+  .layout:not(.discover) > * {
     overflow: visible;
   }
-  aside {
+  .layout:not(.discover) aside {
     border: 0;
     border-top: 1px solid var(--line);
   }
-  .list {
+  .layout:not(.discover) .list {
     max-height: 360px;
     flex: auto;
   }
@@ -618,6 +781,21 @@ dialog select {
     padding: 4px 6px;
   }
 }
+@media (max-width: 680px) {
+  .discover {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 60%) minmax(160px, 1fr);
+    overflow: auto;
+  }
+  .discover main {
+    grid-row: 1;
+  }
+  .discover aside {
+    border-right: 0;
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+  }
+}
 @media (max-width: 520px) {
   header strong {
     display: none;
@@ -626,12 +804,15 @@ dialog select {
     font-size: 12px;
     gap: 3px;
   }
-  form input {
-    flex-basis: 80%;
+  .topic-search {
+    gap: 3px;
+    padding-left: 8px;
   }
-  form {
-    justify-content: center;
-    padding: 8px;
+  .topic-search button {
+    padding: 5px 7px;
+  }
+  .track-topic span {
+    display: none;
   }
   article {
     padding: 14px;

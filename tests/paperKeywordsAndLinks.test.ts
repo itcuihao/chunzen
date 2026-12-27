@@ -443,3 +443,32 @@ test('home card reserves primary styling for DOI and avoids duplicate PubMed but
   render({ paper: { ...paper, doi: '10.1234/paper' } }).find(c => c.className === 'doi-primary').onClick();
   assert.equal(opened.at(-1), 'https://doi.org/10.1234/paper');
 });
+
+test('triage keyword preview expands and bulk selection preserves edits until empty', () => {
+  const state = { paperKeywords: ['RNA', 'DNA', 'Cells', 'Genes'], topicWatchQueries: [] };
+  const card = cardHarness('sidePanel/components/PaperKeywordsCard', {
+    '../store': { useStore: (select: Function) => select(state) },
+    '../i18n': { useI18n: () => ({ t: (key: string, args: any) => args?.n ?? key }) }
+  });
+  const render = () => card({ defaultExpanded: false });
+  const header = () => render().find(c => c['aria-expanded'] !== undefined);
+  const input = () => render().find(c => c.onChange);
+  const action = (key: string) => render().find(c => c.children === key).onClick();
+  assert.equal(header()['aria-expanded'], false);
+  assert.ok(!render().some(c => c.title === 'RNA'));
+  header().onClick();
+  render().find(c => c.title === 'RNA').onClick();
+  input().onChange({ target: { value: 'custom query' } });
+  action('keywords.invertSelection');
+  assert.deepEqual(render().filter(c => c['aria-pressed']).map(c => c.title), ['DNA', 'Cells', 'Genes']);
+  action('keywords.selectAll');
+  assert.equal(render().filter(c => c['aria-pressed']).length, 4);
+  header().onClick();
+  assert.equal(input(), undefined);
+  header().onClick();
+  assert.equal(input().value, 'custom query');
+  action('keywords.invertSelection');
+  assert.equal(input(), undefined);
+  action('keywords.selectAll');
+  assert.equal(input().value, 'RNA DNA Cells Genes');
+});

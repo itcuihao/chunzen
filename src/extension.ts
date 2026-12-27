@@ -255,7 +255,14 @@ export async function activate(context: vscode.ExtensionContext) {
   void homePanel.scan();
   const scheduledCheck = setTimeout(() => void homePanel.runScheduledTopicChecks(), 8000);
   scheduledCheck.unref?.();
-  context.subscriptions.push({ dispose: () => clearTimeout(scheduledCheck) });
+  const hourlyCheck = setInterval(() => void homePanel.runScheduledTopicChecks(), 60 * 60 * 1000);
+  hourlyCheck.unref?.();
+  context.subscriptions.push({
+    dispose: () => {
+      clearTimeout(scheduledCheck);
+      clearInterval(hourlyCheck);
+    }
+  });
   updateStatusBar();
   statusBarItem.show();
   context.subscriptions.push(statusBarItem);

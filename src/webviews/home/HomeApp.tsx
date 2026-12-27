@@ -1,25 +1,41 @@
-import { BookOpen, Search, X } from 'lucide-react';
-import { useHome, patch, search } from './store';
+import { BookOpen, RefreshCw, Search, X } from 'lucide-react';
+import { clearSearch, useHome, patch, search } from './store';
 import { HomeTopBar } from './components/HomeTopBar';
 import { SearchHero } from './components/SearchHero';
 import { FilterBar } from './components/FilterBar';
-import { TopicLibraryRail } from './components/TopicLibraryRail';
+import { TopicLibraryRail, TopicOverview } from './components/TopicLibraryRail';
 import { PaperResultCard } from './components/PaperResultCard';
 import { LocalLibraryTab } from './components/LocalLibraryTab';
 import { DownloadSettingsModal } from './components/DownloadSettingsModal';
 
 function Results() {
-  const { t, result, loading } = useHome();
+  const { t, result, loading, config } = useHome();
+  if (!result && !loading && config?.queries.length) return <TopicOverview />;
   const failed = result && !result.sources.some((s) => s.status === 'ok');
   const partial = result?.sources.some((s) => s.status !== 'ok' && s.status !== 'skipped');
   return (
     <section aria-live="polite">
-      {result && (
-        <div className="row spread">
+      {(result || loading) && (
+        <div className="row spread wrap">
           <h2>
-            {t('home.results')} · {result.papers.length}
+            {t('home.results')}{result && ' · ' + result.papers.length}
           </h2>
-          {partial && !failed && <small>{t('home.partial')}</small>}
+          <div className="row wrap">
+            {partial && !failed && <small>{t('home.partial')}</small>}
+            <button
+              type="button"
+              disabled={loading}
+              title={t('home.refreshResults')}
+              onClick={() => result && search(result.query)}
+            >
+              <RefreshCw />
+              {t('home.refreshResults')}
+            </button>
+            <button type="button" title={t('home.clear')} onClick={clearSearch}>
+              <X />
+              {t('home.clear')}
+            </button>
+          </div>
         </div>
       )}
       {result?.papers.length ? (
@@ -62,13 +78,13 @@ export function HomeApp() {
         (tab === 'library' ? (
           <LocalLibraryTab />
         ) : (
-          <div className="layout">
+          <div className="layout discover">
+            <TopicLibraryRail />
             <main>
               <SearchHero />
               <FilterBar />
               <Results />
             </main>
-            <TopicLibraryRail />
           </div>
         ))}
       {config && modal && <DownloadSettingsModal />}

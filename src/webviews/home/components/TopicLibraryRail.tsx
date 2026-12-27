@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { FolderOpen, Plus, RefreshCw, Settings2, Star, Trash2 } from 'lucide-react';
+import { ArrowRight, Clock3, FolderOpen, Inbox, Plus, RefreshCw, Settings2, Star, Trash2 } from 'lucide-react';
 import type { TopicAutoCheckInterval } from '../../../types/models';
-import { patch, selectTopic, useHome } from '../store';
+import { formatTopicDisplay } from '../topicFormat';
+import { clearSearch, patch, selectTopic, useHome } from '../store';
 import { openPdf, send } from '../vscode';
 
 export function Directory() {
@@ -20,10 +21,91 @@ export function Directory() {
     </section>
   );
 }
+
+function useTotalUnread() {
+  return useHome(s => s.config?.queries.reduce((sum, w) => sum + (w.unreadCount ?? 0), 0) ?? 0);
+}
+
+function TopicPreview({ query }: { query: string }) {
+  const { shortTitle, chips, overflow } = formatTopicDisplay(query);
+  return (
+    <span className="topic-preview">
+      <strong>{shortTitle}</strong>
+      {chips.length > 0 && (
+        <span className="topic-chips">
+          {chips.map((chip, index) => <span key={index}>{chip}</span>)}
+          {overflow > 0 && <b>+{overflow}</b>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function Unread({ count = 0 }: { count?: number }) {
+  const t = useHome(s => s.t);
+  return count > 0 ? <span className="unread" title={t('home.unreadTotal', { n: count })}>+{count}</span> : null;
+}
+
+function CheckedDate({ at }: { at?: number }) {
+  const language = useHome(s => s.config!.language);
+  const t = useHome(s => s.t);
+  return (
+    <span className="checked-date">
+      {at === undefined ? t('home.neverChecked') : new Date(at).toLocaleDateString(language)}
+    </span>
+  );
+}
+
+function RefreshAll() {
+  const { refreshing, t } = useHome();
+  return (
+    <button disabled={refreshing} onClick={() => send({ type: 'home-watch-refresh-all' })}>
+      <RefreshCw />
+      {t(refreshing ? 'home.refreshing' : 'home.refresh')}
+    </button>
+  );
+}
+
+export function TopicOverview() {
+  const { config, t, failed } = useHome();
+  const watches = config!.queries;
+  const unread = useTotalUnread();
+  return (
+    <section className="overview">
+      <div className="row wrap overview-heading">
+        <h2>{t('home.overviewTitle')}</h2>
+        <span>{t('home.unreadTotal', { n: unread })}</span>
+        <RefreshAll />
+      </div>
+      {failed > 0 && <div className="notice" role="status">{t('home.refreshError', { n: failed })}</div>}
+      <div className="topic-grid">
+        {watches.map(w => (
+          <button key={w.id} className="topic-card" title={w.query} onClick={() => selectTopic(w.query)}>
+            <span className="row">
+              {w.pinned && <Star fill="currentColor" />}
+              <small>{t(`home.${w.autoCheck ?? 'manual'}`)}</small>
+              <Unread count={w.unreadCount} />
+            </span>
+            <TopicPreview query={w.query} />
+            <span className="row topic-footer">
+              <Clock3 />
+              <CheckedDate at={w.lastCheckedAt} />
+              <span className="row end">{t('home.viewUpdates')} <ArrowRight /></span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function TopicLibraryRail() {
-  const { t, config, rail, library, refreshing, failed } = useHome();
+  const { t, config, rail, library, result, loading, input, failed } = useHome();
   const [filter, setFilter] = useState('');
   const watches = config!.queries;
+  const overview = !result && !loading;
+  const activeQuery = (result?.query ?? input).trim().toLowerCase();
+  const unread = useTotalUnread();
   const filtered = watches.filter((w) => w.query.toLowerCase().includes(filter.trim().toLowerCase()));
   const recent = library?.recent ?? [];
   const title = (path: string) =>
@@ -40,24 +122,30 @@ export function TopicLibraryRail() {
       </nav>
       {rail === 'topics' ? (
         <>
-          <input
-            id="topics"
-            type="search"
-            placeholder={t('home.filter')}
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <div className="row spread">
-            <button
-              disabled={refreshing || !watches.length}
-              onClick={() => send({ type: 'home-watch-refresh-all' })}
-            >
-              <RefreshCw />
-              {t(refreshing ? 'home.refreshing' : 'home.refresh')}
-            </button>
+          <button
+            className="all-updates"
+            aria-current={overview ? 'true' : undefined}
+            onClick={() => {
+              clearSearch();
+              document.querySelector('main')?.scrollTo(0, 0);
+            }}
+          >
+            <Inbox />
+            {t('home.allUpdates')}
+            <Unread count={unread} />
+          </button>
+          <div className="row topic-filter">
+            <input
+              id="topics"
+              type="search"
+              aria-label={t('home.filter')}
+              placeholder={t('home.filter')}
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
             <button
               onClick={() => {
-                patch({ input: '' });
+                clearSearch();
                 document.getElementById('query')?.focus();
               }}
             >
@@ -65,22 +153,27 @@ export function TopicLibraryRail() {
               {t('home.new')}
             </button>
           </div>
-          {failed > 0 && <div className="notice">{t('home.refreshError', { n: failed })}</div>}
+          {!overview && failed > 0 && <div className="notice">{t('home.refreshError', { n: failed })}</div>}
           <div className="list">
             {!filtered.length && <p>{t('home.none')}</p>}
             {filtered.map((w) => (
-              <div key={w.id} className="watch">
+              <div
+                key={w.id}
+                className="watch"
+                aria-current={activeQuery === w.query.toLowerCase() ? 'true' : undefined}
+              >
                 <div className="row">
                   <button
+                    aria-pressed={!!w.pinned}
                     title={t(w.pinned ? 'home.unpin' : 'home.pin')}
                     onClick={() => send({ type: 'home-watch-toggle-pin', id: w.id })}
                   >
                     <Star fill={w.pinned ? 'currentColor' : 'none'} />
                   </button>
-                  <button className="name" onClick={() => selectTopic(w.query)}>
-                    {w.query}
+                  <button className="name" title={w.query} onClick={() => selectTopic(w.query)}>
+                    <TopicPreview query={w.query} />
                   </button>
-                  {!!w.unreadCount && <small>+{w.unreadCount}</small>}
+                  <Unread count={w.unreadCount} />
                 </div>
                 <div className="row">
                   <select
@@ -100,9 +193,7 @@ export function TopicLibraryRail() {
                       </option>
                     ))}
                   </select>
-                  {w.lastCheckedAt && (
-                    <small>{new Date(w.lastCheckedAt).toLocaleDateString(config!.language)}</small>
-                  )}
+                  <CheckedDate at={w.lastCheckedAt} />
                   <button
                     className="end"
                     title={t('common.delete')}
@@ -114,7 +205,7 @@ export function TopicLibraryRail() {
               </div>
             ))}
           </div>
-          <small>{t('home.allTopics', { n: watches.length })}</small>
+          {!overview && watches.length > 0 && <RefreshAll />}
         </>
       ) : (
         <div className="list">

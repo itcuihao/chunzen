@@ -259,7 +259,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
   ];
 
   return (
-    <div className="flex flex-col gap-3 animate-in fade-in duration-200">
+    <div className="flex flex-col gap-2.5 animate-in fade-in duration-200">
       {/* 1) Compact quality bar pills (aligned with Stitch Paper Hub) */}
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
         {!quality.impactFactor && !quality.casRanking && !quality.jcrRanking && citationState?.paper?.arxivId ? (
@@ -295,25 +295,21 @@ export const PaperTriagePanel: FunctionComponent = () => {
             {t('triage.quality.retracted')}
           </span>
         )}
+        <PaperLinksBar
+          key={activePdfUri}
+          compact
+          doi={journalInfo?.doi || citationState?.paper?.doi}
+          pmid={journalInfo?.pmid || citationState?.paper?.pmid}
+          pmcId={journalInfo?.pmcId || citationState?.paper?.pmcId}
+          arxivId={journalInfo?.arxivId || citationState?.paper?.arxivId}
+          openAlexId={journalInfo?.openAlexId || citationState?.paper?.openAlexId}
+          title={citationState?.paper?.title}
+        />
       </div>
-
-      {/* 1.5) Primary DOI + secondary third-party links */}
-      <PaperLinksBar
-        compact
-        doi={journalInfo?.doi || citationState?.paper?.doi}
-        pmid={journalInfo?.pmid || citationState?.paper?.pmid}
-        pmcId={journalInfo?.pmcId || citationState?.paper?.pmcId}
-        arxivId={journalInfo?.arxivId || citationState?.paper?.arxivId}
-        openAlexId={journalInfo?.openAlexId || citationState?.paper?.openAlexId}
-        title={citationState?.paper?.title}
-      />
-
-      {/* 1.6) Paper keywords -> multi-select corpus -> Topic Library */}
-      <PaperKeywordsCard />
 
       {/* 2) Single-row reading status bar: one-line note + 3-icon segmented pill */}
       <section className="flex flex-col gap-1" aria-label={t('triage.decision.title')}>
-        <div className="flex items-center gap-2.5 bg-card border border-border rounded-lg px-3 py-2 shadow-sm">
+        <div className="flex items-center gap-2 bg-card border border-border rounded-lg px-2.5 py-1 shadow-sm">
           <div className="flex-1 flex items-center gap-2 min-w-0">
             <Pencil className="w-3.5 h-3.5 text-secondary-foreground/70 shrink-0" />
             <input
@@ -325,7 +321,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
               onBlur={handleCommentBlur}
               placeholder={t('triage.comment.placeholder')}
               aria-label={t('triage.comment.label')}
-              className="w-full bg-transparent border-0 p-0 text-xs text-foreground placeholder:text-secondary-foreground/55 outline-none focus:ring-0"
+              className="w-full min-w-0 bg-card border-0 p-0 text-xs text-foreground placeholder:text-secondary-foreground/55 outline-none focus:ring-0"
             />
           </div>
 
@@ -371,7 +367,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
 
       {/* 3) Paper overview card (2x2 structured grid) */}
       <section className="glass-panel rounded-lg border border-border bg-card overflow-hidden shadow-sm">
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border/70">
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-border/70">
           <div className="flex items-center gap-2 min-w-0">
             <Zap className="w-4 h-4 text-accent shrink-0" />
             <h2 className="text-xs font-semibold text-foreground truncate">
@@ -392,14 +388,14 @@ export const PaperTriagePanel: FunctionComponent = () => {
                 : t('triage.skim.generate')}
           </button>
         </div>
-        <div className="p-3.5 flex flex-col gap-2.5">
+        <div className="p-2.5 flex flex-col gap-2">
           {!currentSkim && !generating && (
             <p className="text-[11px] text-secondary-foreground/75 leading-relaxed">
               {t('triage.skim.empty')}
             </p>
           )}
           {currentSkim && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               {([
                 ['problem', 'triage.skim.problem', 'text-accent'],
                 ['method', 'triage.skim.method', 'text-accent'],
@@ -408,7 +404,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
               ] as Array<['problem' | 'method' | 'results' | 'limitations', Parameters<typeof t>[0], string]>).map(([field, key, titleClass]) => (
                 <div
                   key={field}
-                  className="bg-secondary/35 border border-border/70 rounded-md p-2.5 flex flex-col gap-1"
+                  className="min-w-0 bg-secondary/35 border border-border/70 rounded-md p-2 flex flex-col gap-1"
                 >
                   <span className={`text-[11px] font-semibold ${titleClass}`}>
                     {t(key)}
@@ -426,7 +422,9 @@ export const PaperTriagePanel: FunctionComponent = () => {
         </div>
       </section>
 
-      {/* 4) Full-text figures & tables gallery */}
+      <PaperKeywordsCard defaultExpanded={false} />
+
+      {/* 5) Full-text figures & tables gallery */}
       <section className="glass-panel rounded-lg border border-border bg-card overflow-hidden shadow-sm">
         <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border/70">
           <div className="flex items-center gap-2 min-w-0">
