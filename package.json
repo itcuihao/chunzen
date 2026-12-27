@@ -257,8 +257,8 @@
         "chunzen.translation.priority": {
           "type": "array",
           "default": [
-            "baidu",
             "openai",
+            "baidu",
             "custom",
             "deepl"
           ],

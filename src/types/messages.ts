@@ -236,8 +236,9 @@ export type PdfViewerToExtMessage =
   | OpenExternalUrlMessage
   | ResolveLocalCitationMessage
   | ExtendBibliographyScanMessage
-  | { type: 'toggle-pdf-fullscreen' }
-  | { type: 'open-side-panel' };
+  | { type: 'toggle-pdf-fullscreen'; fullscreen?: boolean }
+  | { type: 'open-side-panel' }
+  | { type: 'open-home' };
 
 // ── Extension → Side Panel ──
 

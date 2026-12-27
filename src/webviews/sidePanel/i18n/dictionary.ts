@@ -390,6 +390,10 @@ export const zhCN = {
 
   // ── Settings: engines ──
   'settings.engines.section': '翻译引擎',
+  'settings.engines.group.ai': 'AI 大模型',
+  'settings.engines.group.aiDesc': '同时驱动学术翻译、论文速览与 AI 释义',
+  'settings.engines.group.traditional': '传统机翻与自定义接口',
+  'settings.engines.group.traditionalDesc': '仅用于文本翻译，不支持论文速览与 AI 释义',
   'settings.engines.infoBefore': '配置 API 密钥以启用翻译。春蝉会按照以下顺序',
   'settings.engines.infoStrong': '依次向下查找已启用且配置完整的引擎',
   'settings.engines.infoAfter': '；可随时停用某个引擎而不丢失密钥。',
@@ -1169,6 +1173,10 @@ export const en = {
 
   // ── Settings: engines ──
   'settings.engines.section': 'Translation Engines',
+  'settings.engines.group.ai': 'AI Models',
+  'settings.engines.group.aiDesc': 'Powers academic translation, paper overview, and AI explanations',
+  'settings.engines.group.traditional': 'Machine Translation & Custom HTTP',
+  'settings.engines.group.traditionalDesc': 'Text translation only; does not power overview or AI explanations',
   'settings.engines.infoBefore': 'Configure API keys to enable translation. ChunZen walks down this priority order to ',
   'settings.engines.infoStrong': 'find the first enabled and fully configured engine',
   'settings.engines.infoAfter': '; you can disable an engine at any time without losing its key.',

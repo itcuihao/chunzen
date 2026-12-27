@@ -204,20 +204,44 @@ nav button[aria-pressed='true'] {
 }
 main,
 aside,
+.layout,
+.list,
+.body,
+header {
+  scrollbar-width: none;
+  scrollbar-color: var(--bg) var(--bg);
+  -ms-overflow-style: none;
+}
+main,
+aside,
 .list,
 .body {
   overflow: auto;
   min-height: 0;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
 }
 main::-webkit-scrollbar,
 aside::-webkit-scrollbar,
+.layout::-webkit-scrollbar,
 .list::-webkit-scrollbar,
-.body::-webkit-scrollbar {
+.body::-webkit-scrollbar,
+header::-webkit-scrollbar {
   width: 0;
   height: 0;
-  display: none;
+  background: var(--bg);
+}
+main::-webkit-scrollbar-track,
+aside::-webkit-scrollbar-track,
+.layout::-webkit-scrollbar-track,
+.list::-webkit-scrollbar-track,
+.body::-webkit-scrollbar-track {
+  background: var(--bg);
+}
+main::-webkit-scrollbar-thumb,
+aside::-webkit-scrollbar-thumb,
+.layout::-webkit-scrollbar-thumb,
+.list::-webkit-scrollbar-thumb,
+.body::-webkit-scrollbar-thumb {
+  background: var(--bg);
 }
 main {
   padding: 24px clamp(16px, 3vw, 52px) 40px;
@@ -438,6 +462,19 @@ aside nav button {
 }
 .directory button:first-of-type {
   color: var(--muted);
+}
+.dir-hint {
+  margin-top: auto;
+  justify-content: flex-start;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 4px 2px;
+  width: 100%;
+}
+.dir-hint span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 dialog {
   background: var(--surface);

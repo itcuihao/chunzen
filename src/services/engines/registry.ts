@@ -11,8 +11,8 @@ import { OpenAIEngine, CustomHttpEngine } from './openaiEngine';
  * ConfigService.ENGINE_CONFIG_KEYS 与 SettingsTab.engineFields 增加字段。
  */
 const ENGINES: readonly TranslationEngine[] = [
-  new BaiduEngine(),
   new OpenAIEngine(),
+  new BaiduEngine(),
   new CustomHttpEngine(),
   new DeepLEngine()
 ];

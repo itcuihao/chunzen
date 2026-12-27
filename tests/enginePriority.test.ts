@@ -29,7 +29,7 @@ test('package.json 声明的默认优先级与注册表顺序一致', async () =
   const { readFileSync } = await import('node:fs');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const declared = pkg.contributes.configuration.properties['chunzen.translation.priority'].default;
-  assert.deepEqual(declared, ['baidu', 'openai', 'custom', 'deepl']);
+  assert.deepEqual(declared, ['openai', 'baidu', 'custom', 'deepl']);
 });
 
 test('normalizeDisabledEngines 仅保留已知引擎名并去重，非法输入返回空数组', () => {

@@ -20,6 +20,7 @@ type DownloadRequest = Extract<HomeToExtMessage, { type: 'home-download-paper' }
 export class HomePanelProvider implements vscode.Disposable {
   private panel?: vscode.WebviewPanel;
   private ready = false;
+  private maximized = false;
   private pending: HomeOptions = {};
   private controllers = new Map<string, AbortController>();
   private tasks = new Map<string, DownloadTaskState>();
@@ -79,10 +80,18 @@ export class HomePanelProvider implements vscode.Disposable {
     );
   }
 
+  private ensureMaximized() {
+    if (!this.maximized && vscode.window.tabGroups.all.length > 1) {
+      this.maximized = true;
+      void vscode.commands.executeCommand('workbench.action.toggleMaximizeEditorGroup');
+    }
+  }
+
   show(options: HomeOptions = {}) {
     this.pending = options;
     if (this.panel) {
       this.panel.reveal(vscode.ViewColumn.One);
+      this.ensureMaximized();
       if (this.ready) this.navigate();
       return;
     }
@@ -94,10 +103,12 @@ export class HomePanelProvider implements vscode.Disposable {
       localResourceRoots: [dist, media],
     });
     this.panel = panel;
+    this.maximized = false;
     panel.iconPath = vscode.Uri.joinPath(media, 'cicada-icon.svg');
     panel.onDidDispose(() => {
       this.panel = undefined;
       this.ready = false;
+      this.maximized = false;
       this.lastResult = undefined;
     });
     panel.onDidChangeViewState(() => {
@@ -115,6 +126,7 @@ export class HomePanelProvider implements vscode.Disposable {
       <meta name="viewport" content="width=device-width,initial-scale=1">
       <link rel="stylesheet" href="${asset('home.css')}"></head>
       <body><div id="root"></div><script nonce="${nonce}" src="${asset('home.js')}"></script></body></html>`;
+    this.ensureMaximized();
   }
 
   private post(message: ExtToHomeMessage) {
@@ -249,6 +261,7 @@ export class HomePanelProvider implements vscode.Disposable {
 
   private open(file: string) {
     if (!/\.pdf$/i.test(file)) throw Error();
+    this.maximized = false;
     return vscode.commands.executeCommand(
       'vscode.openWith',
       vscode.Uri.file(file),
@@ -436,8 +449,10 @@ export class HomePanelProvider implements vscode.Disposable {
         return vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(dir));
       }
       case 'home-return-to-reader':
+        this.maximized = false;
         return this.onReturnToReaderRequested?.();
       case 'home-toggle-fullscreen':
+        this.maximized = !this.maximized;
         return vscode.commands.executeCommand('workbench.action.toggleMaximizeEditorGroup');
       case 'home-pick-download-dir': {
         const [uri] =

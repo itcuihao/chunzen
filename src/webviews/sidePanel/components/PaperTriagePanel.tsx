@@ -16,6 +16,7 @@ import {
 import { useStore, type TriageNoticeCode } from '../store';
 import { useI18n } from '../i18n';
 import { postMessage } from '../vscode';
+import { PagePreviewModal, usePagePreview } from './PagePreviewModal';
 import type { TriageCaption, TriageDecision } from '../../../types/models';
 import {
   normalizeTriageComment,
@@ -68,6 +69,8 @@ export const PaperTriagePanel: FunctionComponent = () => {
 
   const [filter, setFilter] = useState<CaptionFilter>('all');
   const [commentDraft, setCommentDraft] = useState('');
+  const [previewCaptionId, setPreviewCaptionId] = useState<string | null>(null);
+  const { openPreview, preview } = usePagePreview();
   const commentInputRef = useRef<HTMLInputElement | null>(null);
   const commentDraftRef = useRef('');
   const lastSentCommentRef = useRef('');
@@ -173,16 +176,24 @@ export const PaperTriagePanel: FunctionComponent = () => {
   const scanStatus = scan?.status ?? 'idle';
   const canGenerate = Boolean(scan) && (scanStatus === 'complete' || scanStatus === 'partial') && !generating;
 
-  const handleJump = (caption: TriageCaption) => {
-    if (!activePdfUri || !scan) return;
-    postMessage({
-      type: 'triage-jump-caption',
-      pdfUri: activePdfUri,
-      scanId: scan.scanId,
-      captionId: caption.id,
-      requestId: `triage-jump-${Date.now()}`,
-    });
+  const handlePreviewCaption = (caption: TriageCaption) => {
+    if (!activePdfUri) return;
+    setPreviewCaptionId(caption.id);
+    openPreview(
+      {
+        type: 'request-figure-preview',
+        query: caption.label,
+        pageNumber: caption.pageNumber,
+        pdfUri: activePdfUri,
+      },
+      caption.text
+    );
   };
+
+  const previewTranslation =
+    previewCaptionId && captionTranslations[previewCaptionId]?.status === 'done'
+      ? captionTranslations[previewCaptionId]?.text
+      : undefined;
 
   const handleTranslateCaption = (caption: TriageCaption) => {
     if (!activePdfUri || !scan) return;
@@ -485,11 +496,11 @@ export const PaperTriagePanel: FunctionComponent = () => {
                 key={caption.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => handleJump(caption)}
+                onClick={() => handlePreviewCaption(caption)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    handleJump(caption);
+                    handlePreviewCaption(caption);
                   }
                 }}
                 className="px-3.5 py-3 cursor-pointer hover:bg-secondary/25 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
@@ -537,6 +548,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
           })}
         </div>
       </section>
+      {preview && <PagePreviewModal {...preview} translation={previewTranslation} />}
     </div>
   );
 };

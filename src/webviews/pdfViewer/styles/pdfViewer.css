@@ -194,10 +194,12 @@ html, body {
   gap: 4px;
   font-size: 12px;
   color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 #page-input {
-  width: 42px;
+  width: 38px;
   background: var(--btn-bg);
   border: 1px solid var(--toolbar-border);
   color: var(--text);
@@ -1398,6 +1400,60 @@ html body.theme-dark .reflow-note-badge {
 
 #main-layout:hover .edge-page-btn {
   opacity: 0.38;
+}
+
+/* ── Floating jump history pill (shown only when back/forward history exists) ── */
+#nav-history-pill {
+  position: absolute;
+  right: 22px;
+  bottom: 18px;
+  z-index: 60;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--toolbar-border);
+  background: var(--toolbar-bg);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  backdrop-filter: blur(8px);
+}
+
+#nav-history-pill.visible {
+  display: inline-flex;
+}
+
+#nav-history-pill .nav-pill-btn {
+  height: 26px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s, opacity 0.15s;
+}
+
+#nav-history-pill .nav-pill-btn:enabled:hover {
+  background: var(--btn-hover);
+  color: var(--accent);
+}
+
+#nav-history-pill .nav-pill-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+#nav-history-pill .nav-pill-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--toolbar-border);
 }
 
 .edge-page-btn:hover {

@@ -116,8 +116,10 @@ function fieldPlaceholder(field: EngineField, t: TranslateFn): string | undefine
   return field.placeholderKey ? t(field.placeholderKey) : undefined;
 }
 
-/** 多数用户用不到的引擎：未配置时收进“更多引擎”，已配置则正常显示 */
-const COLLAPSED_BY_DEFAULT = ['deepl'];
+/** AI 大模型引擎单独置顶分组，传统机翻与自定义 HTTP 归入次级分组 */
+const AI_ENGINE_NAMES = ['openai'];
+/** 传统机翻与自定义接口：未配置时默认收起，已配置则正常显示 */
+const COLLAPSED_BY_DEFAULT = ['baidu', 'deepl', 'custom'];
 
 // ── Reusable Switch Toggle ──
 
@@ -262,7 +264,10 @@ const EngineSettings: FunctionComponent = () => {
 
   const isCollapsed = (name: string) =>
     COLLAPSED_BY_DEFAULT.includes(name) && !engineStatuses.find((e) => e.name === name)?.configured;
-  const collapsedNames = enginePriority.filter(isCollapsed);
+  const indexedPriority = enginePriority.map((name, index) => ({ name, index }));
+  const aiEntries = indexedPriority.filter((item) => AI_ENGINE_NAMES.includes(item.name));
+  const traditionalEntries = indexedPriority.filter((item) => !AI_ENGINE_NAMES.includes(item.name));
+  const collapsedNames = traditionalEntries.map((item) => item.name).filter(isCollapsed);
 
   const handleDragStart = (index: number) => setDragIndex(index);
 
@@ -330,6 +335,145 @@ const EngineSettings: FunctionComponent = () => {
     postMessage({ type: 'save-engine-config', engineName, config });
   };
 
+  const renderEngineCard = (name: string, i: number) => {
+    const status = engineStatuses.find((e) => e.name === name);
+    const isEnabled = status?.enabled !== false;
+    const isConfigured = Boolean(status?.configured);
+    const isExpanded = expanded === name;
+    const isTesting = testing === name;
+    const testResult = testResults[name];
+    const isDragging = dragIndex === i;
+    const isOver = overIndex === i && dragIndex !== null && dragIndex !== i;
+
+    const badgeLabel = !isEnabled
+      ? t('settings.engines.disabled')
+      : isConfigured
+        ? t('settings.engines.enabled')
+        : t('settings.engines.unconfigured');
+    const badgeClass = !isEnabled
+      ? 'bg-secondary/50 border-border text-secondary-foreground/60'
+      : isConfigured
+        ? 'bg-success/10 border-success/30 text-success'
+        : 'bg-error/5 border-error/20 text-secondary-foreground/60';
+
+    return (
+      <div
+        key={name}
+        draggable
+        onDragStart={() => handleDragStart(i)}
+        onDragOver={(e) => handleDragOver(e, i)}
+        onDrop={() => handleDrop(i)}
+        onDragEnd={handleDragEnd}
+        className={`rounded-lg border bg-editor-bg/10 overflow-hidden transition-all duration-200 ${
+          isExpanded
+            ? 'border-accent/40 shadow-sm ring-1 ring-accent/10'
+            : 'border-border hover:border-border/80'
+        } ${!isEnabled && !isExpanded ? 'opacity-70' : ''} ${
+          isDragging ? 'opacity-40 scale-[0.98]' : ''
+        } ${isOver ? 'border-accent/60 ring-1 ring-accent/20' : ''}`}
+      >
+        {isOver && overIndex !== null && overIndex < (dragIndex ?? 0) && (
+          <div className="h-0.5 bg-accent rounded-full mx-2 -mt-0.5 mb-1 animate-pulse" />
+        )}
+        <div
+          className="flex items-center justify-between p-3.5 cursor-pointer select-none hover:bg-secondary/15 transition-colors"
+          onClick={() => setExpanded(isExpanded ? null : name)}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <GripVertical
+              className="w-3.5 h-3.5 text-secondary-foreground/40 cursor-grab active:cursor-grabbing flex-shrink-0"
+              onMouseDown={(e) => e.stopPropagation()}
+            />
+            <span className="text-[10px] font-mono font-bold text-secondary-foreground bg-secondary px-2 py-1 rounded-full border border-border flex-shrink-0">
+              {i + 1}
+            </span>
+            <div className="flex flex-col min-w-0">
+              <span className="text-xs font-bold text-foreground truncate">
+                {status?.displayName || name}
+              </span>
+              <span className="text-[9px] text-secondary-foreground/60 mt-0.5 font-medium">
+                {t('settings.engines.priority', { index: i + 1 })}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+              {i > 0 && (
+                <button
+                  type="button"
+                  title={t('settings.engines.moveTop')}
+                  onClick={() => handleMove(i, 'top')}
+                  className="p-1 rounded text-secondary-foreground/60 hover:text-foreground hover:bg-secondary/40 transition-colors"
+                >
+                  <ArrowUpToLine className="w-3 h-3" />
+                </button>
+              )}
+              {i > 0 && (
+                <button
+                  type="button"
+                  title={t('settings.engines.moveUp')}
+                  onClick={() => handleMove(i, 'up')}
+                  className="p-1 rounded text-secondary-foreground/60 hover:text-foreground hover:bg-secondary/40 transition-colors"
+                >
+                  <ArrowUp className="w-3 h-3" />
+                </button>
+              )}
+              {i < enginePriority.length - 1 && (
+                <button
+                  type="button"
+                  title={t('settings.engines.moveDown')}
+                  onClick={() => handleMove(i, 'down')}
+                  className="p-1 rounded text-secondary-foreground/60 hover:text-foreground hover:bg-secondary/40 transition-colors"
+                >
+                  <ArrowDown className="w-3 h-3" />
+                </button>
+              )}
+              <button
+                type="button"
+                title={isEnabled ? t('settings.engines.toggleDisable') : t('settings.engines.toggleEnable')}
+                onClick={() => handleToggleEnabled(name, !isEnabled)}
+                className={`ml-1 text-[9px] font-bold px-2 py-0.5 rounded-full border transition-colors ${badgeClass}`}
+              >
+                {badgeLabel}
+              </button>
+            </div>
+            {isExpanded ? (
+              <ChevronUp className="w-3.5 h-3.5 text-secondary-foreground/60" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-secondary-foreground/60" />
+            )}
+          </div>
+        </div>
+
+        {isExpanded &&
+          (name === 'openai' ? (
+            <OpenAiProfilesForm
+              OllamaPicker={OllamaPicker}
+              config={engineConfigs[name] || {}}
+              onSave={(config) => handleSave(name, config)}
+              onTest={(config) => handleTest(name, config)}
+              onListModels={(config) => handleListModels(name, config)}
+              isTesting={isTesting}
+            />
+          ) : (
+            <EngineConfigForm
+              engineName={name}
+              config={engineConfigs[name] || {}}
+              fields={ENGINE_FIELDS[name] || []}
+              onSave={(config) => handleSave(name, config)}
+              onTest={(config) => handleTest(name, config)}
+              isTesting={isTesting}
+              testResult={testResult}
+            />
+          ))}
+        {isOver && overIndex !== null && overIndex > (dragIndex ?? 0) && (
+          <div className="h-0.5 bg-accent rounded-full mx-2 -mb-0.5 mt-1 animate-pulse" />
+        )}
+      </div>
+    );
+  };
+
   return (
     <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
       <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-editor-bg">
@@ -346,163 +490,53 @@ const EngineSettings: FunctionComponent = () => {
           </p>
         </div>
 
-        <div className="flex flex-col gap-2.5">
-          {enginePriority.map((name, i) => {
-            if (isCollapsed(name) && !showCollapsed) return null;
-            const status = engineStatuses.find((e) => e.name === name);
-            const isEnabled = status?.enabled !== false;
-            const isConfigured = Boolean(status?.configured);
-            const isExpanded = expanded === name;
-            const isTesting = testing === name;
-            const testResult = testResults[name];
-            const isDragging = dragIndex === i;
-            const isOver = overIndex === i && dragIndex !== null && dragIndex !== i;
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-0.5 px-0.5">
+              <span className="text-[11px] font-semibold text-foreground">
+                {t('settings.engines.group.ai')}
+              </span>
+              <span className="text-[11px] text-secondary-foreground/75">
+                {t('settings.engines.group.aiDesc')}
+              </span>
+            </div>
+            <div className="flex flex-col gap-2.5">
+              {aiEntries.map(({ name, index }) => renderEngineCard(name, index))}
+            </div>
+          </div>
 
-            const badgeLabel = !isEnabled
-              ? t('settings.engines.disabled')
-              : isConfigured
-                ? t('settings.engines.enabled')
-                : t('settings.engines.unconfigured');
-            const badgeClass = !isEnabled
-              ? 'bg-secondary/50 border-border text-secondary-foreground/60'
-              : isConfigured
-                ? 'bg-success/10 border-success/30 text-success'
-                : 'bg-error/5 border-error/20 text-secondary-foreground/60';
-
-            return (
-              <div
-                key={name}
-                draggable
-                onDragStart={() => handleDragStart(i)}
-                onDragOver={(e) => handleDragOver(e, i)}
-                onDrop={() => handleDrop(i)}
-                onDragEnd={handleDragEnd}
-                className={`rounded-lg border bg-editor-bg/10 overflow-hidden transition-all duration-200 ${
-                  isExpanded
-                    ? 'border-accent/40 shadow-sm ring-1 ring-accent/10'
-                    : 'border-border hover:border-border/80'
-                } ${!isEnabled && !isExpanded ? 'opacity-70' : ''} ${
-                  isDragging ? 'opacity-40 scale-[0.98]' : ''
-                } ${isOver ? 'border-accent/60 ring-1 ring-accent/20' : ''}`}
+          <div className="flex flex-col gap-2 pt-3 border-t border-border/50">
+            <div className="flex flex-col gap-0.5 px-0.5">
+              <span className="text-[11px] font-semibold text-secondary-foreground">
+                {t('settings.engines.group.traditional')}
+              </span>
+              <span className="text-[11px] text-secondary-foreground/70">
+                {t('settings.engines.group.traditionalDesc')}
+              </span>
+            </div>
+            <div className="flex flex-col gap-2.5">
+              {traditionalEntries.map(({ name, index }) =>
+                isCollapsed(name) && !showCollapsed ? null : renderEngineCard(name, index)
+              )}
+            </div>
+            {collapsedNames.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowCollapsed(!showCollapsed)}
+                className="mt-1 flex items-center gap-1 text-[11px] text-secondary-foreground hover:text-foreground transition-colors"
               >
-                {isOver && overIndex !== null && overIndex < (dragIndex ?? 0) && (
-                  <div className="h-0.5 bg-accent rounded-full mx-2 -mt-0.5 mb-1 animate-pulse" />
-                )}
-                <div
-                  className="flex items-center justify-between p-3.5 cursor-pointer select-none hover:bg-secondary/15 transition-colors"
-                  onClick={() => setExpanded(isExpanded ? null : name)}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <GripVertical
-                      className="w-3.5 h-3.5 text-secondary-foreground/40 cursor-grab active:cursor-grabbing flex-shrink-0"
-                      onMouseDown={(e) => e.stopPropagation()}
-                    />
-                    <span className="text-[10px] font-mono font-bold text-secondary-foreground bg-secondary px-2 py-1 rounded-full border border-border flex-shrink-0">
-                      {i + 1}
-                    </span>
-                    <div className="flex flex-col min-w-0">
-                      <span className="text-xs font-bold text-foreground truncate">
-                        {status?.displayName || name}
-                      </span>
-                      <span className="text-[9px] text-secondary-foreground/60 mt-0.5 font-medium">
-                        {t('settings.engines.priority', { index: i + 1 })}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
-                      {i > 0 && (
-                        <button
-                          type="button"
-                          title={t('settings.engines.moveTop')}
-                          onClick={() => handleMove(i, 'top')}
-                          className="p-1 rounded text-secondary-foreground/60 hover:text-foreground hover:bg-secondary/40 transition-colors"
-                        >
-                          <ArrowUpToLine className="w-3 h-3" />
-                        </button>
-                      )}
-                      {i > 0 && (
-                        <button
-                          type="button"
-                          title={t('settings.engines.moveUp')}
-                          onClick={() => handleMove(i, 'up')}
-                          className="p-1 rounded text-secondary-foreground/60 hover:text-foreground hover:bg-secondary/40 transition-colors"
-                        >
-                          <ArrowUp className="w-3 h-3" />
-                        </button>
-                      )}
-                      {i < enginePriority.length - 1 && (
-                        <button
-                          type="button"
-                          title={t('settings.engines.moveDown')}
-                          onClick={() => handleMove(i, 'down')}
-                          className="p-1 rounded text-secondary-foreground/60 hover:text-foreground hover:bg-secondary/40 transition-colors"
-                        >
-                          <ArrowDown className="w-3 h-3" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        title={isEnabled ? t('settings.engines.toggleDisable') : t('settings.engines.toggleEnable')}
-                        onClick={() => handleToggleEnabled(name, !isEnabled)}
-                        className={`ml-1 text-[9px] font-bold px-2 py-0.5 rounded-full border transition-colors ${badgeClass}`}
-                      >
-                        {badgeLabel}
-                      </button>
-                    </div>
-                    {isExpanded ? (
-                      <ChevronUp className="w-3.5 h-3.5 text-secondary-foreground/60" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 text-secondary-foreground/60" />
-                    )}
-                  </div>
-                </div>
-
-                {isExpanded &&
-                  (name === 'openai' ? (
-                    <OpenAiProfilesForm
-                      OllamaPicker={OllamaPicker}
-                      config={engineConfigs[name] || {}}
-                      onSave={(config) => handleSave(name, config)}
-                      onTest={(config) => handleTest(name, config)}
-                      onListModels={(config) => handleListModels(name, config)}
-                      isTesting={isTesting}
-                    />
-                  ) : (
-                    <EngineConfigForm
-                      engineName={name}
-                      config={engineConfigs[name] || {}}
-                      fields={ENGINE_FIELDS[name] || []}
-                      onSave={(config) => handleSave(name, config)}
-                      onTest={(config) => handleTest(name, config)}
-                      isTesting={isTesting}
-                      testResult={testResult}
-                    />
-                  ))}
-                {isOver && overIndex !== null && overIndex > (dragIndex ?? 0) && (
-                  <div className="h-0.5 bg-accent rounded-full mx-2 -mb-0.5 mt-1 animate-pulse" />
-                )}
-              </div>
-            );
-          })}
+                {showCollapsed ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                {showCollapsed
+                  ? t('settings.engines.collapseMore')
+                  : t('settings.engines.moreEngines', {
+                      names: collapsedNames
+                        .map((n) => engineStatuses.find((e) => e.name === n)?.displayName || n)
+                        .join(t('common.listSeparator'))
+                    })}
+              </button>
+            )}
+          </div>
         </div>
-        {collapsedNames.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setShowCollapsed(!showCollapsed)}
-            className="mt-3 flex items-center gap-1 text-[11px] text-secondary-foreground hover:text-foreground transition-colors"
-          >
-            {showCollapsed ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-            {showCollapsed
-              ? t('settings.engines.collapseMore')
-              : t('settings.engines.moreEngines', {
-                  names: collapsedNames
-                    .map((n) => engineStatuses.find((e) => e.name === n)?.displayName || n)
-                    .join(t('common.listSeparator'))
-                })}
-          </button>
-        )}
       </div>
     </section>
   );

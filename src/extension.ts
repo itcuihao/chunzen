@@ -83,6 +83,7 @@ export async function activate(context: vscode.ExtensionContext) {
   const homeVisibilitySub = homeTree.onDidChangeVisibility((e) => {
     if (e.visible) {
       void homePanel.show();
+      void vscode.commands.executeCommand('workbench.action.closeSidebar');
     }
   });
   context.subscriptions.push(homePanel, homeActivity, homeTree, homeVisibilitySub,

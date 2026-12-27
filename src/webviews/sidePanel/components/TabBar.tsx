@@ -1,9 +1,8 @@
 import { trackTab } from '../../../telemetry/panel';
 import { FunctionComponent } from 'react';
-import { Home, Settings } from 'lucide-react';
+import { Settings } from 'lucide-react';
 import { useStore, TabId } from '../store';
 import { useI18n, type MessageKey } from '../i18n';
-import { postMessage } from '../vscode';
 import { ExportButton } from './ExportButton';
 
 const iconButtonClass = 'relative group/tip inline-flex items-center justify-center w-7 h-7 rounded-md border cursor-pointer transition-colors';
@@ -56,17 +55,6 @@ export const TabBar: FunctionComponent = () => {
         })}
       </div>
       <div className="flex items-center gap-1.5 flex-shrink-0">
-        <button
-          type="button"
-          aria-label={t('tabs.home')}
-          onClick={() => postMessage({ type: 'open-home' })}
-          className={`${iconButtonClass} ${idleButtonClass}`}
-        >
-          <Home size={14} aria-hidden />
-          <span aria-hidden className={tooltipClass}>
-            {t('tabs.home')}
-          </span>
-        </button>
         <ExportButton />
         <button
           type="button"

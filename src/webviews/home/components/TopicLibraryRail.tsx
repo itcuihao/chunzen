@@ -137,7 +137,14 @@ export function TopicLibraryRail() {
           <span>{title(recent[0])}</span>
         </button>
       )}
-      <Directory />
+      <button
+        className="dir-hint"
+        title={t('download.configure')}
+        onClick={() => patch({ modal: true })}
+      >
+        <FolderOpen />
+        <span>{config!.settings.downloadDir}</span>
+      </button>
     </aside>
   );
 }

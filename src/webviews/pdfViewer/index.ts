@@ -81,6 +81,8 @@ function applyUiLanguage(language: unknown): void {
   if (pdfCitationPopoverState) renderPdfCitationPopover();
 }
 
+let pdfFullscreenState = false;
+
 function applyToolbarLabels(): void {
   const setTitle = (id: string, key: MessageKey, shortcut = '') => {
     const el = document.getElementById(id);
@@ -102,10 +104,14 @@ function applyToolbarLabels(): void {
     el.dataset.tooltip = translate(shortKey);
     el.setAttribute('aria-label', translate(key));
   };
+  setTooltip('btn-home', 'tabs.home');
   setTooltip('btn-fit', 'pdf.toolbar.fit');
   setTooltip('btn-capture', 'pdf.toolbar.capture', 'pdf.toolbar.captureShort');
-  setTooltip('btn-open-side-panel', 'pdf.toolbar.openPanel', 'pdf.toolbar.openPanelShort');
-  setTooltip('btn-fullscreen', 'pdf.toolbar.fullscreen', 'pdf.toolbar.fullscreenShort');
+  setTooltip(
+    'btn-fullscreen',
+    pdfFullscreenState ? 'pdf.toolbar.openPanel' : 'pdf.toolbar.fullscreen',
+    pdfFullscreenState ? 'pdf.toolbar.openPanelShort' : 'pdf.toolbar.fullscreenShort'
+  );
   const outlineHeader = document.getElementById('outline-header');
   if (outlineHeader) outlineHeader.textContent = translate('pdf.outline.title');
   const modePdfBtn = document.getElementById('btn-mode-pdf');
@@ -220,6 +226,7 @@ interface NavSnapshot {
   viewMode: 'pdf' | 'reflow';
 }
 
+const navHistoryPill = document.getElementById('nav-history-pill');
 const navBackBtn = document.getElementById('btn-nav-back') as HTMLButtonElement;
 const navForwardBtn = document.getElementById('btn-nav-forward') as HTMLButtonElement;
 const navBackStack: NavSnapshot[] = [];
@@ -236,8 +243,13 @@ function captureNavSnapshot(): NavSnapshot {
 }
 
 function updateNavButtons(): void {
-  navBackBtn.disabled = navBackStack.length === 0;
-  navForwardBtn.disabled = navForwardStack.length === 0;
+  const hasBack = navBackStack.length > 0;
+  const hasForward = navForwardStack.length > 0;
+  navBackBtn.disabled = !hasBack;
+  navForwardBtn.disabled = !hasForward;
+  const prevPage = hasBack ? navBackStack[navBackStack.length - 1].page : null;
+  navBackBtn.textContent = prevPage !== null ? `↶ P.${prevPage}` : '↶';
+  navHistoryPill?.classList.toggle('visible', hasBack || hasForward);
 }
 
 function pushNavSnapshot(stack: NavSnapshot[], snapshot: NavSnapshot): void {
@@ -1547,21 +1559,25 @@ document.getElementById('btn-capture')?.addEventListener('click', () => {
     vscode.postMessage({ type: 'figure-screenshot-error', pageNumber: currentPage, reason: msg });
   });
 });
-document.getElementById('btn-open-side-panel')?.addEventListener('click', () => {
-  vscode.postMessage({ type: 'open-side-panel' });
+document.getElementById('btn-home')?.addEventListener('click', () => {
+  vscode.postMessage({ type: 'open-home' });
 });
-let pdfFullscreenState = false;
 document.getElementById('btn-fullscreen')?.addEventListener('click', () => {
   pdfFullscreenState = !pdfFullscreenState;
+  const btn = document.getElementById('btn-fullscreen');
   const svg = document.getElementById('fullscreen-svg');
   if (svg) {
     if (pdfFullscreenState) {
-      svg.innerHTML = '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="10" y1="14" x2="3" y2="21"/>';
+      svg.innerHTML = '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>';
     } else {
       svg.innerHTML = '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
     }
   }
-  vscode.postMessage({ type: 'toggle-pdf-fullscreen' });
+  if (btn) {
+    btn.dataset.tooltip = translate(pdfFullscreenState ? 'pdf.toolbar.openPanelShort' : 'pdf.toolbar.fullscreenShort');
+    btn.setAttribute('aria-label', translate(pdfFullscreenState ? 'pdf.toolbar.openPanel' : 'pdf.toolbar.fullscreen'));
+  }
+  vscode.postMessage({ type: 'toggle-pdf-fullscreen', fullscreen: pdfFullscreenState });
 });
 pageInputEl.addEventListener('change', () => {
   jumpToPage(pageInputEl.valueAsNumber);

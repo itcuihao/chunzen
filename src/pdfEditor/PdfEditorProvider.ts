@@ -157,11 +157,19 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
           case 'toggle-pdf-fullscreen':
             webviewPanel.reveal(vscode.ViewColumn.One);
             await vscode.commands.executeCommand('workbench.action.toggleMaximizeEditorGroup');
+            if (msg.fullscreen === false) {
+              this.sidePanel.setActivePdf(uri);
+              this.sidePanel.show();
+            }
             break;
 
           case 'open-side-panel':
             this.sidePanel.setActivePdf(uri);
             this.sidePanel.show();
+            break;
+
+          case 'open-home':
+            await vscode.commands.executeCommand('chunzen.openHome');
             break;
 
           case 'ui-ready':
@@ -1034,6 +1042,9 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
 <body>
   <div id="toolbar">
     <div class="toolbar-left">
+      <button id="btn-home" data-tooltip="${dict['tabs.home']}" aria-label="${dict['tabs.home']}">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-home"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      </button>
       <button id="btn-outline" title="${dict['pdf.toolbar.outline']}">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-menu"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
       </button>
@@ -1048,9 +1059,6 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         <span id="page-total">/ ?</span>
       </span>
       <button id="btn-next" title="${dict['pdf.toolbar.next']}">›</button>
-      <div style="width: 1px; height: 16px; background: var(--toolbar-border); margin: 0 4px;"></div>
-      <button id="btn-nav-back" class="toolbar-nav-btn" title="${dict['pdf.toolbar.navBack']} (Alt+←)" aria-label="${dict['pdf.toolbar.navBack']}" disabled>↶</button>
-      <button id="btn-nav-forward" class="toolbar-nav-btn" title="${dict['pdf.toolbar.navForward']} (Alt+→)" aria-label="${dict['pdf.toolbar.navForward']}" disabled>↷</button>
     </div>
     <div class="toolbar-center">
       <span id="pdf-title" class="pdf-title"></span>
@@ -1066,9 +1074,6 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       <button id="btn-capture" data-tooltip="${dict['pdf.toolbar.captureShort']}" aria-label="${dict['pdf.toolbar.capture']}">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-camera"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
       </button>
-      <button id="btn-open-side-panel" data-tooltip="${dict['pdf.toolbar.openPanelShort']}" aria-label="${dict['pdf.toolbar.openPanel']}">
-        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-panel-right"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg>
-      </button>
       <button id="btn-fullscreen" data-tooltip="${dict['pdf.toolbar.fullscreenShort']}" aria-label="${dict['pdf.toolbar.fullscreen']}">
         <svg id="fullscreen-svg" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-maximize-2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
       </button>
@@ -1076,6 +1081,11 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
   </div>
 
   <div id="main-layout">
+    <div id="nav-history-pill" role="group" aria-label="${dict['pdf.toolbar.navBack']}">
+      <button id="btn-nav-back" type="button" class="nav-pill-btn" title="${dict['pdf.toolbar.navBack']} (Alt+←)" aria-label="${dict['pdf.toolbar.navBack']}" disabled>↶</button>
+      <span class="nav-pill-divider" aria-hidden="true"></span>
+      <button id="btn-nav-forward" type="button" class="nav-pill-btn" title="${dict['pdf.toolbar.navForward']} (Alt+→)" aria-label="${dict['pdf.toolbar.navForward']}" disabled>↷</button>
+    </div>
     <div id="outline-sidebar" class="hidden">
       <div id="outline-header" class="outline-header">${dict['pdf.outline.title']}</div>
       <div id="outline-tree"></div>
