@@ -26,7 +26,7 @@ import {
   Trash2,
   XCircle
 } from 'lucide-react';
-import type { JournalSourceType } from '../../../types/config';
+import type { JournalSourceType, LayoutConfig } from '../../../types/config';
 import { BUILD_INFO } from '../../../build-info';
 import { OpenAiProfilesForm } from './OpenAiProfilesForm';
 import { useInlineConfirm } from './useInlineConfirm';
@@ -804,11 +804,12 @@ const AppearanceSettings: FunctionComponent = () => {
           <select
             className="w-full px-3 py-1.5 text-xs rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent"
             value={layoutConfig?.theme ?? 'auto'}
-            onChange={(e) => updateLayoutField('theme', e.target.value as 'auto' | 'dark' | 'light')}
+            onChange={(e) => updateLayoutField('theme', e.target.value as LayoutConfig['theme'])}
           >
             <option value="auto">{t('settings.appearance.theme.auto')}</option>
-            <option value="dark">{t('settings.appearance.theme.dark')}</option>
             <option value="light">{t('settings.appearance.theme.light')}</option>
+            <option value="white">{t('settings.appearance.theme.white')}</option>
+            <option value="dark">{t('settings.appearance.theme.dark')}</option>
           </select>
         </div>
 

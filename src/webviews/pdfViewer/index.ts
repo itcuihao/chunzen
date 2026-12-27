@@ -3,6 +3,8 @@ import { positionCitationPopover, watchCitationPopover } from '../citationPopove
 import { resolvePageHighlightQuads } from './pdfHighlightQuads';
 import type { FigurePreviewRequest, FigurePreviewResult, GetPdfHighlightQuadsMessage, PdfHighlightQuadsResultMessage } from '../../types/messages';
 import { parseExportRange } from '../../services/exportPageRange';
+import { THEMES, oneOf } from '../../services/settingsNormalize';
+import type { LayoutConfig } from '../../types/config';
 // PDF viewer webview entry point
 
 import { initPdfJs, loadPdf, PdfDocument, PdfViewport, RichTextContent, TextItem, ImageRect, HorizontalRule, renderPageToCanvas, getPageText, extractPageGeometry } from './pdfRenderer';
@@ -29,15 +31,6 @@ import { ReflowView, type ReflowAiResult } from './reflowView';
 declare function acquireVsCodeApi(): { postMessage(msg: unknown): void };
 
 const vscode = acquireVsCodeApi();
-
-type LayoutConfig = {
-  useModel: boolean;
-  modelEndpoint: string;
-  timeoutMs: number;
-  hoverHighlightStyle: 'overlay' | 'bar';
-  theme: 'auto' | 'dark' | 'light';
-  renderScale: 'auto' | 'balanced' | 'high';
-};
 
 const defaultLayoutConfig: LayoutConfig = {
   useModel: false,
@@ -102,10 +95,16 @@ function applyToolbarLabels(): void {
   setTitle('btn-nav-forward', 'pdf.toolbar.navForward', ' (Alt+→)');
   setTitle('btn-zoom-out', 'pdf.toolbar.zoomOut');
   setTitle('btn-zoom-in', 'pdf.toolbar.zoomIn');
-  setTitle('btn-fit', 'pdf.toolbar.fit');
-  setTitle('btn-capture', 'pdf.toolbar.capture');
-  setTitle('btn-open-side-panel', 'pdf.toolbar.openPanel');
-  setTitle('btn-fullscreen', 'pdf.toolbar.fullscreen');
+  const setTooltip = (id: string, key: MessageKey, shortKey: MessageKey = key) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.dataset.tooltip = translate(shortKey);
+    el.setAttribute('aria-label', translate(key));
+  };
+  setTooltip('btn-fit', 'pdf.toolbar.fit');
+  setTooltip('btn-capture', 'pdf.toolbar.capture', 'pdf.toolbar.captureShort');
+  setTooltip('btn-open-side-panel', 'pdf.toolbar.openPanel', 'pdf.toolbar.openPanelShort');
+  setTooltip('btn-fullscreen', 'pdf.toolbar.fullscreen', 'pdf.toolbar.fullscreenShort');
   const outlineHeader = document.getElementById('outline-header');
   if (outlineHeader) outlineHeader.textContent = translate('pdf.outline.title');
   const modePdfBtn = document.getElementById('btn-mode-pdf');
@@ -127,16 +126,10 @@ function setLoadingStage(stage: LoadingStage): void {
   applyLoadingText();
 }
 
-function applyTheme(t: 'auto' | 'dark' | 'light') {
-  if (t === 'dark') {
-    document.body.classList.remove('theme-light');
-    document.body.classList.add('theme-dark');
-  } else if (t === 'light') {
-    document.body.classList.remove('theme-dark');
-    document.body.classList.add('theme-light');
-  } else {
-    document.body.classList.remove('theme-dark', 'theme-light');
-  }
+function applyTheme(theme: LayoutConfig['theme']) {
+  document.body.classList.toggle('theme-light', theme === 'light');
+  document.body.classList.toggle('theme-white', theme === 'white');
+  document.body.classList.toggle('theme-dark', theme === 'dark');
 }
 
 // Removed hover/selection translation state variables
@@ -146,7 +139,8 @@ let currentParagraphs: Paragraph[] = [];
 let currentParagraphsPage = 0;
 let currentLanguageEpoch = 0;
 let currentTargetLanguage = 'zh-CN';
-const pageTranslationsCache = new Map<number, Record<string, string>>();
+type CachedTranslation = { sourceText: string; translatedText: string };
+const pageTranslationsCache = new Map<number, Map<string, CachedTranslation>>();
 const pageRichContentCache = new Map<number, RichTextContent>();
 const readPages = new Set<number>();
 const repeatCandidateSignaturesByPage = new Map<number, Set<string>>();
@@ -472,9 +466,12 @@ async function renderCurrentPage() {
     figureFrames: scaledFigureFrames
   };
 
-  const modelHints = await getLayoutHints(renderedRichContent, viewport);
+  // 始终用 PDF 原始坐标分段，缩放只影响最终显示位置。
+  const layoutViewport = page.getViewport({ scale: 1 });
+  const modelHints = await getLayoutHints(items, layoutViewport);
   if (epoch !== renderEpoch) return;
-  const { paragraphs: newParagraphs, columnsCount, sentences } = buildTextLayer(textLayer, renderedRichContent, viewport, {
+  const { paragraphs: newParagraphs, columnsCount, sentences } = buildTextLayer(textLayer, items, layoutViewport, {
+    outputScale: viewport.scale,
     layoutHints: modelHints || undefined,
     pageNumber: renderedPage,
     layoutProfile: resolvedLayoutProfile
@@ -491,14 +488,15 @@ async function renderCurrentPage() {
   clearPdfCitationHoverTimer();
   hidePdfCitationPopover();
   for (const paragraph of currentParagraphs) {
-    annotateCitationSpans((paragraph.sentences ?? []).flatMap(sentence => sentences.get(sentence.id)?.spans ?? []));
+    annotateCitationSpans((paragraph.sentences ?? []).flatMap(sentence => sentences.get(sentence.id)?.spans ?? []), paragraph.text);
   }
 
   // Retrieve cached translations for current page if available
   const cacheObj = pageTranslationsCache.get(renderedPage);
-  const translations = cacheObj
-    ? Object.entries(cacheObj).map(([id, translatedText]) => ({ id, translatedText }))
-    : undefined;
+  const translations = cacheObj && newParagraphs.flatMap(({ id, text, skipped }) => {
+    const cached = cacheObj.get(id);
+    return !skipped && cached?.sourceText === text ? [{ id, translatedText: cached.translatedText }] : [];
+  });
 
   if (reflowView && renderedPage === currentPage) {
     reflowView.setFontScale(scale / 1.2);
@@ -933,7 +931,7 @@ function normalizeLayoutConfig(input: unknown): LayoutConfig {
   const raw = input as Record<string, unknown>;
   const timeoutRaw = Number(raw.timeoutMs);
   const hoverHighlightStyle = raw.hoverHighlightStyle === 'bar' ? 'bar' : 'overlay';
-  const theme = raw.theme === 'dark' || raw.theme === 'light' ? raw.theme : 'auto';
+  const theme = oneOf(raw.theme, THEMES, 'auto');
   const renderScale = raw.renderScale === 'balanced' || raw.renderScale === 'high' ? raw.renderScale : 'auto';
   return {
     useModel: Boolean(raw.useModel),
@@ -1398,10 +1396,10 @@ function showPdfCitationPopover(
   renderPdfCitationPopover();
 }
 
-function annotateCitationSpans(spans: HTMLSpanElement[]): void {
+function annotateCitationSpans(spans: HTMLSpanElement[], paragraphText: string): void {
   if (!spans.length) return;
   const parts = spans.map(span => span.textContent ?? '');
-  const slices = findCitationSlices(parts);
+  const slices = findCitationSlices(parts, paragraphText);
   spans.forEach((span, index) => {
     // buildTextLayer creates one text node per run. Leave existing markup intact on rerender.
     if (!slices[index].length || span.childElementCount) return;
@@ -2283,7 +2281,7 @@ async function handleTriageJumpCaption(message: {
 
   const labelNorm = normalizeCaptionMatchText(message.label);
   const prefixNorm = normalizeCaptionMatchText(message.normalizedPrefix || '');
-  const normalize = (text: string) => text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const normalize = normalizeCaptionMatchText;
   const visible = currentParagraphs.filter(p => !p.skipped && p.text.trim());
   const matchesLabel = (text: string) => {
     const norm = normalize(text);
@@ -2393,9 +2391,9 @@ window.addEventListener('message', event => {
       if (typeof message.languageEpoch === 'number' && message.languageEpoch !== currentLanguageEpoch) break;
       if (typeof message.targetLanguage === 'string' && message.targetLanguage !== currentTargetLanguage) break;
       // 流式翻译按批推送，这里必须合并而不是整体替换
-      const cacheObj = pageTranslationsCache.get(message.pageNumber) ?? {};
+      const cacheObj = pageTranslationsCache.get(message.pageNumber) ?? new Map<string, CachedTranslation>();
       for (const item of message.translations) {
-        cacheObj[item.id] = item.translatedText;
+        cacheObj.set(item.id, item);
       }
       pageTranslationsCache.set(message.pageNumber, cacheObj);
       break;
@@ -2917,9 +2915,8 @@ async function extractBibliography(extended = false) {
     });
 
     for (const p of paragraphs) {
-      if (p.skipped) continue;
       const cleanText = p.text
-        .replace(/<[^>]+>/g, '')
+        .replace(/<\/?(?:i|b|sup|sub)>/gi, '')
         .replace(/(https?:\/\/[^\s]*?)\s+(\.[a-z0-9/._-]+)/gi, '$1$2')
         .trim();
       if (!cleanText) continue;
@@ -2935,6 +2932,8 @@ async function extractBibliography(extended = false) {
         break;
       }
 
+      // 补充材料标题常被归入页眉，检查完章节边界后再跳过。
+      if (p.skipped) continue;
       // Check if this is references section heading
       if (/^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes|参考文献)\b/i.test(cleanText) && cleanText.length < 50) {
         foundReferencesHeading = true;
@@ -2975,8 +2974,10 @@ async function extractBibliography(extended = false) {
           const matchIndex = match.index;
           const prefix = cleanText.substring(0, matchIndex).trim();
           
-          // Co-author check: only treat as co-author if prefix ends with an uppercase initial (e.g. "A.,"), comma, "&", or "and"
+          // 首个年份前仍在作者列表中，包括 H. El Mourabit, J. 这样的复姓。
+          const last = matches.at(-1);
           const isCoAuthor =
+            (last && !/\b(?:18|19|20)\d{2}[a-z]?\b/i.test(cleanText.slice(last.index, matchIndex))) ||
             prefix.length > 0 &&
             (/(?:^|[\s,])(?:[A-Z]\.)+[,]?\s*$/.test(prefix) ||
               /(?:,|&|\band)\s*$/i.test(prefix));

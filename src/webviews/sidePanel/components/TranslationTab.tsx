@@ -3,7 +3,7 @@ import { FunctionComponent, useState, useEffect, useMemo, useRef } from 'react';
 import { scrollToReadingAnchor } from '../../readingScroll';
 import { useStore } from '../store';
 import { 
-  Languages, FileCheck, RefreshCw, Compass, Plus, Copy,
+  Languages, Loader2, FileCheck, RefreshCw, Compass, Plus, Copy,
   Highlighter, MessageSquareText, Sparkles, Trash2, X,
   Maximize2, Minimize2, MoreHorizontal, Zap, MousePointerClick
 } from 'lucide-react';
@@ -126,10 +126,15 @@ export const TranslationTab: FunctionComponent = () => {
     });
   }, [activePdfUri, currentPageText?.pageNumber, languageResetToken]);
 
+  const previousParagraphs = useRef(currentPageText?.paragraphs);
   useEffect(() => {
-    if (pendingClickParaIds.length === 0 || !currentPageText?.translations) return;
-    setPendingClickParaIds((prev) => prev.filter((id) => !currentPageText.translations?.[id]));
-  }, [currentPageText?.translations, pendingClickParaIds.length]);
+    const previous = previousParagraphs.current;
+    previousParagraphs.current = currentPageText?.paragraphs;
+    if (!pendingClickParaIds.length) return;
+    const sources = new Map(previous?.map(p => [p.id, p.text]));
+    setPendingClickParaIds(prev => prev.filter(id => !currentPageText?.translations?.[id] &&
+      currentPageText?.paragraphs.some(p => p.id === id && sources.get(id) === p.text)));
+  }, [currentPageText?.paragraphs, currentPageText?.translations, pendingClickParaIds.length]);
 
   const mineruConfig = useStore((state) => state.mineruConfig);
   const mineruStatus = useStore((state) => state.mineruStatus);
@@ -646,7 +651,8 @@ export const TranslationTab: FunctionComponent = () => {
     if (suppressAutoTranslate || error || loading || isStreamingThisPage) return;
     if (layoutMode !== 'translation' && layoutMode !== 'bilingual' && layoutMode !== 'overlay') return;
 
-    const attemptKey = `${activePdfUri ?? ''}|${currentPageText.pageNumber}|${targetLanguage}|${languageResetToken}`;
+    const attemptKey = JSON.stringify([activePdfUri, currentPageText.pageNumber, targetLanguage,
+      languageResetToken, currentPageText.paragraphs.map(p => [p.id, p.text])]);
 
     if (!pageHasTranslations) {
       if (lastAutoTranslateKeyRef.current === attemptKey) return;
@@ -667,7 +673,7 @@ export const TranslationTab: FunctionComponent = () => {
       }, 350);
       return () => clearTimeout(timer);
     }
-  }, [activePdfUri, currentPageText?.pageNumber, layoutMode, translationTrigger, pageHasTranslations, missingParagraphs.length, isStreamingThisPage, loading, suppressAutoTranslate, error, targetLanguage, languageResetToken]);
+  }, [activePdfUri, currentPageText?.pageNumber, currentPageText?.paragraphs, layoutMode, translationTrigger, pageHasTranslations, missingParagraphs.length, isStreamingThisPage, loading, suppressAutoTranslate, error, targetLanguage, languageResetToken]);
 
   const handleTranslateSingleParagraph = (para: { id: string; text: string }) => {
     if (!activePdfUri || !currentPageText || !para.text.trim() || pendingClickParaIds.includes(para.id)) return;
@@ -1217,6 +1223,34 @@ export const TranslationTab: FunctionComponent = () => {
     return wrapHoverableParagraph(para, <p className={className}>{renderEnglishParagraph(para)}</p>);
   };
 
+  const renderPendingClickParagraph = (para: AnnotatedPara, sourceClass: string) => wrapHoverableParagraph(
+    para,
+    <div className="border-l-2 border-amber-500/75 pl-2.5 -ml-2.5 bg-amber-500/5 rounded-r-sm">
+      <span
+        role="status"
+        aria-live="polite"
+        className="inline-flex items-center gap-1.5 mb-1 rounded-full border border-amber-500/40 bg-amber-500/[0.12] px-2 py-0.5 font-sans text-[10px] leading-4 font-medium text-amber-700 dark:text-amber-300"
+      >
+        <Loader2 aria-hidden className="w-3 h-3 animate-spin" />
+        {t('translation.translatingPara')}
+      </span>
+      <div className="opacity-60">
+        {para.blockType === 'table'
+          ? renderTableRow(`${para.id}-en`, para.text, sourceClass)
+          : <p className={sourceClass}>{renderEnglishParagraph(para)}</p>}
+      </div>
+    </div>
+  );
+
+  const clickHint = (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute top-0.5 right-0.5 inline-flex items-center justify-center w-5 h-5 rounded bg-editor-bg/90 border border-border/60 text-primary shadow-xs transition-opacity duration-150 opacity-0 group-hover/clickpara:opacity-100"
+    >
+      <Languages className="w-3 h-3" />
+    </span>
+  );
+
   const renderTranslatedParagraphNode = (para: AnnotatedPara, prevPara?: AnnotatedPara) => {
     if (para.blockType === 'authors' && para.text.trim()) {
       return (
@@ -1238,6 +1272,8 @@ export const TranslationTab: FunctionComponent = () => {
     }
     const className = paraClass(para, 'zh', prevPara);
     const translatedFull = currentPageText!.translations?.[para.id] || '';
+    const isPendingClick = !translatedFull && translationTrigger === 'click' && pendingClickParaIds.includes(para.id);
+    if (isPendingClick) return renderPendingClickParagraph(para, paraClass(para, 'en', prevPara));
     if (para.blockType === 'table') {
       return wrapHoverableParagraph(para, renderTableRow(`${para.id}-zh`, translatedFull || para.text, className));
     }
@@ -1250,29 +1286,15 @@ export const TranslationTab: FunctionComponent = () => {
     }
     // 「点击翻译」模式下未翻译的段落：半透明排版原文安静占位（与左侧 1:1 对齐，悬停浮现轻图标，点击即译）
     if (!translatedFull && translationTrigger === 'click') {
-      const isPendingClick = pendingClickParaIds.includes(para.id);
       const enClassName = paraClass(para, 'en', prevPara);
       return wrapHoverableParagraph(
         para,
         <div
-          className={`group/clickpara relative rounded-sm transition-opacity duration-150 cursor-pointer ${
-            isPendingClick ? 'opacity-40 animate-pulse' : 'opacity-45 hover:opacity-80'
-          }`}
+          className="group/clickpara relative rounded-sm transition-opacity duration-150 cursor-pointer opacity-45 hover:opacity-80"
           title={t('translation.clickToTranslatePara')}
         >
           <p className={enClassName}>{renderEnglishParagraph(para)}</p>
-          <span
-            aria-hidden
-            className={`pointer-events-none absolute top-0.5 right-0.5 inline-flex items-center justify-center w-5 h-5 rounded bg-editor-bg/90 border border-border/60 text-primary shadow-xs transition-opacity duration-150 ${
-              isPendingClick ? 'opacity-100' : 'opacity-0 group-hover/clickpara:opacity-100'
-            }`}
-          >
-            {isPendingClick ? (
-              <RefreshCw className="w-3 h-3 animate-spin" />
-            ) : (
-              <Languages className="w-3 h-3" />
-            )}
-          </span>
+          {clickHint}
         </div>
       );
     }
@@ -1342,16 +1364,13 @@ export const TranslationTab: FunctionComponent = () => {
     const translationFull = currentPageText!.translations?.[para.id];
     const translation = translationFull ? revealedTranslationFast(para.id, translationFull) : translationFull;
     const isPendingClick = !translationFull && translationTrigger === 'click' && pendingClickParaIds.includes(para.id);
+    if (isPendingClick) return renderPendingClickParagraph(para, paraClass(para, 'bi-en', prevPara));
     const isClickIdle = !translationFull && translationTrigger === 'click' && !isStreamingThisPage;
     return wrapHoverableParagraph(
       para,
       <div
         className={`group/clickpara relative mb-2.5 pb-2 border-b border-border/20 last:border-0 transition-opacity duration-150 ${
-          isPendingClick
-            ? 'opacity-45 animate-pulse cursor-pointer'
-            : isClickIdle
-              ? 'opacity-55 hover:opacity-85 cursor-pointer'
-              : ''
+          isClickIdle ? 'opacity-55 hover:opacity-85 cursor-pointer' : ''
         }`}
         title={isClickIdle ? t('translation.clickToTranslatePara') : undefined}
       >
@@ -1362,20 +1381,7 @@ export const TranslationTab: FunctionComponent = () => {
               {renderEnglishParagraph(para)}
             </p>
           )}
-        {isClickIdle && (
-          <span
-            aria-hidden
-            className={`pointer-events-none absolute top-0.5 right-0.5 inline-flex items-center justify-center w-5 h-5 rounded bg-editor-bg/90 border border-border/60 text-primary shadow-xs transition-opacity duration-150 ${
-              isPendingClick ? 'opacity-100' : 'opacity-0 group-hover/clickpara:opacity-100'
-            }`}
-          >
-            {isPendingClick ? (
-              <RefreshCw className="w-3 h-3 animate-spin" />
-            ) : (
-              <Languages className="w-3 h-3" />
-            )}
-          </span>
-        )}
+        {isClickIdle && clickHint}
         {translation ? (
           para.blockType === 'table'
             ? renderTableRow(`${para.id}-zh`, translation, `${paraClass(para, 'bi-zh', prevPara)} mt-0.5`)
@@ -1715,7 +1721,7 @@ export const TranslationTab: FunctionComponent = () => {
               value={pendingTargetLanguage ?? targetLanguage}
               disabled={!!pendingLanguageRequestId}
               onChange={(e) => requestTargetLanguageSwitch(e.target.value)}
-              className="h-7 px-2 text-[11px] font-semibold rounded-md border border-border/60 bg-secondary/30 text-foreground outline-none focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+              className="h-7 px-2 text-[11px] font-semibold rounded-md border border-border/60 bg-secondary/30 text-editor-fg outline-none focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
               {TARGET_LANGUAGES.map((def) => (
                 <option key={def.code} value={def.code}>{def.label}</option>

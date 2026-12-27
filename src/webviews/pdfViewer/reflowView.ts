@@ -7,7 +7,8 @@
  */
 import { captionReference } from '../captionLinks';
 import { scrollToReadingAnchor } from '../readingScroll';
-import { parseAuthorYearCitations, parseCitationKeys } from '../../utils/academicHelper';
+import { parseCitationKeys } from '../../utils/academicHelper';
+import { findCitationRanges } from './citationRanges';
 import type { Paragraph } from './textLayer';
 import type { SelectionHighlight } from '../../types/models';
 import {
@@ -55,34 +56,16 @@ function citationSpan(key: string, label: string): string {
   return `<span class="reflow-cite-link" data-citation-key="${escapeHtml(key)}">${escapeHtml(label)}</span>`;
 }
 
-function renderAuthorYearItem(item: string): string {
-  const citations = parseAuthorYearCitations(item);
-  if (!citations.length) return escapeHtml(item);
-  if (citations.length === 1) {
-    return item.replace(/\S(?:[\s\S]*\S)?/, label => citationSpan(citations[0].key, label));
-  }
-
-  let html = '';
-  let offset = 0;
-  for (const { key, rawText } of citations) {
-    const start = item.indexOf(rawText, offset);
-    if (start < 0) continue;
-    html += escapeHtml(item.slice(offset, start)) + citationSpan(key, rawText);
-    offset = start + rawText.length;
-  }
-  return html + escapeHtml(item.slice(offset));
-}
-
-/** Allow only safe inline academic formatting tags (`<i>`, `<sup>`, `<sub>`). */
+/** PDF 与精读共用作者年份解析，数字区间仍按精读模式展开。 */
 function sanitizeInlineAcademicHtml(raw: string): string {
-  return raw
-    .split(/(\([^()]*\b(?:18|19|20)\d{2}[a-z]?[^()]*\))/g)
-    .map((part, index) => {
-      if (index % 2 === 0) return escapeHtml(part);
-      const items = part.slice(1, -1).split(/([;；])/);
-      return `(${items.map(renderAuthorYearItem).join('')})`;
-    })
-    .join('')
+  let html = '';
+  let cursor = 0;
+  for (const { start, end, key } of findCitationRanges(raw)) {
+    if (/^\d+$/.test(key)) continue;
+    html += escapeHtml(raw.slice(cursor, start)) + citationSpan(key, raw.slice(start, end));
+    cursor = end;
+  }
+  return (html + escapeHtml(raw.slice(cursor)))
     .replace(/&lt;(\/?)(i|sup|sub)&gt;/gi, '<$1$2>')
     .replace(captionReference, '<span class="reflow-cite-link" data-jump-caption="$&">$&</span>')
     .replace(/\[(\d+(?:\s*[-–—,]\s*\d+)*)\]/g, (match, body: string) => {

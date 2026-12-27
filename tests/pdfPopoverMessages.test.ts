@@ -105,15 +105,13 @@ test('PDF viewer 发送的 4 类 Popover 消息与宿主契约一致', () => {
   }
 });
 
-test('jump-to-page 携带 citationKey/citationText 并贯通侧栏 → 宿主 → PDF 阅读器', () => {
+test('右栏引文只预览，保留宿主到 PDF 阅读器的显式跳转契约', () => {
   // 面板消息类型允许可选定位字段（向后兼容）
   assert.match(messages, /type:\s*'jump-to-page';\s*pageNumber:\s*number;\s*citationKey\?:\s*string;\s*citationText\?:\s*string/);
-  // 侧栏卡片点击时携带 key 与文本前缀
   const citationPanel = read('../src/webviews/sidePanel/components/CitationPanel.tsx');
-  const jumpCalls = citationPanel.match(/type:\s*'jump-to-page'/g) || [];
-  assert.ok(jumpCalls.length >= 3, '卡片与弹层跳转都应发送 jump-to-page');
-  assert.match(citationPanel, /citationKey:\s*open\.key[\s\S]*?citationText:\s*local\.text\.slice\(0,\s*80\)/);
-  assert.match(citationPanel, /citationKey:\s*entry\.key[\s\S]*?citationText:\s*local\.text\.slice\(0,\s*80\)/);
+  assert.doesNotMatch(citationPanel, /type:\s*'jump-to-page'/);
+  assert.match(citationPanel, /type:\s*'request-figure-preview', query, pageNumber: local\.pageNumber/);
+  assert.match(sidePanel, /case 'request-figure-preview':\s*this\.postMessage\(await this\.onFigurePreviewRequested/);
   // SidePanelProvider 透传两个可选字段
   assert.match(sidePanel, /onJumpToPageRequested\?:\s*\(request:\s*\{\s*pageNumber:\s*number;\s*citationKey\?:\s*string;\s*citationText\?:\s*string\s*\}\)/);
   assert.match(sidePanel, /case 'jump-to-page':[\s\S]*?citationKey:\s*msg\.citationKey[\s\S]*?citationText:\s*msg\.citationText/);

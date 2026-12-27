@@ -327,7 +327,7 @@ export type ExtToPdfMessage =
   | {
       type: 'translate-page-paragraphs-result';
       pageNumber: number;
-      translations: Array<{ id: string; translatedText: string }>;
+      translations: Array<{ id: string; translatedText: string; sourceText: string }>;
       targetLanguage?: TargetLanguage;
       languageEpoch?: number;
     }

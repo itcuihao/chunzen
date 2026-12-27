@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PdfEditorProvider } from '../src/pdfEditor/PdfEditorProvider.ts';
@@ -35,17 +36,27 @@ function setup() {
   const panel = { webview: { postMessage: (msg: unknown) => viewer.push(msg) } };
   (provider as any).activeWebviewPanel = panel;
   (provider as any).panelUris.set(panel, uri);
-  const click = (id: string) => (side as any).onTranslateParagraphRequested({
-    type: 'translate-paragraph', pdfUri: uri, pageNumber: 1, paragraph: { id, text: id }
+  const click = (id: string, text = id) => (side as any).onTranslateParagraphRequested({
+    type: 'translate-paragraph', pdfUri: uri, pageNumber: 1, paragraph: { id, text }
   });
   const finish = (i: number) => calls[i].resolve({ text: '译文' + i, engine: 'stub' });
   return { click, calls, finish, updates, viewer, store, uri, open, changeLanguage: () => epoch++ };
 }
 
+test('译文和双语模式均在点译等待时显示本地化状态提示', () => {
+  const tab = readFileSync(new URL('../src/webviews/sidePanel/components/TranslationTab.tsx', import.meta.url), 'utf8');
+  const pending = tab.slice(tab.indexOf('const renderPendingClickParagraph ='), tab.indexOf('const clickHint ='));
+  assert.match(pending, /role="status"\s+aria-live="polite"[^>]*>[\s\S]*?t\('translation\.translatingPara'\)/);
+  for (const mode of ['Translated', 'Bilingual']) {
+    const body = tab.split(`const render${mode}ParagraphNode =`)[1].split('\n  };')[0];
+    assert.match(body, /pendingClickParaIds\.includes\(para\.id\);\s*if \(isPendingClick\) return renderPendingClickParagraph\(/);
+  }
+});
+
 test('快速点译独立完成，重复点击去重，整页任务保持有效', async () => {
   const { click, calls, finish, updates, viewer, store, uri } = setup();
   const run = store.nextRunId(uri);
-  const requests = ['A', 'B', 'A', 'C'].map(click);
+  const requests = ['A', 'B', 'A', 'C'].map(id => click(id));
   assert.equal(calls.length, 3);
   [2, 0, 1].forEach(finish);
   await Promise.all(requests);
@@ -85,6 +96,22 @@ test('切换语言、同 URI 重开后旧回包不能提交或清除新请求', 
   await Promise.all([current, duplicate]);
   assert.equal(viewer.length, 1);
   assert.deepEqual(updates.map(u => u.translations[0].translatedText), ['译文2']);
+});
+
+test('同页重排复用段落 ID 时，旧请求不拦截新点译，旧译文不进入侧栏或缓存', async () => {
+  const { click, calls, finish, updates, viewer, store, uri } = setup();
+  const first = click('A');
+  store.get(uri)!.lastPageText!.paragraphs[0].text = 'New source';
+  const second = click('A', 'New source');
+  assert.equal(calls.length, 2);
+  finish(0);
+  await first;
+  assert.equal(updates.length, 0);
+  assert.equal(viewer.length, 0);
+  finish(1);
+  await second;
+  assert.deepEqual(updates[0].translations, [{ id: 'A', translatedText: '译文1' }]);
+  assert.equal((viewer[0] as any).translations[0].sourceText, 'New source');
 });
 
 test('空筛读记录仍算新论文，决定、批注、速读任一项可恢复翻译页', () => {

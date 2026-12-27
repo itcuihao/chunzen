@@ -22,6 +22,7 @@ import {
   DocumentSessionStore,
   type DocumentSession,
   hasPageParagraphsChanged,
+  matchesSessionPageParagraphs,
   matchesSessionPageRequest,
 } from '../services/documentSessionStore';
 import type { CitationDocumentState, JournalInfo, SelectionHighlight } from '../types/models';
@@ -489,22 +490,30 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         pageNumber, translations: [], ...snapshot, single: { ...single, error }
       });
     };
-    if (!panel || !session || !paragraph.text.trim() ||
+    const sourceText = session?.lastPageText?.paragraphs.find(p => p.id === paragraph.id)?.text;
+    if (!panel || !session || sourceText === undefined || !paragraph.text.trim() ||
         !matchesSessionPageRequest(this.panelUris.get(panel)?.toString(), pdfUri, session.lastPageText, pageNumber, [paragraph])) {
       fail();
       return;
     }
 
-    const key = [pdfUri, snapshot.languageEpoch, snapshot.targetLanguage, pageNumber, paragraph.id].join('::');
+    // 请求正文可能已经替换为引用占位符，必须绑定替换前的原文。
+    const key = JSON.stringify([pdfUri, snapshot.languageEpoch, snapshot.targetLanguage, pageNumber, paragraph.id, sourceText]);
     if (this.singleRequests.get(key) === session) return;
     this.singleRequests.set(key, session);
-    const isCurrent = () => this.sessionStore.get(pdfUri) === session && this.sidePanel.isLanguageSnapshotCurrent(snapshot);
+    const isCurrent = () => this.sessionStore.get(pdfUri) === session &&
+      this.sidePanel.isLanguageSnapshotCurrent(snapshot) &&
+      session.lastPageText?.pageNumber === pageNumber &&
+      session.lastPageText.paragraphs.some(p => p.id === paragraph.id && p.text === sourceText);
     try {
       const result = await this.translationService.translate(paragraph.text, snapshot.targetLanguage);
       if (!isCurrent()) return;
       const translations = [{ id: paragraph.id, translatedText: result.text }];
       this.sidePanel.syncPageTranslation(pdfUri, { pageNumber, translations, ...snapshot, single });
-      panel.webview.postMessage({ type: 'translate-page-paragraphs-result', pageNumber, translations, ...snapshot });
+      panel.webview.postMessage({
+        type: 'translate-page-paragraphs-result', pageNumber,
+        translations: [{ ...translations[0], sourceText }], ...snapshot
+      });
       this.historyService.add(paragraph.text, result.text, result.engine);
     } catch (err) {
       if (isCurrent()) fail(err instanceof Error ? err.message : String(err));
@@ -521,6 +530,9 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     paragraphs: Array<{ id: string; text: string }>
   ): Promise<void> {
     const capturedSession = this.sessionStore.getOrCreate(uri);
+    const page = capturedSession.lastPageText;
+    if (!page || !matchesSessionPageParagraphs(page, pageNumber, paragraphs)) return;
+    const sources = new Map(page.paragraphs.map(p => [p.id, p.text]));
     const runId = this.sessionStore.nextRunId(uri);
     // 请求级语言快照：整个整页翻译任务使用同一语言与 epoch
     const snapshot = this.sidePanel.getLanguageSnapshot();
@@ -541,7 +553,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       webviewPanel.webview.postMessage({
         type: 'translate-page-paragraphs-result',
         pageNumber,
-        translations: batch,
+        translations: batch.map(item => ({ ...item, sourceText: sources.get(item.id)! })),
         targetLanguage: snapshot.targetLanguage,
         languageEpoch: snapshot.languageEpoch
       });
@@ -1045,14 +1057,16 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       <button id="btn-zoom-out" title="${dict['pdf.toolbar.zoomOut']}">−</button>
       <span id="zoom-level">100%</span>
       <button id="btn-zoom-in" title="${dict['pdf.toolbar.zoomIn']}">+</button>
-      <button id="btn-fit" title="${dict['pdf.toolbar.fit']}">⊡</button>
-      <button id="btn-capture" title="${dict['pdf.toolbar.capture']}">
+      <button id="btn-fit" data-tooltip="${dict['pdf.toolbar.fit']}" aria-label="${dict['pdf.toolbar.fit']}">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-move-horizontal"><polyline points="18 8 22 12 18 16"/><polyline points="6 8 2 12 6 16"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
+      </button>
+      <button id="btn-capture" data-tooltip="${dict['pdf.toolbar.captureShort']}" aria-label="${dict['pdf.toolbar.capture']}">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-camera"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
       </button>
-      <button id="btn-open-side-panel" title="${dict['pdf.toolbar.openPanel']}">
+      <button id="btn-open-side-panel" data-tooltip="${dict['pdf.toolbar.openPanelShort']}" aria-label="${dict['pdf.toolbar.openPanel']}">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-panel-right"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg>
       </button>
-      <button id="btn-fullscreen" title="${dict['pdf.toolbar.fullscreen']}">
+      <button id="btn-fullscreen" data-tooltip="${dict['pdf.toolbar.fullscreenShort']}" aria-label="${dict['pdf.toolbar.fullscreen']}">
         <svg id="fullscreen-svg" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-maximize-2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
       </button>
     </div>

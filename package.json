@@ -355,8 +355,9 @@
           "type": "string",
           "enum": [
             "auto",
-            "dark",
-            "light"
+            "light",
+            "white",
+            "dark"
           ],
           "default": "auto",
           "description": "%chunzen.config.layout_theme.description%"

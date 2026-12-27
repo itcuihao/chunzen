@@ -13,10 +13,9 @@ import {
   stripOpenAiProfileSecrets
 } from './secretStore';
 import { normalizeTargetLanguage, resolveTargetLanguageFromLocale, type TargetLanguage } from './engines/targetLanguages';
-import { CACHE_MAX_SIZE, DEFAULT_LAYOUT_ENDPOINT, LAYOUT_TIMEOUT_MS, OPENAI_TIMEOUT_MS, clampNumber, oneOf } from './settingsNormalize';
+import { CACHE_MAX_SIZE, DEFAULT_LAYOUT_ENDPOINT, LAYOUT_TIMEOUT_MS, OPENAI_TIMEOUT_MS, THEMES, clampNumber, oneOf } from './settingsNormalize';
 
 const HOVER_STYLES = ['overlay', 'bar'] as const;
-const THEMES = ['auto', 'dark', 'light'] as const;
 const RENDER_SCALES = ['auto', 'balanced', 'high'] as const;
 
 export class ConfigService {

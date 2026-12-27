@@ -322,7 +322,7 @@ export function renderTextWithHighlightsAndCitations(
 ): ReactNode {
   if (!text) return '';
 
-  const plainText = text.replace(/<[^>]+>/g, '');
+  const { plainText } = mapHtmlToPlain(text);
   const resolvedPairs: Array<{ hl: SelectionHighlight; matchText: string; showNoteBadge: boolean }> = [];
   const normalizedPlain = normalizeHighlightWhitespace(plainText);
 

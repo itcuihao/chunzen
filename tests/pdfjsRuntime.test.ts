@@ -100,7 +100,7 @@ describe('分发产物能真的解析 PDF', { skip }, () => {
     assert.equal(r.rules, 1, `横线数应为 1，实际 ${r.rules}——constructPath 解码可能失效`);
   });
 
-  test('分发产物能读多页 + 中文 PDF', async () => {
+  test('分发产物能读多页 + 中文 PDF', { skip: !existsSync(SAMPLE_CJK) && '缺少原版样本 pdf/sample-lncrna.pdf' }, async () => {
     // 中文文档依赖 cmaps：这里只验文本抽取不报错、每页都有内容。
     // （字形渲染需要浏览器 canvas，不在 Node 覆盖范围内）
     const r = await readPage(lib, SAMPLE_CJK, 1);

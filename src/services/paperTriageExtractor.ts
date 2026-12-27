@@ -47,11 +47,7 @@ const HARD_EXCLUDED_SKIP_REASONS = new Set([
 ]);
 
 export function normalizeCaptionMatchText(text: string): string {
-  return String(text || '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+  return cleanText(text).toLowerCase();
 }
 
 export function normalizeTriageComment(comment: string): string {
@@ -96,7 +92,7 @@ export function resolvePaperQuality(
 
 function cleanText(text: string): string {
   return String(text || '')
-    .replace(/<[^>]+>/g, ' ')
+    .replace(/<\/?(?:i|b|sup|sub)>/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -180,6 +176,15 @@ function geometryAdjacent(prev: TriageParagraph, next: TriageParagraph): boolean
   const prevRight = prev.x + prev.width;
   const nextRight = next.x + next.width;
   return Math.min(prevRight, nextRight) - Math.max(prev.x, next.x) > 0;
+}
+
+// 图注可能刚好在句号处分跨页。要求上下页均为同宽的通栏，且续段含分图标记。
+function continuesFigurePanels(prev: TriageParagraph, next: TriageParagraph, text: string): boolean {
+  const a = prev.bbox;
+  const b = next.bbox;
+  return !!a && !!b && a.y + a.height >= 0.85 && b.y <= 0.15 &&
+    a.width >= 0.7 && Math.abs(a.width - b.width) < 0.05 && Math.abs(a.x - b.x) < 0.05 &&
+    /(?:^|[.!?]\s+)\([A-Za-z](?:\s*(?:[-–,]|and)\s*[A-Za-z])*\)\s/.test(text);
 }
 
 function truncateAtBoundary(text: string, max: number): string {
@@ -362,7 +367,8 @@ export function extractPaperTriage(
             .some(prev => prev.pageNumber === next.pageNumber && !isHardExcluded(prev) && cleanText(prev.text));
           if (isFirstOnNextPage) {
             const startsLower = /^[a-z(]/.test(nextText);
-            canContinue = nextCaptionBlock || (!prevEndsSentence && startsLower);
+            canContinue = nextCaptionBlock || (!prevEndsSentence && startsLower) ||
+              (captionStart.kind === 'figure' && continuesFigurePanels(prevPara, next, nextText));
             if (canContinue) crossPageUsed = true;
           }
         }

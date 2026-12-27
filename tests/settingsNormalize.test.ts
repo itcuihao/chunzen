@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampNumber, oneOf, CACHE_MAX_SIZE, LAYOUT_TIMEOUT_MS } from '../src/services/settingsNormalize.ts';
+import { clampNumber, oneOf, CACHE_MAX_SIZE, LAYOUT_TIMEOUT_MS, THEMES } from '../src/services/settingsNormalize.ts';
 
 test('clampNumber: 范围内取整，越界截断', () => {
   assert.equal(clampNumber(300.6, CACHE_MAX_SIZE), 301);
@@ -16,7 +16,8 @@ test('clampNumber: 非数字/NaN/undefined 回落到默认值', () => {
 });
 
 test('oneOf: 合法值原样返回，非法值回落', () => {
-  assert.equal(oneOf('dark', ['auto', 'dark', 'light'] as const, 'auto'), 'dark');
-  assert.equal(oneOf('neon', ['auto', 'dark', 'light'] as const, 'auto'), 'auto');
+  assert.equal(oneOf('dark', THEMES, 'auto'), 'dark');
+  assert.equal(oneOf('white', THEMES, 'auto'), 'white');
+  assert.equal(oneOf('neon', THEMES, 'auto'), 'auto');
   assert.equal(oneOf(undefined, ['bar', 'overlay'] as const, 'overlay'), 'overlay');
 });

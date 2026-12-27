@@ -47,8 +47,8 @@ function makeFakeContainer() {
 export interface PdfHandle {
   numPages: number;
   close(): Promise<void>;
-  /** 与 index.ts renderCurrentPage 相同的数据流：getPageText → 缩放横线 → buildTextLayer */
-  layoutPage(pageNumber: number): Promise<ReturnType<typeof buildTextLayer>>;
+  /** 与阅读器一致，使用 PDF 原始坐标分段，再缩放显示坐标。 */
+  layoutPage(pageNumber: number, outputScale?: number): Promise<ReturnType<typeof buildTextLayer>>;
 }
 
 export async function openPdf(path: string): Promise<PdfHandle> {
@@ -60,24 +60,14 @@ export async function openPdf(path: string): Promise<PdfHandle> {
   return {
     numPages: doc.numPages,
     close: () => task.destroy(),
-    async layoutPage(pageNumber) {
+    async layoutPage(pageNumber, outputScale = VIEW_SCALE) {
       const page = await doc.getPage(pageNumber);
-      const viewport = page.getViewport({ scale: VIEW_SCALE });
+      const viewport = page.getViewport({ scale: 1 });
       const quiet = console.log;
       console.log = () => {};
       try {
         const rich = await getPageText(page);
-        const scaled = {
-          ...rich,
-          horizontalRules: rich.horizontalRules.map(r => ({
-            id: r.id,
-            x1: r.x1 * VIEW_SCALE,
-            x2: r.x2 * VIEW_SCALE,
-            y: r.y * VIEW_SCALE,
-            thickness: r.thickness * VIEW_SCALE
-          }))
-        };
-        return buildTextLayer(makeFakeContainer(), scaled, viewport, { pageNumber });
+        return buildTextLayer(makeFakeContainer(), rich, viewport, { pageNumber, outputScale });
       } finally {
         console.log = quiet;
       }

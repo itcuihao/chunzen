@@ -43,7 +43,7 @@
   "chunzen.config.layout_modelEndpoint.description": "版面分析模型端点（POST），例如 http://127.0.0.1:8765/layout",
   "chunzen.config.layout_timeoutMs.description": "版面分析模型请求超时（毫秒）",
   "chunzen.config.layout_hoverHighlightStyle.description": "段落悬停高亮样式：overlay 为半透明块，bar 为左侧竖线",
-  "chunzen.config.layout_theme.description": "阅读器主题：auto 为跟随 VS Code 主题，dark 为暖色深褐（琥珀深褐），light 为暖色浅黄（春蝉暖木）",
+  "chunzen.config.layout_theme.description": "阅读器主题可选跟随系统（auto，跟随 VS Code 主题）、春蝉暖木（light）、原版纯白（white）或琥珀深褐（dark）。",
   "chunzen.config.layout_renderScale.markdownDescription": "PDF 渲染清晰度（超采样倍率）。Retina/高分屏默认已按物理像素渲染；调高档位会以更高分辨率栅格化页面再缩放显示，文字边缘更锐利，代价是显存与渲染耗时增加。若出现卡顿或内存吃紧请调回 `auto`。",
   "chunzen.config.layout_renderScale.enumDescriptions.0": "自动（适配屏幕分辨率，推荐）",
   "chunzen.config.layout_renderScale.enumDescriptions.1": "均衡：超采样 1.5 倍，文字更锐利，显存占用约 2.3 倍",

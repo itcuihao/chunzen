@@ -6,6 +6,7 @@ import type { TableCitationHotspot } from './tableRegions';
 import { getLayoutProfileParams, type LayoutProfileParams, type ResolvedLayoutProfileId } from './layoutProfiles';
 
 import { pdfjs } from './pdfjsRuntime';
+import { mapHtmlToPlain } from '../sidePanel/textProcessing';
 
 // 模块级变量：当前页正文字体与生效排版 Profile（由 buildTextLayer 每次渲染时更新）
 let _bodyFont = '';
@@ -145,6 +146,7 @@ export function buildTextLayer(
   viewport: PdfViewport,
   options?: {
     layoutHints?: LayoutHints;
+    outputScale?: number;
     pageNumber?: number;
     commonObjs?: any;
     layoutProfile?: ResolvedLayoutProfileId;
@@ -1024,7 +1026,8 @@ export function buildTextLayer(
     }
   } else {
     const abstractLines = findAbstractLines(orderedSegments, (options?.pageNumber ?? 1) === 1 ? firstBodyY : 0);
-    blocks = detectStructuralBlocks(orderedSegments, columnMargins, pageWidth, endsBoldHeading, abstractLines);
+    blocks = detectStructuralBlocks(orderedSegments, columnMargins, pageWidth, endsBoldHeading, abstractLines,
+      items => isMostlyExplicitBold(items, styles, commonObjs));
 
     const logicalParas: LogicalParagraph[] = [];
     let paraId = 0;
@@ -1201,6 +1204,7 @@ export function buildTextLayer(
   }
 
   // 9. Render spans and compute paragraph bounding boxes
+  const outputScale = options?.outputScale ?? 1;
   const sentenceMap = new Map<string, Sentence>();
   const spanToSentence = new Map<HTMLSpanElement, string>();
   const paragraphs: Paragraph[] = [];
@@ -1258,9 +1262,9 @@ export function buildTextLayer(
           span.textContent = item.str;
           span.dataset.sentenceId = sid;
           span.dataset.paragraphId = para.id;
-          span.style.left = item.x + 'px';
-          span.style.top = item.y + 'px';
-          span.style.fontSize = item.height + 'px';
+          span.style.left = item.x * outputScale + 'px';
+          span.style.top = item.y * outputScale + 'px';
+          span.style.fontSize = item.height * outputScale + 'px';
           container.appendChild(span);
           spans.push(span);
           spanToSentence.set(span, sid);
@@ -1288,6 +1292,17 @@ export function buildTextLayer(
     });
   }
   emitRuleMarkersBefore(Number.POSITIVE_INFINITY);
+  if (outputScale !== 1) {
+    for (const p of paragraphs) {
+      p.x *= outputScale;
+      p.y *= outputScale;
+      p.width *= outputScale;
+      p.height *= outputScale;
+      p.fontSize *= outputScale;
+      if (p.ruleX1 !== undefined) p.ruleX1 *= outputScale;
+      if (p.ruleX2 !== undefined) p.ruleX2 *= outputScale;
+    }
+  }
 
   // Debug: log font names and block types
   console.log('[ChunZen] Font names:', [...fontNames]);
@@ -1315,13 +1330,15 @@ function isMostlyBold(items: Array<{ str: string; fontName: string }>): boolean 
   return total > 0 && bold / total > 0.5;
 }
 
+const boldFontName = /bold|heavy|black|demi|\.BI?$/i;
+
 /** 仅当 fontName / PDF.js styles / commonObjs 明确声明粗体字重时返回 true */
 function isExplicitBoldFont(fontName: string, styles?: Record<string, any>, commonObjs?: any): boolean {
   if (!fontName) return false;
-  if (/bold|heavy|black|demi|extrabold|semibold/i.test(fontName)) return true;
+  if (boldFontName.test(fontName)) return true;
 
   const style = styles?.[fontName];
-  if (style?.fontFamily && /bold|heavy|black|demi|extrabold|semibold/i.test(style.fontFamily)) {
+  if (style?.fontFamily && boldFontName.test(style.fontFamily)) {
     return true;
   }
 
@@ -1330,7 +1347,7 @@ function isExplicitBoldFont(fontName: string, styles?: Record<string, any>, comm
       const obj = commonObjs.get(fontName);
       if (obj) {
         if (obj.bold || obj.black) return true;
-        if (obj.name && /bold|heavy|black|demi|extrabold|semibold/i.test(obj.name)) return true;
+        if (obj.name && boldFontName.test(obj.name)) return true;
       }
     } catch {
       // Ignore unresolved font object errors
@@ -1584,14 +1601,21 @@ function detectStructuralBlocks(
   columnMargins: Map<number, { left: number; width: number }>,
   pageWidth: number,
   endsBoldHeading: (line: ColLayoutItem[], next: ColLayoutItem[]) => boolean,
-  abstractLines: Set<LineSegment>
+  abstractLines: Set<LineSegment>,
+  explicitlyBold: (items: ColLayoutItem[]) => boolean
 ): StructuralBlock[] {
   const startsHeading = (idx: number) => {
     const line = segments[idx];
     if (abstractLines.has(line)) return false;
     const next = segments[idx + 1];
-    return isHeadingSegment(line) || (next && next.flowBand === line.flowBand &&
-      next.columnIndex === line.columnIndex && endsBoldHeading(line.items, next.items));
+    if (isHeadingSegment(line)) return true;
+    if (!next || next.flowBand !== line.flowBand || next.columnIndex !== line.columnIndex) return false;
+    if (endsBoldHeading(line.items, next.items)) return true;
+    // 小写开头、带逗号的两行术语标题也需要从第一行开始分段。
+    const after = segments[idx + 2];
+    return !!after && after.columnIndex === line.columnIndex && after.flowBand === line.flowBand &&
+      next.y > line.y && next.y - line.y <= Math.max(line.height, next.height) * 1.9 &&
+      !/[.!?。！？]$/.test(line.str.trim()) && explicitlyBold(line.items) && endsBoldHeading(next.items, after.items);
   };
   const blocks: StructuralBlock[] = [];
   let i = 0;
@@ -1688,9 +1712,10 @@ function detectStructuralBlocks(
         if (yGap <= 0 || yGap > maxGap) break;
         const nextText = next.str.replace(/<[^>]+>/g, '').trim();
         if (nextText.length > 90 || /[.!?;:。！？；：]$/.test(nextText)) break;
-        if (!isMostlyBold(next.items) || endsBoldHeading(prev.items, next.items)) break;
+        const confirmedBold = explicitlyBold(next.items);
+        if ((!confirmedBold && !isMostlyBold(next.items)) || endsBoldHeading(prev.items, next.items)) break;
         // 小写开头且带逗号/分号或明显是长句的续行是正文，不吸收进标题
-        if (/^[a-z]/.test(nextText) && (/[,;]/.test(nextText) || nextText.split(/\s+/).length > 8)) break;
+        if (!confirmedBold && /^[a-z]/.test(nextText) && (/[,;]/.test(nextText) || nextText.split(/\s+/).length > 8)) break;
         const prevFontH = prev.items.reduce((s, it) => s + it.height, 0) / (prev.items.length || 1);
         const nextFontH = next.items.reduce((s, it) => s + it.height, 0) / (next.items.length || 1);
         if (prevFontH > 0 && nextFontH > 0 && Math.max(prevFontH / nextFontH, nextFontH / prevFontH) > 1.2) break;
@@ -2931,27 +2956,8 @@ function shouldStartNewBodyParagraph(
   return false;
 }
 
-function getPlainTextIndexToHtmlIndexMap(html: string): number[] {
-  const map: number[] = [];
-  let inTag = false;
-  for (let i = 0; i < html.length; i++) {
-    const char = html[i];
-    if (char === '<') {
-      inTag = true;
-    }
-    if (!inTag) {
-      map.push(i);
-    }
-    if (char === '>') {
-      inTag = false;
-    }
-  }
-  return map;
-}
-
 function computeItemOffsets(text: string, items: ColLayoutItem[]): Array<{ start: number; end: number }> {
-  const map = getPlainTextIndexToHtmlIndexMap(text);
-  const plainText = text.replace(/<[^>]+>/g, '');
+  const { plainText, mapIdx: map } = mapHtmlToPlain(text);
   const offsets: Array<{ start: number; end: number }> = [];
   let currentIndex = 0;
 

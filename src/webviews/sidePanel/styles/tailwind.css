@@ -75,33 +75,50 @@ html body.theme-light {
   --card-hover: #ebe3d5;
 }
 
-/* Custom Scrollbars to look neat inside VS Code side panel */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+html body.theme-white {
+  --vscode-sideBar-background: #ffffff;
+  --vscode-editor-background: #ffffff;
+  --vscode-sideBar-foreground: #1f2937;
+  --vscode-editor-foreground: #1f2937;
+  --vscode-sideBar-border: #e5e7eb;
+  --vscode-widget-border: #e5e7eb;
+
+  --vscode-button-background: #b45309;
+  --vscode-button-hoverBackground: #92400e;
+  --vscode-button-foreground: #ffffff;
+  --vscode-button-secondaryBackground: #f7f7f8;
+  --vscode-button-secondaryForeground: #6b7280;
+  --vscode-button-secondaryHoverBackground: #f3f4f6;
+  --vscode-list-hoverBackground: rgba(180, 83, 9, 0.06);
+  --vscode-scrollbarSlider-background: rgba(68, 60, 52, 0.16);
+  --vscode-scrollbarSlider-hoverBackground: rgba(68, 60, 52, 0.28);
+
+  --accent: #b45309;
+  --accent-glow: rgba(180, 83, 9, 0.08);
+  --success: #166534;
+  --warning: #b45309;
+  --error: #991b1b;
+  --cached: #166534;
+  --card-bg: #f7f7f8;
+  --card-border: #e5e7eb;
+  --card-hover: #f3f4f6;
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--vscode-scrollbarSlider-background, rgba(255, 255, 255, 0.1));
-  border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(255, 255, 255, 0.2));
-}
-
-/* Subtle nested list scrollbar (overrides VS Code dark host scrollbar-color in light theme) */
-.subtle-scrollbar {
+/* Override VS Code's inherited scrollbar color, including on nested scrollers. */
+:root,
+body,
+body * {
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
 }
 
-.subtle-scrollbar:hover {
+:where(body, body *):hover {
   scrollbar-color: var(--vscode-scrollbarSlider-hoverBackground, rgba(180, 83, 9, 0.22)) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
 }
 
 .subtle-scrollbar::-webkit-scrollbar {
@@ -109,16 +126,16 @@ html body.theme-light {
   height: 4px;
 }
 
-.subtle-scrollbar::-webkit-scrollbar-track {
+::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.subtle-scrollbar::-webkit-scrollbar-thumb {
+::-webkit-scrollbar-thumb {
   background: transparent;
   border-radius: 9999px;
 }
 
-.subtle-scrollbar:hover::-webkit-scrollbar-thumb {
+:where(body, body *):hover::-webkit-scrollbar-thumb {
   background: var(--vscode-scrollbarSlider-hoverBackground, rgba(180, 83, 9, 0.22));
 }
 

@@ -32,10 +32,18 @@ export function findCitationRanges(fullText: string): CitationRange[] {
         if (!/(?:18|19|20)\d{2}/.test(raw)) continue;
         // Repair missing PDF whitespace only in the parser input, never in the offsets.
         const normalized = raw.replace(/\u00ad\s*/g, '').replace(/([a-zA-Z\u00C0-\u017F])et\s*al\./g, '$1 et al.');
-        const [citation] = parseAuthorYearCitations(normalized);
-        if (citation) {
-          const offset = start + 1 + item.index! + item[0].indexOf(raw);
-          ranges.push({ start: offset, end: offset + raw.length, key: citation.key });
+        const citations = parseAuthorYearCitations(normalized);
+        const offset = start + 1 + item.index! + item[0].indexOf(raw);
+        if (citations.length === 1) {
+          ranges.push({ start: offset, end: offset + raw.length, key: citations[0].key });
+        } else {
+          let cursor = 0;
+          for (const { rawText, key } of citations) {
+            const pos = raw.indexOf(rawText, cursor);
+            if (pos < 0) continue;
+            cursor = pos + rawText.length;
+            ranges.push({ start: offset + pos, end: offset + cursor, key });
+          }
         }
       }
     }
@@ -44,8 +52,23 @@ export function findCitationRanges(fullText: string): CitationRange[] {
 }
 
 /** Project paragraph matches onto the original, individually positioned PDF text runs. */
-export function findCitationSlices(parts: string[]): CitationRange[][] {
-  const text = parts.join('');
+export function findCitationSlices(parts: string[], paragraphText?: string): CitationRange[][] {
+  // PDF.js 的独立字形项不带行末空格。只补回排版已确认的词间距，保留词内断点。
+  const plain = paragraphText?.replace(/<\/?(?:i|b|sub|sup)>/gi, '');
+  const starts: number[] = [];
+  let cursor = 0;
+  let text = '';
+  for (const part of parts) {
+    if (plain && part) {
+      const index = plain.indexOf(part, cursor);
+      if (index >= 0) {
+        if (index > 0 && /\s/.test(plain[index - 1]) && !/\s$/.test(text) && !/^\s/.test(part)) text += ' ';
+        cursor = index + part.length;
+      }
+    }
+    starts.push(text.length);
+    text += part;
+  }
   const ranges = findCitationRanges(text);
   for (const match of text.matchAll(captionReference)) {
     const start = match.index!;
@@ -55,9 +78,9 @@ export function findCitationSlices(parts: string[]): CitationRange[][] {
     }
   }
   ranges.sort((a, b) => a.start - b.start);
-  let start = 0;
   let first = 0;
-  return parts.map(part => {
+  return parts.map((part, index) => {
+    const start = starts[index];
     const end = start + part.length;
     const slices: CitationRange[] = [];
     while (first < ranges.length && ranges[first].end <= start) first++;
@@ -71,7 +94,6 @@ export function findCitationSlices(parts: string[]): CitationRange[][] {
         });
       }
     }
-    start = end;
     return slices;
   });
 }

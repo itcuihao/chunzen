@@ -80,19 +80,14 @@ export function mapHtmlToPlain(html: string): { plainText: string; mapIdx: numbe
   const mapIdx: number[] = [];
   
   let i = 0;
-  while (i < html.length) {
-    if (html[i] === '<') {
-      const closeIdx = html.indexOf('>', i);
-      if (closeIdx !== -1) {
-        i = closeIdx + 1;
-        continue;
-      }
-    }
-    mapIdx.push(i);
-    plain += html[i];
-    i++;
+  // 只跳过阅读器生成的标签，保留 P < 0.05 等比较表达式。
+  for (const tag of html.matchAll(/<\/?(?:i|b|sup|sub)>/gi)) {
+    plain += html.slice(i, tag.index);
+    while (i < tag.index!) mapIdx.push(i++);
+    i += tag[0].length;
   }
-  mapIdx.push(i);
+  plain += html.slice(i);
+  while (i <= html.length) mapIdx.push(i++);
   return { plainText: plain, mapIdx };
 }
 

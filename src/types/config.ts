@@ -1,6 +1,7 @@
 // Configuration types
 
 import type { TargetLanguage } from '../services/engines/targetLanguages';
+import type { THEMES } from '../services/settingsNormalize';
 import type { UiLanguage, ResolvedUiLanguage } from '../services/uiLanguage';
 export type { TargetLanguage } from '../services/engines/targetLanguages';
 export type { UiLanguage, ResolvedUiLanguage } from '../services/uiLanguage';
@@ -33,7 +34,7 @@ export interface LayoutConfig {
   modelEndpoint: string;
   timeoutMs: number;
   hoverHighlightStyle: 'overlay' | 'bar';
-  theme: 'auto' | 'dark' | 'light';
+  theme: typeof THEMES[number];
   renderScale: 'auto' | 'balanced' | 'high';
   experimentalOverlay?: boolean;
 }

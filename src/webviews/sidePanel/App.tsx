@@ -103,16 +103,10 @@ export const App: FunctionComponent = () => {
   const layoutConfig = useStore((state) => state.layoutConfig);
 
   useEffect(() => {
-    const themeSetting = layoutConfig?.theme || 'auto';
-    if (themeSetting === 'dark') {
-      document.body.classList.remove('theme-light');
-      document.body.classList.add('theme-dark');
-    } else if (themeSetting === 'light') {
-      document.body.classList.remove('theme-dark');
-      document.body.classList.add('theme-light');
-    } else {
-      document.body.classList.remove('theme-dark', 'theme-light');
-    }
+    const theme = layoutConfig?.theme;
+    document.body.classList.toggle('theme-light', theme === 'light');
+    document.body.classList.toggle('theme-white', theme === 'white');
+    document.body.classList.toggle('theme-dark', theme === 'dark');
   }, [layoutConfig?.theme]);
 
   const handleMessage = useCallback((msg: ExtToPanelMessage) => {
@@ -235,9 +229,12 @@ export const App: FunctionComponent = () => {
         }
         routeRestoredPaper(Boolean(msg.translations?.length));
         const prevState = useStore.getState();
+        const prevParagraphs = prevState.currentPageText?.paragraphs;
         const preserveStreaming =
           prevState.pageTranslateStreaming !== null &&
-          prevState.pageTranslateStreaming.pageNumber === msg.pageNumber;
+          prevState.pageTranslateStreaming.pageNumber === msg.pageNumber &&
+          prevParagraphs?.length === msg.paragraphs.length &&
+          prevParagraphs.every((p, i) => p.id === msg.paragraphs[i].id && p.text === msg.paragraphs[i].text);
         setCurrentPageText({
           pageNumber: msg.pageNumber,
           paragraphs: msg.paragraphs,
