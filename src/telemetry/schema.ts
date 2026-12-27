@@ -2,12 +2,13 @@
 export const batchSize = 20;
 const engines = ['openai', 'baidu', 'deepl', 'custom'] as const;
 const errors = ['auth', 'rate_limit', 'network', 'timeout', 'bad_request', 'other'] as const;
-const features = ['journal_metrics', 'zero_token_screen', 'glossary', 'export'] as const;
+export const panelFeatures = ['journal_metrics', 'glossary', 'figure_analyze', 'paper_qa', 'related_recommend', 'topic_tracker'] as const;
+const features = [...panelFeatures, 'zero_token_screen', 'export'] as const;
 
 export type Engine = typeof engines[number];
 export type ErrorType = typeof errors[number];
 export type Usage =
-  | { event: 'activate' | 'pdf_open' | 'key_config_open' | 'translate_first_success' | 'waitlist_click' }
+  | { event: 'activate' | 'pdf_open' | 'key_config_open' | 'translate_first_success' | 'waitlist_click' | 'cloud_cta_click' | 'cloud_key_saved' }
   | { event: 'key_config_success'; engine: Engine }
   | { event: 'translate_error'; errorType: ErrorType }
   | { event: 'feature_use'; feature: typeof features[number] };
@@ -40,6 +41,8 @@ export function sanitize(event: unknown, props: unknown = {}): Usage | undefined
     case 'key_config_open':
     case 'translate_first_success':
     case 'waitlist_click':
+    case 'cloud_cta_click':
+    case 'cloud_key_saved':
       if (!count) return { event };
       break;
     case 'key_config_success':

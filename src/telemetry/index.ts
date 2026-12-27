@@ -2,10 +2,9 @@ import { randomUUID } from 'crypto';
 import * as vscode from 'vscode';
 import { ConfigService } from '../services/configService';
 import { EventQueue } from './queue';
-import { batchSize, sanitize, validEvent, type Usage } from './schema';
+import { batchSize, panelFeatures, sanitize, validEvent, type Usage } from './schema';
 
-// Before release, set this to the deployed Worker URL on a domain we control.
-export const DEFAULT_TELEMETRY_ENDPOINT = '';
+export const DEFAULT_TELEMETRY_ENDPOINT = 'https://api.chunzen.haocit.com/v1/events';
 const endpoint = (process.env.CHUNZEN_TELEMETRY_ENDPOINT ?? DEFAULT_TELEMETRY_ENDPOINT).trim();
 const setting = 'chunzen.telemetry.enabled';
 const privacy = 'https://github.com/itcuihao/chunzen/blob/main/PRIVACY.md';
@@ -49,7 +48,8 @@ export function trackEngineSuccess(name: string, saved?: ConfigService): void {
 export function trackPanelEvent(event: unknown, props?: unknown): void {
   const usage = sanitize(event, props);
   if (usage?.event === 'key_config_open') track('key_config_open');
-  if (usage?.event === 'feature_use' && (usage.feature === 'journal_metrics' || usage.feature === 'glossary')) {
+  if (usage?.event === 'cloud_cta_click') track('cloud_cta_click');
+  if (usage?.event === 'feature_use' && panelFeatures.some(feature => feature === usage.feature)) {
     track('feature_use', { feature: usage.feature });
   }
 }

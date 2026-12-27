@@ -96,6 +96,7 @@ export const PaperKeywordsCard: FunctionComponent<{ defaultExpanded?: boolean }>
 
   const handleOpenTracker = (query?: string) => {
     postMessage({ type: 'open-home', ...(query ? { query } : {}) });
+    postMessage({ type: 'telemetry', event: 'feature_use', props: { feature: 'topic_tracker' } });
   };
 
   if (keywords.length === 0) return null;

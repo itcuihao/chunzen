@@ -49,7 +49,10 @@ export function CloudSettingsCard() {
         {isConfirming('cloud') ? t('cloud.confirm') : t('cloud.clear')}
       </button>
     </div>}
-    <button className="cloud-link" type="button" onClick={() => postMessage({ type: 'open-external-url', url: AFDIAN_BETA_URL })}>
+    <button className="cloud-link" type="button" onClick={() => {
+      postMessage({ type: 'open-external-url', url: AFDIAN_BETA_URL });
+      postMessage({ type: 'telemetry', event: 'cloud_cta_click' });
+    }}>
       {hasKey ? t('cloud.renew') : t('cloud.beta')} <ExternalLink size={12} />
     </button>
     {loading && <span role="status">{t('cloud.loading')}</span>}

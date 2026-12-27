@@ -3,6 +3,7 @@ import type { ConfigService } from '../services/configService';
 import type { DocumentSession, DocumentSessionStore } from '../services/documentSessionStore';
 import { SECRET_KEYS, secretStore } from '../services/secretStore';
 import { TopicTrackerService } from '../services/topicTrackerService';
+import { track } from '../telemetry';
 import type { CloudSettingsRequest, CloudState, CloudTaskRequest, ExtToPanelMessage } from '../types/messages';
 
 type ReadPages = (uri: string, id: number, scope: 'all' | 'custom', range?: string) => PromiseLike<boolean> | undefined;
@@ -68,6 +69,7 @@ export class CloudCoordinator {
           const result = await this.client().redeemOrder(msg.orderNo, msg.renew ? this.key : undefined);
           if (result.key) await secretStore.set(SECRET_KEYS.CLOUD_KEY, result.key);
         }
+        track('cloud_key_saved');
         await this.config.setCloudEnabled(true);
       }
       this.status = undefined;
@@ -126,6 +128,7 @@ export class CloudCoordinator {
         const chunks = retrieveChunks(msg.question, await this.pages(pdfUri, session));
         if (!chunks.length) throw new CloudError(this.en ? 'No readable text yet. Try again later.' : '暂未读到论文正文，请稍后重试。');
         check();
+        track('feature_use', { feature: 'paper_qa' });
         const { answer, evidence_ids, insufficient_evidence } = await client.paperQA(key, lang, msg.question, chunks);
         const evidence = evidence_ids.flatMap(id => {
           const block = chunks.find(c => c.id === id);
@@ -145,6 +148,7 @@ export class CloudCoordinator {
           }
         }
         check();
+        track('feature_use', { feature: 'figure_analyze' });
         const result = await client.figureAnalyze(key, lang, {
           caption: msg.caption.slice(0, 2000), refs: refs.filter(s => s.trim()).slice(0, 6).map(s => s.slice(0, 1000)), image: msg.image
         });
@@ -173,6 +177,7 @@ export class CloudCoordinator {
           venue: p.venue?.slice(0, 200), year: p.year && p.year >= 1900 && p.year <= 2100 ? p.year : undefined
         }));
         check();
+        track('feature_use', { feature: 'related_recommend' });
         const { recommendations } = await client.relatedRecommend(key, lang, current, candidates);
         const result = recommendations.flatMap(item => {
           const p = choices[candidates.findIndex(c => c.id === item.id)];

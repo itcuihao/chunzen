@@ -10,11 +10,14 @@ const common = {
   extVersion: '0.2.0', vscodeVersion: '1.85.0-insider', platform: 'darwin',
   uiLanguage: 'zh-cn', appName: 'Visual Studio Code', timestamp: Date.now()
 };
+const newFeatures = ['figure_analyze', 'paper_qa', 'related_recommend', 'topic_tracker'] as const;
 const activation = { ...common, event: 'activate' } as const;
 
 test('only allow known events with exactly their own enum properties', () => {
-  for (const event of ['activate', 'pdf_open', 'key_config_open', 'translate_first_success', 'waitlist_click']) {
+  for (const event of ['activate', 'pdf_open', 'key_config_open', 'translate_first_success', 'waitlist_click', 'cloud_cta_click', 'cloud_key_saved']) {
     assert.deepEqual(sanitize(event), { event });
+    assert.ok(validEvent({ ...common, event }));
+    assert.equal(validEvent({ ...common, event, key: 'private' }), false);
     assert.equal(sanitize(event, { title: 'private' }), undefined);
   }
   for (const [event, props] of [
@@ -27,6 +30,13 @@ test('only allow known events with exactly their own enum properties', () => {
     assert.equal(sanitize(event), undefined);
   }
   assert.equal(sanitize('key_config_success', { engine: 'https://private' }), undefined);
+  for (const feature of newFeatures) {
+    const usage = { event: 'feature_use', feature };
+    assert.deepEqual(sanitize('feature_use', { feature }), usage);
+    assert.ok(validEvent({ ...common, ...usage }));
+    assert.equal(validEvent({ ...common, ...usage, query: 'private' }), false);
+  }
+  assert.equal(sanitize('feature_use', { feature: 'unknown' }), undefined);
   assert.equal(sanitize('feature_use', { feature: ['export'] }), undefined);
   assert.equal(sanitize('translate_error', { errorType: 'raw message' }), undefined);
   assert.equal(sanitize('constructor'), undefined);
@@ -93,7 +103,8 @@ test('logger respects live switches, drops queued data and remembers first succe
     else process.env.CHUNZEN_TELEMETRY_ENDPOINT = previous;
   });
   const vscode = await import('vscode');
-  const { initTelemetry, disposeTelemetry, track, trackPanelEvent } = await import('../src/telemetry/index.ts');
+  const { DEFAULT_TELEMETRY_ENDPOINT, initTelemetry, disposeTelemetry, track, trackPanelEvent } = await import('../src/telemetry/index.ts');
+  assert.equal(DEFAULT_TELEMETRY_ENDPOINT, 'https://api.chunzen.haocit.com/v1/events');
   const state = new Map();
   const context = {
     globalState: { get: key => state.get(key), update: async (k, v) => state.set(k, v) },
@@ -125,7 +136,8 @@ test('logger respects live switches, drops queued data and remembers first succe
     messages.push(message);
     return choice;
   });
-  t.mock.method(globalThis, 'fetch', async (_, options) => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://test.invalid/v1/events');
     requests.push(JSON.parse(options.body));
     return new Response(null, { status: 204 });
   });
@@ -146,6 +158,12 @@ test('logger respects live switches, drops queued data and remembers first succe
   trackPanelEvent('activate');
   trackPanelEvent('key_config_open', { path: 'private' });
   trackPanelEvent('key_config_open');
+  trackPanelEvent('cloud_cta_click', { url: 'private' });
+  trackPanelEvent('cloud_key_saved');
+  trackPanelEvent('feature_use', { feature: 'export' });
+  trackPanelEvent('cloud_cta_click');
+  track('cloud_key_saved');
+  for (const feature of newFeatures) trackPanelEvent('feature_use', { feature });
   track('translate_first_success');
   track('translate_first_success');
   await disposeTelemetry();
@@ -157,7 +175,11 @@ test('logger respects live switches, drops queued data and remembers first succe
   assert.equal(requests.length, 2);
   assert.ok(requests.every(validBatch));
   const events = requests.flatMap(r => r.events);
-  assert.deepEqual(events.map(e => e.event), ['key_config_open', 'translate_first_success', 'pdf_open']);
+  assert.deepEqual(events.map(e => e.event), [
+    'key_config_open', 'cloud_cta_click', 'cloud_key_saved', ...newFeatures.map(() => 'feature_use'),
+    'translate_first_success', 'pdf_open'
+  ]);
+  assert.deepEqual(events.filter(e => e.event === 'feature_use').map(e => e.feature), newFeatures);
   assert.equal(new Set(events.map(e => e.installId)).size, 1);
 
   initTelemetry(context);

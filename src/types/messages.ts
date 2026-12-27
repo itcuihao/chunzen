@@ -1,3 +1,4 @@
+import type { panelFeatures } from '../telemetry/schema';
 import type { Candidate, CloudStatus, FigureAnalysis, FigureInput, Recommendation } from '../services/cloudService';
 // All message types for webview ↔ extension host communication
 
@@ -972,7 +973,8 @@ export type PanelToExtMessage =
   | TriageRescanRequestMessage
   | { type: 'clear-cache' }
   | { type: 'clear-history' }
-  | { type: 'telemetry'; event: 'key_config_open' | 'feature_use'; props?: { feature: 'journal_metrics' | 'glossary' } }
+  | { type: 'telemetry'; event: 'key_config_open' | 'cloud_cta_click'; props?: never }
+  | { type: 'telemetry'; event: 'feature_use'; props: { feature: typeof panelFeatures[number] } }
   | { type: 'request-state' }
   | { type: 'refresh-page-text' }
   | { type: 'jump-to-page'; pageNumber: number; citationKey?: string; citationText?: string }
