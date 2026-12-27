@@ -1076,7 +1076,14 @@ export class SidePanelProvider {
 
     this.postMessage({
       type: 'update-journal',
+      pdfUri: targetUri ?? '',
       info: session?.lastJournalInfo ?? null
+    });
+
+    this.postMessage({
+      type: 'update-paper-keywords',
+      pdfUri: targetUri ?? '',
+      keywords: session?.lastPaperKeywords ?? []
     });
 
     this.postMessage({
@@ -1509,7 +1516,7 @@ export class SidePanelProvider {
         const checked = last?.query === msg.query.trim() && last.sources.some(source => source.status === 'ok')
           ? { lastCheckedAt: Date.now(), resultCount: last.papers.length, knownPaperIds: last.papers.map(p => p.id) }
           : {};
-        await this.topicWatches.addOrUpdate(msg.query, msg.sort, checked);
+        await this.topicWatches.addOrUpdate(msg.query, msg.sort, checked, msg.addOnly);
         break;
       }
       case 'topic-watch-remove':
@@ -1802,7 +1809,16 @@ export class SidePanelProvider {
     if (!session) return;
     session.lastJournalInfo = info;
     if (this.sessionStore.isActive(uri)) {
-      this.postMessage({ type: 'update-journal', info });
+      this.postMessage({ type: 'update-journal', pdfUri: uri, info });
+    }
+  }
+
+  updatePaperKeywords(uri: string, keywords: string[]): void {
+    const session = this.sessionStore.get(uri);
+    if (!session) return;
+    session.lastPaperKeywords = keywords;
+    if (this.sessionStore.isActive(uri)) {
+      this.postMessage({ type: 'update-paper-keywords', pdfUri: uri, keywords });
     }
   }
 

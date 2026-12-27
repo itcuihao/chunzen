@@ -1,9 +1,11 @@
-import { FunctionComponent, useState } from 'react';
+import { FunctionComponent, useEffect, useState } from 'react';
 import { useStore } from '../store';
 import { useI18n } from '../i18n';
 import { Award, AlertTriangle, TrendingUp, BookOpen, ExternalLink, Hash, Compass, Percent, Clock, Building, Send, Calendar, User, UserCheck, Unlock, Lock, Quote, FileText, Layers } from 'lucide-react';
 import { PaperTriagePanel } from './PaperTriagePanel';
 import { CitationPanel } from './CitationPanel';
+import { PaperKeywordsCard } from './PaperKeywordsCard';
+import { PaperLinksBar } from './PaperLinksBar';
 
 /** 按本地时区拼 YYYY-MM-DD，避免 toISOString() 在非 UTC 时区产生跨日偏移 */
 function formatLocalDate(ts?: number): string {
@@ -16,12 +18,27 @@ function formatLocalDate(ts?: number): string {
 
 const JournalInfoView: FunctionComponent = () => {
   const info = useStore((state) => state.journalInfo);
+  const paperKeywords = useStore((state) => state.paperKeywords);
+  const citationPaper = useStore((state) => state.citationState?.paper);
   // 期刊布局只跟随独立的界面语言，与翻译目标语言无关
   const { t, resolvedUiLanguage } = useI18n();
   // 英文界面：优先展示国际通用指标（被引数/IF/JCR/出版社/Open Access）
   const isChineseUi = resolvedUiLanguage === 'zh-CN';
+  const [coverFailed, setCoverFailed] = useState(false);
 
-  if (!info) {
+  const effectiveDoi = info?.doi || citationPaper?.doi;
+  const effectivePmid = info?.pmid || citationPaper?.pmid;
+  const effectivePmcId = info?.pmcId || citationPaper?.pmcId;
+  const effectiveArxivId = info?.arxivId || citationPaper?.arxivId;
+  const effectiveOpenAlexId = info?.openAlexId || citationPaper?.openAlexId;
+  const journalEnabled = useStore((state) => state.journalEnabled);
+  const effectiveCoverUrl = journalEnabled ? info?.coverUrl : undefined;
+
+  useEffect(() => {
+    setCoverFailed(false);
+  }, [effectiveCoverUrl]);
+
+  if (!info && !effectiveDoi && paperKeywords.length === 0 && !citationPaper) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center text-secondary-foreground/60 animate-in fade-in duration-200">
         <Compass className="w-10 h-10 mb-3 opacity-40 text-accent/50 animate-spin" style={{ animationDuration: '6s' }} />
@@ -30,10 +47,11 @@ const JournalInfoView: FunctionComponent = () => {
     );
   }
 
-  const isWarning = Boolean(info.warning && info.warning !== '正常');
+  const displayName = info?.name || citationPaper?.venue || t('journal.paperOnlyTitle');
+  const isWarning = Boolean(info?.warning && info.warning !== '正常');
   const todayIso = formatLocalDate();
-  const warningSourceName = info.journalSource === 'letpub' ? 'LetPub' : t('journal.source.ablesci');
-  const reportIssueUrl = `https://github.com/itcuihao/chunzen/issues/new?title=${encodeURIComponent(`[数据纠错] ${info.name}`)}`;
+  const warningSourceName = info?.journalSource === 'letpub' ? 'LetPub' : t('journal.source.ablesci');
+  const reportIssueUrl = `https://github.com/itcuihao/chunzen/issues/new?title=${encodeURIComponent(`[数据纠错] ${displayName}`)}`;
 
   const getCasColorClass = (rank: string) => {
     if (rank.includes('一')) return 'bg-success/10 border-success/30 text-success shadow-[0_0_8px_rgba(72,187,120,0.1)]';
@@ -44,22 +62,45 @@ const JournalInfoView: FunctionComponent = () => {
 
   return (
     <div className="flex flex-col gap-4 animate-in fade-in duration-200">
-      {/* Journal Title & Details Card */}
+      {/* Journal Title, Cover & Details Card */}
+      {info && (
       <section className={`glass-panel rounded-lg overflow-hidden border p-5 transition-all duration-300 hover:shadow-md ${
         isWarning
           ? 'border-amber-500/40 bg-amber-500/5'
           : 'border-border bg-card/20'
       }`}>
-        <div className="flex items-start justify-between gap-4">
-          <h3 className="font-sans font-bold text-base leading-snug tracking-tight text-foreground select-text">
-            {info.name}
-          </h3>
-          {isWarning && (
-            <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 shrink-0">
-              <AlertTriangle className="w-3 h-3" />
-              {t('journal.warning')}
+        <div className="flex items-start gap-3.5">
+          {effectiveCoverUrl && !coverFailed && (
+            <div className="w-[66px] h-[90px] rounded-md overflow-hidden border border-border/80 bg-secondary/30 shadow-sm shrink-0">
+              <img
+                src={effectiveCoverUrl}
+                alt={t('journal.coverAlt', { name: displayName })}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                onError={() => setCoverFailed(true)}
+                className="w-full h-full object-cover"
+              />
             </div>
           )}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="font-sans font-bold text-base leading-snug tracking-tight text-foreground select-text break-words">
+                {displayName}
+              </h3>
+              {isWarning && (
+                <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 shrink-0">
+                  <AlertTriangle className="w-3 h-3" />
+                  {t('journal.warning')}
+                </div>
+              )}
+            </div>
+            {(info.issn || info.publisher) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-secondary-foreground/75">
+                {info.publisher && <span className="truncate">{info.publisher}</span>}
+                {info.issn && <span className="font-mono text-[10px] select-all">ISSN {info.issn}</span>}
+              </div>
+            )}
+          </div>
         </div>
 
         {isWarning && (
@@ -214,9 +255,23 @@ const JournalInfoView: FunctionComponent = () => {
           </div>
         )}
       </section>
+      )}
+
+      {/* Primary DOI + Secondary Third-Party Academic Links */}
+      <PaperLinksBar
+        doi={effectiveDoi}
+        pmid={effectivePmid}
+        pmcId={effectivePmcId}
+        arxivId={effectiveArxivId}
+        openAlexId={effectiveOpenAlexId}
+        title={citationPaper?.title}
+      />
+
+      {/* Extracted Paper Keywords -> Multi-select Corpus -> Topic Library */}
+      <PaperKeywordsCard />
 
       {/* Paper Metadata Section */}
-      {(info.publishYear || info.firstAuthor || info.lastAuthor) && (
+      {info && (info.publishYear || info.firstAuthor || info.lastAuthor) && (
         <section className="glass-panel rounded-lg overflow-hidden border border-border bg-card/10 animate-in fade-in duration-300">
           <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-card">
             <BookOpen className="w-3.5 h-3.5 text-secondary-foreground" />
@@ -281,7 +336,7 @@ const JournalInfoView: FunctionComponent = () => {
       )}
 
       {/* Deep Metrics Section */}
-      {(info.selfCitationRate || info.publicationPeriod || info.reviewSpeed || info.acceptanceRate || (isChineseUi && info.publisher) || info.submissionUrl) && (
+      {info && (info.selfCitationRate || info.publicationPeriod || info.reviewSpeed || info.acceptanceRate || (isChineseUi && info.publisher) || info.submissionUrl) && (
         <section className="glass-panel rounded-lg overflow-hidden border border-border bg-card/10 animate-in fade-in duration-300">
           <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-card">
             <TrendingUp className="w-3.5 h-3.5 text-secondary-foreground" />
@@ -369,35 +424,22 @@ const JournalInfoView: FunctionComponent = () => {
         </section>
       )}
 
-      {/* Metadata Section */}
-      {(info.issn || info.doi) && (
+      {/* Metadata Section (ISSN / Identifiers) */}
+      {info && info.issn && (
         <section className="glass-panel rounded-lg overflow-hidden border border-border bg-card/10">
           <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-card">
             <BookOpen className="w-3.5 h-3.5 text-secondary-foreground" />
             <span className="text-[10px] font-semibold tracking-wider text-secondary-foreground uppercase">{t('journal.metadata')}</span>
           </div>
           <div className="p-3.5 flex flex-col gap-2 font-mono text-xs text-secondary-foreground">
-            {info.issn && (
+            <div className="flex items-center gap-2">
+              <Hash className="w-3.5 h-3.5 opacity-60" />
+              <span className="font-semibold select-all">ISSN: {info.issn}</span>
+            </div>
+            {info.eissn && (
               <div className="flex items-center gap-2">
                 <Hash className="w-3.5 h-3.5 opacity-60" />
-                <span className="font-semibold select-all">ISSN: {info.issn}</span>
-              </div>
-            )}
-            {info.doi && (
-              <div className="flex items-start gap-2 select-text">
-                <ExternalLink className="w-3.5 h-3.5 mt-0.5 opacity-60 flex-shrink-0" />
-                <div className="flex-1 break-all leading-normal">
-                  <span className="text-secondary-foreground/60 mr-1">DOI:</span>
-                  <a 
-                    href={`https://doi.org/${info.doi}`} 
-                    target="_blank" 
-                    rel="noreferrer"
-                    className="text-accent hover:underline inline-flex items-center gap-0.5 font-semibold"
-                  >
-                    {info.doi}
-                    <ExternalLink className="w-3 h-3 inline opacity-70" />
-                  </a>
-                </div>
+                <span className="font-semibold select-all">eISSN: {info.eissn}</span>
               </div>
             )}
           </div>

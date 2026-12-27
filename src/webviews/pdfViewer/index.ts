@@ -21,6 +21,7 @@ import {
 } from './layoutProfiles';
 import { createTranslator, type MessageKey, type MessageParams } from '../sidePanel/i18n/dictionary';
 import { DoiExtractor } from '../../services/doiExtractor';
+import { extractKeywordsFromPdfMetadata, extractKeywordsFromText, mergePaperKeywords } from '../../services/keywordExtractor';
 import { findCitationSlices } from './citationRanges';
 import { generateBibTeX, sanitizeHttpsPdfUrl, safeDoiUrl } from '../../services/citationHelpers';
 import { extractStandaloneReferenceNumber } from './textRules';
@@ -340,11 +341,13 @@ async function loadPdfDocument() {
     vscode.postMessage({ type: 'ready' });
 
     // 元数据与目录树不阻塞首屏渲染，改为后台并发读取
-    pdfDoc.getMetadata()
+    let pdfMetaKeywordsPromise: Promise<string[]> = Promise.resolve([]);
+    pdfMetaKeywordsPromise = pdfDoc.getMetadata()
       .then(meta => {
         if (meta?.info?.Title) pdfTitleEl.textContent = meta.info.Title;
+        return extractKeywordsFromPdfMetadata(meta?.info?.Keywords);
       })
-      .catch(() => { /* ignore */ });
+      .catch(() => []);
 
     pdfDoc.getOutline()
       .then(outline => {
@@ -368,8 +371,8 @@ async function loadPdfDocument() {
     await renderCurrentPage();
     console.log(`[PDF Viewer] first page ready in ${Math.round(performance.now() - tRender0)}ms (total ${Math.round(performance.now() - t0)}ms)`);
 
-    // 首页 DOI/ISSN 提取异步执行；后台全文扫描延迟 2s 启动，避免与首屏及切换抢占资源
-    extractMetaFromFirstPage().catch(err => console.warn('[PDF Viewer] Meta extract error:', err));
+    // 首页 DOI/ISSN/Keywords 提取异步执行；后台全文扫描延迟 2s 启动，避免与首屏及切换抢占资源
+    extractMetaFromFirstPage(pdfMetaKeywordsPromise).catch(err => console.warn('[PDF Viewer] Meta extract error:', err));
     setTimeout(() => {
       startBackgroundScan().catch(err => console.error('[PDF Viewer] Background scan error:', err));
     }, 2000);
@@ -972,7 +975,7 @@ function renderScaleToMultiplier(renderScale: LayoutConfig['renderScale']): numb
 
 // Removed unused hover text events to avoid single sentence translation
 
-async function extractMetaFromFirstPage() {
+async function extractMetaFromFirstPage(pdfMetaKeywordsPromise?: Promise<string[]>) {
   if (!pdfDoc) return;
   try {
     let richContent = pageRichContentCache.get(1);
@@ -982,6 +985,7 @@ async function extractMetaFromFirstPage() {
       pageRichContentCache.set(1, richContent);
     }
     const text = richContent.items.map(it => it.str).join(' ');
+    const lineText = richContent.items.map(it => it.hasEOL ? `${it.str}\n` : it.str).join(' ');
 
     // Normalize spacing that often occurs in PDF text layer extraction (e.g. "10. 1038 / s..." or "10 . 1038")
     const cleanedText = text.replace(/10\s*\.\s*/gi, '10.').replace(/\s*\/\s*/g, '/').replace(/\s*-\s*/g, '-');
@@ -997,13 +1001,37 @@ async function extractMetaFromFirstPage() {
       if (m) { journal = m[0].trim(); break; }
     }
 
-    if (doi || arxivId || issnMatch || journal) {
+    // 0-token author keyword extraction: page 1 -> page 2 fallback (theses/title pages) -> PDF metadata
+    let textKeywords = extractKeywordsFromText(lineText);
+    if (textKeywords.length === 0) {
+      textKeywords = extractKeywordsFromText(text);
+    }
+    if (textKeywords.length === 0 && pdfDoc.numPages >= 2) {
+      try {
+        let p2Content = pageRichContentCache.get(2);
+        if (!p2Content) {
+          const page2 = await pdfDoc.getPage(2);
+          p2Content = await getPageText(page2);
+          pageRichContentCache.set(2, p2Content);
+        }
+        const p2LineText = p2Content.items.map(it => it.hasEOL ? `${it.str}\n` : it.str).join(' ');
+        textKeywords = extractKeywordsFromText(p2LineText);
+        if (textKeywords.length === 0) {
+          textKeywords = extractKeywordsFromText(p2Content.items.map(it => it.str).join(' '));
+        }
+      } catch { /* ignore page 2 extraction errors */ }
+    }
+    const metaKeywords = pdfMetaKeywordsPromise ? await pdfMetaKeywordsPromise.catch(() => []) : [];
+    const keywords = mergePaperKeywords(textKeywords, metaKeywords);
+
+    if (doi || arxivId || issnMatch || journal || keywords.length > 0) {
       vscode.postMessage({
         type: 'doi-found',
         doi,
         arxivId,
         issn: issnMatch ? issnMatch[1] : undefined,
-        journal
+        journal,
+        ...(keywords.length > 0 ? { keywords } : {})
       });
     }
 

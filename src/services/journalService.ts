@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import type { JournalInfo } from '../types';
 import { lookupRecentDoiMetadata, type DoiMetadata } from './doiResolver';
+import { resolveJournalCoverUrl } from './journalCover';
+import { mergePaperKeywords } from './keywordExtractor';
 import type { JournalSourceType } from '../types/config';
 import { customFetch } from '../utils/fetch';
 import {
@@ -29,6 +31,8 @@ export function mergeJournalMetadata(
 ): JournalInfo {
   const merged: JournalInfo = { ...info };
   if (doi) merged.doi = doi;
+  if (!merged.issn && paperMeta.issn) merged.issn = paperMeta.issn;
+  if (!merged.eissn && paperMeta.eissn) merged.eissn = paperMeta.eissn;
   if (paperMeta.publishYear) merged.publishYear = paperMeta.publishYear;
   if (paperMeta.firstAuthor) merged.firstAuthor = paperMeta.firstAuthor;
   if (paperMeta.firstAuthorAffiliation) merged.firstAuthorAffiliation = paperMeta.firstAuthorAffiliation;
@@ -39,6 +43,20 @@ export function mergeJournalMetadata(
   if (paperMeta.publisher) merged.publisher = paperMeta.publisher;
   if (paperMeta.isOpenAccess !== undefined) merged.isOpenAccess = paperMeta.isOpenAccess;
   if (paperMeta.openAccessUrl) merged.openAccessUrl = paperMeta.openAccessUrl;
+  if (paperMeta.pmid) merged.pmid = paperMeta.pmid;
+  if (paperMeta.pmcId) merged.pmcId = paperMeta.pmcId;
+  if (paperMeta.openAlexId) merged.openAlexId = paperMeta.openAlexId;
+  if (paperMeta.keywords?.length) {
+    merged.keywords = mergePaperKeywords(merged.keywords, paperMeta.keywords);
+  }
+  if (!merged.coverUrl) {
+    merged.coverUrl = resolveJournalCoverUrl({
+      issn: merged.issn,
+      eissn: merged.eissn,
+      doi: merged.doi,
+      publisher: merged.publisher,
+    });
+  }
   return merged;
 }
 
@@ -191,8 +209,8 @@ export class JournalService {
     }
     const now = Date.now();
 
+    const meta = lookupRecentDoiMetadata(queryStr);
     const cachedWithPaperMeta = (info: JournalInfo): JournalInfo => {
-      const meta = lookupRecentDoiMetadata(queryStr);
       if (!meta) return { ...info };
       const merged: JournalInfo = { ...info };
       if (merged.citedByCount === undefined && meta.citedByCount !== undefined) merged.citedByCount = meta.citedByCount;

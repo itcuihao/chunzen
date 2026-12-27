@@ -1,8 +1,11 @@
 import { customFetch } from '../utils/fetch';
 import { DoiExtractor } from './doiExtractor';
+import { normalizeOpenAlexId, normalizePmcId, normalizePmid } from './academicLinks';
+import { extractKeywordsFromOpenAlex } from './keywordExtractor';
 
 export interface DoiMetadata {
   issn?: string;
+  eissn?: string;
   journalName?: string;
   publishYear?: string;
   firstAuthor?: string;
@@ -14,25 +17,21 @@ export interface DoiMetadata {
   publisher?: string;
   isOpenAccess?: boolean;
   openAccessUrl?: string;
+  pmid?: string;
+  pmcId?: string;
+  openAlexId?: string;
+  keywords?: string[];
 }
 
-/** 最近一次 DOI 解析得到的论文级元数据，供期刊查询按 ISSN/期刊名/DOI 关联透传 */
+// 论文级数据只能按 DOI 关联，同刊文章共享 ISSN 和期刊名。
 const recentMetaByKey = new Map<string, DoiMetadata>();
 const RECENT_META_LIMIT = 50;
 
-/** 规范化关联键：去首尾空白、小写并折叠内部空白 */
-function normalizeMetaKey(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
 function rememberPaperMeta(meta: DoiMetadata, doi: string): void {
-  const keys = [doi, meta.issn, meta.journalName]
-    .filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
-    .map((k) => normalizeMetaKey(k as string));
-  for (const key of keys) {
-    recentMetaByKey.delete(key);
-    recentMetaByKey.set(key, meta);
-  }
+  const key = DoiExtractor.normalizeDoi(doi)?.toLowerCase();
+  if (!key) return;
+  recentMetaByKey.delete(key);
+  recentMetaByKey.set(key, meta);
   while (recentMetaByKey.size > RECENT_META_LIMIT) {
     const oldest = recentMetaByKey.keys().next().value;
     if (oldest === undefined) break;
@@ -40,9 +39,8 @@ function rememberPaperMeta(meta: DoiMetadata, doi: string): void {
   }
 }
 
-/** 按查询词（DOI / ISSN / 规范化期刊全名）精确取出最近一次 DOI 解析的论文级元数据 */
 export function lookupRecentDoiMetadata(query: string): DoiMetadata | undefined {
-  const key = normalizeMetaKey(query);
+  const key = DoiExtractor.normalizeDoi(query)?.toLowerCase();
   if (!key) return undefined;
   const direct = recentMetaByKey.get(key);
   if (direct) return { ...direct };
@@ -66,6 +64,7 @@ export class DoiResolver {
     const issns = msg['ISSN'] || [];
     const res: DoiMetadata = {
       issn: issns[0],
+      eissn: issns[1],
       journalName: journalNames[0],
       paperSource: 'crossref'
     };
@@ -112,13 +111,23 @@ export class DoiResolver {
     const res: DoiMetadata = { paperSource: 'openalex' };
     const source = data.primary_location?.source;
     if (source) {
-      const issns = source.issn || [];
+      const issns = Array.isArray(source.issn) ? source.issn.filter((v: unknown): v is string => typeof v === 'string') : [];
       res.issn = source.issn_l || issns[0];
+      const altIssn = issns.find((v: string) => v !== res.issn);
+      if (altIssn) res.eissn = altIssn;
       res.journalName = source.display_name;
       if (typeof source.host_organization_name === 'string' && source.host_organization_name.trim()) {
         res.publisher = source.host_organization_name.trim();
       }
     }
+    const pmid = normalizePmid(data.ids?.pmid);
+    if (pmid) res.pmid = pmid;
+    const pmcId = normalizePmcId(data.ids?.pmcid);
+    if (pmcId) res.pmcId = pmcId;
+    const openAlexId = normalizeOpenAlexId(data.ids?.openalex || data.id);
+    if (openAlexId) res.openAlexId = openAlexId;
+    const keywords = extractKeywordsFromOpenAlex(data.keywords);
+    if (keywords.length) res.keywords = keywords;
     if (typeof data.cited_by_count === 'number') {
       res.citedByCount = data.cited_by_count;
     }
@@ -162,21 +171,37 @@ export class DoiResolver {
     const cleanedDoi = DoiExtractor.normalizeDoi(doi) || doi.trim();
     if (!cleanedDoi) return {};
 
+    let crossrefInfo: DoiMetadata | undefined;
     try {
       console.log(`[ChunZen] 尝试通过 CrossRef 解析 DOI: ${cleanedDoi}`);
       const info = await this.fetchFromCrossRef(cleanedDoi);
       if (info.issn || info.journalName || info.firstAuthor) {
-        rememberPaperMeta(info, cleanedDoi);
-        return info;
+        crossrefInfo = info;
       }
     } catch (err) {
       console.warn(`[ChunZen] CrossRef 解析失败, 尝试备用接口 OpenAlex:`, err);
     }
 
+    if (crossrefInfo) {
+      // Best-effort OpenAlex enrichment for fields CrossRef lacks (keywords, PMID/PMCID, OpenAlex ID, OA)
+      try {
+        const oaInfo = await this.fetchFromOpenAlex(cleanedDoi, 3500);
+        const enriched: DoiMetadata = {
+          ...oaInfo,
+          ...Object.fromEntries(Object.entries(crossrefInfo).filter(([, value]) => value != null && value !== ''))
+        };
+        rememberPaperMeta(enriched, cleanedDoi);
+        return enriched;
+      } catch {
+        rememberPaperMeta(crossrefInfo, cleanedDoi);
+        return crossrefInfo;
+      }
+    }
+
     try {
       console.log(`[ChunZen] 尝试通过 OpenAlex 解析 DOI: ${cleanedDoi}`);
       const info = await this.fetchFromOpenAlex(cleanedDoi);
-      if (info.issn || info.journalName || info.firstAuthor) {
+      if (info.issn || info.journalName || info.firstAuthor || info.pmid || info.pmcId || info.openAlexId || info.keywords?.length) {
         rememberPaperMeta(info, cleanedDoi);
         return info;
       }
@@ -208,13 +233,13 @@ export class DoiResolver {
     return {};
   }
 
-  private static async fetchFromOpenAlex(doi: string): Promise<DoiMetadata> {
+  private static async fetchFromOpenAlex(doi: string, timeoutMs = 5000): Promise<DoiMetadata> {
     const url = `https://api.openalex.org/works/https://doi.org/${encodeURIComponent(doi)}`;
     const resp = await customFetch(url, {
       headers: {
         'User-Agent': 'ChunZenAcademicReader/1.0'
       },
-      signal: AbortSignal.timeout(5000)
+      signal: AbortSignal.timeout(timeoutMs)
     });
 
     if (!resp.ok) {

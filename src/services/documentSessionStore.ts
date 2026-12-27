@@ -47,6 +47,7 @@ export interface TriagePendingPatch {
 export interface DocumentSession {
   lastPageText: SessionPageText | null;
   lastJournalInfo: JournalInfo | null;
+  lastPaperKeywords: string[];
   lastBibliography: SessionBibliography;
   exportConfig: SessionExportConfig | null;
   exportRequestId: number | null;
@@ -180,6 +181,7 @@ function createEmptySession(): DocumentSession {
   return {
     lastPageText: null,
     lastJournalInfo: null,
+    lastPaperKeywords: [],
     lastBibliography: [],
     exportConfig: null,
     exportRequestId: null,

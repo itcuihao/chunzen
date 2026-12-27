@@ -29,6 +29,9 @@ import type { CitationDocumentState, JournalInfo, SelectionHighlight } from '../
 import { getNonce } from '../utils/nonce';
 import { logInfo, logWarn } from '../utils/logger';
 import { type DoiMetadata, DoiResolver } from '../services/doiResolver';
+import { mergeJournalMetadata } from '../services/journalService';
+import { resolveJournalCoverUrl } from '../services/journalCover';
+import { mergePaperKeywords } from '../services/keywordExtractor';
 import { startProgress, advanceProgress, shouldAbort, summarizeFailure } from '../services/pageTranslateProgress';
 import { getDictionary } from '../webviews/sidePanel/i18n/dictionary';
 import type { UiLanguageState } from '../types/config';
@@ -253,7 +256,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
                 arxivId: msg.arxivId
               });
             }
-            await this.handleDoiFound(key, msg.doi, msg.issn, msg.journal);
+            await this.handleDoiFound(key, msg.doi, msg.issn, msg.journal, msg.arxivId, msg.keywords);
             break;
 
           case 'translate-page-paragraphs':
@@ -436,14 +439,23 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     uri: string,
     doi?: string,
     issn?: string,
-    journal?: string
+    journal?: string,
+    arxivId?: string,
+    pdfKeywords?: string[]
   ): Promise<void> {
     const capturedSession = this.sessionStore.get(uri);
     if (!capturedSession) return;
 
     const journalCfg = this.configService.getJournalConfig();
-    if (!journalCfg.enabled) return;
-
+    const localKeywords = mergePaperKeywords(pdfKeywords);
+    if (localKeywords.length) this.sidePanel.updatePaperKeywords(uri, localKeywords);
+    if (!journalCfg.enabled) {
+      this.sidePanel.updateJournal(uri, {
+        name: journal || (arxivId ? 'arXiv' : ''),
+        doi, arxivId, issn, keywords: localKeywords
+      });
+      return;
+    }
     const preferredSource = journalCfg.source;
 
     let resolvedQuery = issn || journal || doi;
@@ -463,29 +475,47 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       }
     }
 
-    if (!resolvedQuery) return;
     if (this.sessionStore.get(uri) !== capturedSession) return;
 
-    try {
-      const info = await this.journalService.query(resolvedQuery, preferredSource);
-      if (this.sessionStore.get(uri) !== capturedSession) return;
-      if (info) {
-        // 复制后再合并论文级元数据，避免污染缓存对象
-        const merged: JournalInfo = { ...info };
-        if (doi) merged.doi = doi;
-        if (paperMeta.publishYear) merged.publishYear = paperMeta.publishYear;
-        if (paperMeta.firstAuthor) merged.firstAuthor = paperMeta.firstAuthor;
-        if (paperMeta.firstAuthorAffiliation) merged.firstAuthorAffiliation = paperMeta.firstAuthorAffiliation;
-        if (paperMeta.lastAuthor) merged.lastAuthor = paperMeta.lastAuthor;
-        if (paperMeta.lastAuthorAffiliation) merged.lastAuthorAffiliation = paperMeta.lastAuthorAffiliation;
-        if (paperMeta.paperSource) {
-          merged.paperSource = paperMeta.paperSource;
-        }
+    const combinedKeywords = mergePaperKeywords(localKeywords, paperMeta.keywords);
+    if (paperMeta.keywords?.length) {
+      this.sidePanel.updatePaperKeywords(uri, combinedKeywords);
+    }
 
-        this.sidePanel.updateJournal(uri, merged);
+    let info: JournalInfo | undefined;
+    if (resolvedQuery) {
+      try {
+        info = await this.journalService.query(resolvedQuery, preferredSource);
+      } catch (err) {
+        console.warn('期刊信息查询失败:', err);
       }
-    } catch (err) {
-      console.warn('期刊信息查询失败:', err);
+      if (this.sessionStore.get(uri) !== capturedSession) return;
+    }
+
+    // 即使期刊分区源未收录（如学位论文、预印本或新刊），只要有 DOI / 期刊名 / arXiv / 关键词也构建基础卡片展示
+    if (!info && (doi || arxivId || paperMeta.journalName || journal || combinedKeywords.length > 0)) {
+      info = {
+        name: paperMeta.journalName || journal || (arxivId ? 'arXiv' : ''),
+        issn: paperMeta.issn || issn,
+        eissn: paperMeta.eissn,
+      };
+    }
+
+    if (info) {
+      const merged = mergeJournalMetadata(info, paperMeta, doi);
+      if (arxivId) merged.arxivId = arxivId;
+      if (combinedKeywords.length > 0) {
+        merged.keywords = mergePaperKeywords(combinedKeywords, merged.keywords);
+      }
+      if (!merged.coverUrl) {
+        merged.coverUrl = resolveJournalCoverUrl({
+          issn: merged.issn || issn,
+          eissn: merged.eissn,
+          doi: merged.doi || doi,
+          publisher: merged.publisher,
+        });
+      }
+      this.sidePanel.updateJournal(uri, merged);
     }
   }
 

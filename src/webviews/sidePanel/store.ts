@@ -165,6 +165,8 @@ interface PanelState {
   // Journal State
   journalInfo: JournalInfo | null;
   setJournalInfo: (info: JournalInfo | null) => void;
+  paperKeywords: string[];
+  setPaperKeywords: (keywords: string[]) => void;
 
   // Glossary State
   glossaryTerms: GlossaryEntry[];
@@ -482,6 +484,8 @@ export const useStore = create<PanelState>((set) => ({
   // Journal State initial
   journalInfo: null,
   setJournalInfo: (journalInfo) => set({ journalInfo }),
+  paperKeywords: [],
+  setPaperKeywords: (paperKeywords) => set({ paperKeywords }),
 
   // Glossary State initial
   glossaryTerms: [],

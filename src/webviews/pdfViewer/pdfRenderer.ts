@@ -12,7 +12,7 @@ import { pdfjs } from './pdfjsRuntime';
 interface PdfDocument {
   numPages: number;
   fingerprints?: readonly (string | null)[];
-  getMetadata(): Promise<{ info?: { Title?: string } }>;
+  getMetadata(): Promise<{ info?: { Title?: string; Keywords?: string } }>;
   getPage(num: number): Promise<PdfPage>;
   getOutline(): Promise<any[] | null>;
   getDestination(dest: string): Promise<any[] | null>;

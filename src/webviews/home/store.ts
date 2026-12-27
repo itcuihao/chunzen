@@ -52,6 +52,10 @@ export function search(
   patch({ input: query, loading: true, sort, filters, result: undefined, matches: {} });
   send({ type: 'home-topic-search', query, sort, filters, requestId: ++requestId });
 }
+export function clearSearch() {
+  ++requestId;
+  patch({ input: '', loading: false, result: undefined, matches: {} });
+}
 export function selectTopic(query: string) {
   const watch = useHome.getState().config?.queries.find((w) => w.query === query);
   patch({ tab: 'discover' });
@@ -107,4 +111,4 @@ export function receive(m: ExtToHomeMessage) {
       break;
   }
 }
-export const sources = { openalex: 'OpenAlex', arxiv: 'arXiv', 'semantic-scholar': 'Semantic Scholar' };
+export const sources = { openalex: 'OpenAlex', pubmed: 'PubMed', arxiv: 'arXiv', 'semantic-scholar': 'Semantic Scholar' };

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { TopicAutoCheckInterval, TopicSearchSort, TopicWatchQuery } from '../types/models';
 
 export const TOPIC_WATCH_STORAGE_KEY = 'chunzen.topicWatchQueries.v1';
+const MAX_WATCH_TOPICS = 30;
 const MAX_KNOWN_IDS = 100;
 const DAY_MS = 86_400_000;
 
@@ -50,25 +51,27 @@ export class TopicWatchService {
     const raw = this.storage.get(TOPIC_WATCH_STORAGE_KEY);
     if (!Array.isArray(raw)) return [];
     return sortWatchQueries(raw.filter(w => typeof w?.id === 'string' && typeof w.query === 'string'
-      && w.query.trim() && Number.isFinite(w.createdAt)).map(normalize)).slice(0, 30);
+      && w.query.trim() && Number.isFinite(w.createdAt)).map(normalize)).slice(0, MAX_WATCH_TOPICS);
   }
 
-  private save(mutate: (items: TopicWatchQuery[]) => void): Promise<void> {
+  private save(mutate: (items: TopicWatchQuery[]) => void | false): Promise<void> {
     const task = this.queue.then(async () => {
       const items = this.list();
-      mutate(items);
-      await this.storage.update(TOPIC_WATCH_STORAGE_KEY, sortWatchQueries(items.map(normalize)).slice(0, 30));
+      if (mutate(items) === false) return;
+      await this.storage.update(TOPIC_WATCH_STORAGE_KEY, sortWatchQueries(items.map(normalize)));
       this.onDidChange?.();
     });
     this.queue = task.catch(() => undefined);
     return task;
   }
 
-  addOrUpdate(query: string, sort: TopicSearchSort = 'newest', options: Omit<WatchPatch, 'query' | 'sort'> = {}) {
+  addOrUpdate(query: string, sort: TopicSearchSort = 'newest', options: Omit<WatchPatch, 'query' | 'sort'> = {}, addOnly = false) {
     const trimmed = query.trim();
     if (!trimmed) return Promise.resolve();
     return this.save(items => {
       const existing = items.find(w => w.query.toLowerCase() === trimmed.toLowerCase());
+      if (existing && addOnly) return false;
+      if (!existing && items.length >= MAX_WATCH_TOPICS) return false;
       if (existing) Object.assign(existing, options, { sort });
       else items.unshift({
         id: 'tw_' + randomUUID(), createdAt: Date.now(), query: trimmed, sort,

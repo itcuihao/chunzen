@@ -21,6 +21,8 @@ import {
   normalizeRetractionDoi,
   type RetractionWatchService
 } from './retractionWatchService';
+import { normalizePmcId, normalizePmid } from './academicLinks';
+import { extractKeywordsFromOpenAlex, mergePaperKeywords } from './keywordExtractor';
 import { customFetch } from '../utils/fetch';
 
 export type FetchLike = (url: string, init?: any) => Promise<any>;
@@ -49,6 +51,8 @@ export interface TopicTrackerOptions {
 
 const OPENALEX_SEARCH_URL = 'https://api.openalex.org/works';
 const ARXIV_SEARCH_URL = 'https://export.arxiv.org/api/query';
+const PUBMED_ESEARCH_URL = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi';
+const PUBMED_ESUMMARY_URL = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi';
 const S2_PAPER_URL = 'https://api.semanticscholar.org/graph/v1/paper';
 const S2_FIELDS = 'title,year,publicationDate,authors,venue,citationCount,externalIds,abstract,openAccessPdf,url';
 
@@ -197,7 +201,9 @@ function parseOpenAlexWorks(data: any): TopicPaper[] {
     const rawId = typeof raw?.id === 'string' ? raw.id.trim() : '';
     const shortId = rawId.includes('/') ? rawId.slice(rawId.lastIndexOf('/') + 1) : rawId;
     const doi = normalizeRetractionDoi(raw?.doi || raw?.ids?.doi);
-    const pmcId = String(raw?.ids?.pmcid ?? '').match(/(?:^|\/)(PMC\d+)\/?$/i)?.[1].toUpperCase();
+    const pmid = normalizePmid(raw?.ids?.pmid);
+    const pmcId = normalizePmcId(raw?.ids?.pmcid);
+    const keywords = extractKeywordsFromOpenAlex(raw?.keywords);
     const arxivId = normalizeArxivId(raw?.ids?.arxiv)
       || normalizeArxivId(doi?.match(/^10\.48550\/arxiv\.(.+)$/)?.[1])
       || normalizeArxivId(raw?.primary_location?.landing_page_url)
@@ -231,11 +237,83 @@ function parseOpenAlexWorks(data: any): TopicPaper[] {
       citedByCount,
       doi,
       arxivId,
+      pmid,
       pmcId,
       url: landingUrl,
       openAccessPdfUrl: oaPdf,
       abstract,
+      keywords: keywords?.length ? keywords : undefined,
       retractionStatus: raw.is_retracted === true ? 'retracted' : 'unknown',
+      pubPeerUrl: buildNeutralPubPeerUrl({ doi, title })
+    });
+  }
+
+  return papers;
+}
+
+const MONTH_MAP: Record<string, string> = {
+  jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+  jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12'
+};
+
+function parsePubMedDate(rawDate: string | undefined): { year?: number; publishedDate?: string } {
+  if (!rawDate || typeof rawDate !== 'string') return {};
+  const m = rawDate.trim().match(/^(\d{4})(?:\s+([A-Za-z]{3})(?:\s+(\d{1,2}))?)?/);
+  if (!m) return {};
+  const year = Number(m[1]);
+  if (!Number.isFinite(year)) return {};
+  const month = m[2] ? MONTH_MAP[m[2].toLowerCase()] : undefined;
+  const day = m[3] ? m[3].padStart(2, '0') : undefined;
+  const publishedDate = month ? `${year}-${month}-${day ?? '01'}` : `${year}-01-01`;
+  return { year, publishedDate };
+}
+
+/** Parse NCBI PubMed ESummary JSON response into normalized TopicPaper objects. */
+export function parsePubMedSummary(data: any): TopicPaper[] {
+  const result = data?.result;
+  const uids: string[] = Array.isArray(result?.uids) ? result.uids : [];
+  const papers: TopicPaper[] = [];
+
+  for (const uid of uids) {
+    const raw = result?.[uid];
+    if (!raw || typeof raw !== 'object') continue;
+    const rawTitle = typeof raw.title === 'string' ? raw.title.replace(/<[^>]+>/g, '').trim() : '';
+    const title = rawTitle.replace(/\.$/, '').trim();
+    if (!title) continue;
+
+    const pmid = normalizePmid(String(raw.uid ?? uid));
+    const articleIds = Array.isArray(raw.articleids) ? raw.articleids : [];
+    const doiRaw = articleIds.find((a: any) => a?.idtype === 'doi')?.value;
+    const pmcRaw = articleIds.find((a: any) => a?.idtype === 'pmc' || a?.idtype === 'pmcid')?.value;
+    const doi = normalizeRetractionDoi(doiRaw);
+    const pmcId = normalizePmcId(pmcRaw);
+
+    const authors = Array.isArray(raw.authors)
+      ? raw.authors
+          .map((a: any) => (typeof a?.name === 'string' ? a.name.trim() : ''))
+          .filter(Boolean)
+          .slice(0, 8)
+      : [];
+
+    const venue = (typeof raw.fulljournalname === 'string' && raw.fulljournalname.trim())
+      || (typeof raw.source === 'string' && raw.source.trim())
+      || undefined;
+
+    const { year, publishedDate } = parsePubMedDate(raw.epubdate || raw.pubdate);
+
+    papers.push({
+      id: pmid ? `pmid:${pmid}` : `pmid:${title.slice(0, 40)}`,
+      sources: ['pubmed'],
+      title,
+      authors,
+      venue,
+      year,
+      publishedDate,
+      doi,
+      pmid,
+      pmcId,
+      url: pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` : (doi ? `https://doi.org/${doi}` : undefined),
+      retractionStatus: 'unknown',
       pubPeerUrl: buildNeutralPubPeerUrl({ doi, title })
     });
   }
@@ -253,6 +331,8 @@ function parseSemanticScholarWorks(data: any): TopicPaper[] {
 
     const doi = normalizeRetractionDoi(raw?.externalIds?.DOI);
     const arxivId = normalizeArxivId(raw?.externalIds?.ArXiv);
+    const pmid = normalizePmid(raw?.externalIds?.PubMed);
+    const pmcId = normalizePmcId(raw?.externalIds?.PubMedCentral);
     const authors = Array.isArray(raw?.authors)
       ? raw.authors.map((a: any) => (typeof a?.name === 'string' ? a.name.trim() : '')).filter(Boolean).slice(0, 8)
       : [];
@@ -273,6 +353,8 @@ function parseSemanticScholarWorks(data: any): TopicPaper[] {
       citedByCount,
       doi,
       arxivId,
+      pmid,
+      pmcId,
       url: safeHttpsUrl(raw?.url || (doi ? `https://doi.org/${doi}` : undefined)),
       openAccessPdfUrl: oaPdf,
       abstract,
@@ -288,6 +370,12 @@ function hasConflictingIdentifiers(a: TopicPaper, b: TopicPaper): boolean {
   const doiA = normalizeRetractionDoi(a.doi);
   const doiB = normalizeRetractionDoi(b.doi);
   if (doiA && doiB && doiA !== doiB) return true;
+  const pmidA = normalizePmid(a.pmid);
+  const pmidB = normalizePmid(b.pmid);
+  if (pmidA && pmidB && pmidA !== pmidB) return true;
+  const pmcA = normalizePmcId(a.pmcId);
+  const pmcB = normalizePmcId(b.pmcId);
+  if (pmcA && pmcB && pmcA !== pmcB) return true;
   const arxivA = normalizeArxivId(a.arxivId);
   const arxivB = normalizeArxivId(b.arxivId);
   if (arxivA && arxivB && arxivA !== arxivB) return true;
@@ -307,6 +395,7 @@ function mergePapers(existing: TopicPaper, incoming: TopicPaper): TopicPaper {
       ? Math.max(existing.citedByCount ?? 0, incoming.citedByCount ?? 0)
       : undefined,
     doi: existing.doi || incoming.doi,
+    pmid: existing.pmid || incoming.pmid,
     pmcId: existing.pmcId || incoming.pmcId,
     retractionStatus: incoming.retractionStatus === 'retracted' ? 'retracted' : existing.retractionStatus,
     arxivId: existing.arxivId || incoming.arxivId,
@@ -315,6 +404,10 @@ function mergePapers(existing: TopicPaper, incoming: TopicPaper): TopicPaper {
     abstract: (existing.abstract?.length ?? 0) >= (incoming.abstract?.length ?? 0)
       ? existing.abstract
       : incoming.abstract,
+    keywords: (() => {
+      const merged = mergePaperKeywords(existing.keywords, incoming.keywords);
+      return merged.length > 0 ? merged : undefined;
+    })(),
     pubPeerUrl: existing.pubPeerUrl || incoming.pubPeerUrl
   };
 }
@@ -326,23 +419,25 @@ export function dedupeAndSortTopicPapers(
 ): TopicPaper[] {
   const merged: TopicPaper[] = [];
   const byDoi = new Map<string, number>();
+  const byPmid = new Map<string, number>();
+  const byPmcId = new Map<string, number>();
   const byArxiv = new Map<string, number>();
   const byTitleYear = new Map<string, number[]>();
 
   for (const paper of papers) {
     const doiKey = normalizeRetractionDoi(paper.doi);
+    const pmidKey = normalizePmid(paper.pmid);
+    const pmcKey = normalizePmcId(paper.pmcId);
     const arxivKey = normalizeArxivId(paper.arxivId);
     const titleKey = normalizeTitleKey(paper.title);
     const tyKey = titleKey ? `${titleKey}::${paper.year ?? ''}` : undefined;
 
-    let matchIdx: number | undefined =
-      (doiKey !== undefined ? byDoi.get(doiKey) : undefined) ??
-      (arxivKey !== undefined ? byArxiv.get(arxivKey) : undefined);
-
-    // Reject candidate if explicit identifiers conflict (e.g., same arXiv but different DOIs).
-    if (matchIdx !== undefined && hasConflictingIdentifiers(merged[matchIdx], paper)) {
-      matchIdx = undefined;
-    }
+    let matchIdx = [
+      doiKey && byDoi.get(doiKey),
+      pmidKey && byPmid.get(pmidKey),
+      pmcKey && byPmcId.get(pmcKey),
+      arxivKey && byArxiv.get(arxivKey)
+    ].find((idx): idx is number => typeof idx === 'number' && !hasConflictingIdentifiers(merged[idx], paper));
 
     if (matchIdx === undefined && tyKey !== undefined) {
       const candidates = byTitleYear.get(tyKey);
@@ -351,24 +446,21 @@ export function dedupeAndSortTopicPapers(
       }
     }
 
+    const idx = matchIdx ?? merged.length;
     if (matchIdx !== undefined) {
-      const updated = mergePapers(merged[matchIdx], paper);
-      merged[matchIdx] = updated;
-      const updatedDoi = normalizeRetractionDoi(updated.doi);
-      const updatedArxiv = normalizeArxivId(updated.arxivId);
-      if (updatedDoi) byDoi.set(updatedDoi, matchIdx);
-      if (updatedArxiv) byArxiv.set(updatedArxiv, matchIdx);
+      merged[idx] = mergePapers(merged[idx], paper);
     } else {
-      const idx = merged.length;
       merged.push({ ...paper, sources: [...paper.sources] });
-      if (doiKey) byDoi.set(doiKey, idx);
-      if (arxivKey) byArxiv.set(arxivKey, idx);
       if (tyKey) {
         const list = byTitleYear.get(tyKey) ?? [];
         list.push(idx);
         byTitleYear.set(tyKey, list);
       }
     }
+    if (doiKey) byDoi.set(doiKey, idx);
+    if (pmidKey) byPmid.set(pmidKey, idx);
+    if (pmcKey) byPmcId.set(pmcKey, idx);
+    if (arxivKey) byArxiv.set(arxivKey, idx);
   }
 
   const enriched = merged.map((paper) => {
@@ -465,6 +557,7 @@ export class TopicTrackerService {
     const tasks = [];
     if (enabled('openalex')) tasks.push(this.searchOpenAlex(term, sort));
     if (enabled('arxiv')) tasks.push(this.searchArxiv(term, sort));
+    if (enabled('pubmed')) tasks.push(this.searchPubMed(term, sort));
     if (enabled('semantic-scholar') && this.semanticScholarApiKey) tasks.push(this.searchSemanticScholar(term));
 
     const settled = await Promise.all(tasks);
@@ -543,6 +636,55 @@ export class TopicTrackerService {
     );
     if (out.status !== 'ok') return { source: 'arxiv', status: out.status, papers: [] };
     return { source: 'arxiv', status: 'ok', papers: parseArxivAtomFeed(out.body) };
+  }
+
+  private async searchPubMed(
+    query: string,
+    sort: TopicSearchSort
+  ): Promise<{ source: TopicPaperSource; status: TopicSourceStatus['status']; papers: TopicPaper[] }> {
+    const doi = normalizeRetractionDoi(query);
+    const searchTerm = doi ? `${doi}[DOI]` : query;
+    const searchParams = new URLSearchParams({
+      db: 'pubmed',
+      term: searchTerm,
+      retmode: 'json',
+      retmax: String(this.limitPerSource),
+      sort: sort === 'newest' ? 'pub_date' : 'relevance'
+    });
+
+    const searchOut = await fetchBodyWithTimeout<any>(
+      this.fetchImpl,
+      `${PUBMED_ESEARCH_URL}?${searchParams.toString()}`,
+      { Accept: 'application/json' },
+      this.timeoutMs,
+      (res) => res.json()
+    );
+    if (searchOut.status !== 'ok') return { source: 'pubmed', status: searchOut.status, papers: [] };
+
+    const searchResult = searchOut.body?.esearchresult;
+    if (searchOut.body?.error || searchResult?.ERROR || !Array.isArray(searchResult?.idlist)) {
+      return { source: 'pubmed', status: 'network', papers: [] };
+    }
+    const ids = searchResult.idlist.filter((id: unknown) => typeof id === 'string' && /^\d+$/.test(id));
+    if (ids.length === 0) return { source: 'pubmed', status: 'ok', papers: [] };
+
+    const summaryParams = new URLSearchParams({
+      db: 'pubmed',
+      id: ids.join(','),
+      retmode: 'json'
+    });
+    const summaryOut = await fetchBodyWithTimeout<any>(
+      this.fetchImpl,
+      `${PUBMED_ESUMMARY_URL}?${summaryParams.toString()}`,
+      { Accept: 'application/json' },
+      this.timeoutMs,
+      (res) => res.json()
+    );
+    if (summaryOut.status !== 'ok') return { source: 'pubmed', status: summaryOut.status, papers: [] };
+    if (summaryOut.body?.error || !Array.isArray(summaryOut.body?.result?.uids)) {
+      return { source: 'pubmed', status: 'network', papers: [] };
+    }
+    return { source: 'pubmed', status: 'ok', papers: parsePubMedSummary(summaryOut.body) };
   }
 
   private async searchSemanticScholar(

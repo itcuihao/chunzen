@@ -63,6 +63,12 @@ export interface JournalInfo {
   citedByCount?: number;
   isOpenAccess?: boolean;
   openAccessUrl?: string;
+  arxivId?: string;
+  pmid?: string;
+  pmcId?: string;
+  openAlexId?: string;
+  keywords?: string[];
+  coverUrl?: string;
 }
 
 export interface GlossaryEntry {
@@ -166,6 +172,9 @@ export interface CitationPaper {
   abstract?: string;
   source?: CitationSource;
   openAlexId?: string;
+  pmid?: string;
+  pmcId?: string;
+  keywords?: string[];
 }
 
 export interface CitationDocumentState {
@@ -329,7 +338,7 @@ export interface RetractionIndexMeta {
   sourceName?: string;
 }
 
-export type TopicPaperSource = 'openalex' | 'arxiv' | 'semantic-scholar';
+export type TopicPaperSource = 'openalex' | 'arxiv' | 'pubmed' | 'semantic-scholar';
 export type TopicSearchSort = 'newest' | 'cited' | 'relevance';
 export type TopicAutoCheckInterval = 'manual' | 'daily' | 'weekly';
 
@@ -351,10 +360,12 @@ export interface TopicPaper {
   citedByCount?: number;
   doi?: string;
   arxivId?: string;
+  pmid?: string;
   pmcId?: string;
   url?: string;
   openAccessPdfUrl?: string;
   abstract?: string;
+  keywords?: string[];
   retractionStatus: RetractionStatus;
   retractionEntry?: RetractionWatchEntry;
   pubPeerUrl?: string;

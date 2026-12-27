@@ -160,7 +160,12 @@ export const App: FunctionComponent = () => {
         });
         break;
       case 'update-journal':
+        if (msg.pdfUri !== useStore.getState().activePdfUri) break;
         setJournalInfo(msg.info);
+        break;
+      case 'update-paper-keywords':
+        if (msg.pdfUri !== useStore.getState().activePdfUri) break;
+        useStore.getState().setPaperKeywords(Array.isArray(msg.keywords) ? msg.keywords : []);
         break;
       case 'loading':
         setIsTranslating(true);
@@ -378,6 +383,8 @@ export const App: FunctionComponent = () => {
             bibliography: {},
             // 真实文档切换时清除旧页状态，避免旧页底图/段落参与新文档的自动翻译
             ...(docChanged ? {
+              journalInfo: null,
+              paperKeywords: [],
               currentPageText: null,
               pageTranslateStreaming: null,
               activeParagraphId: null,

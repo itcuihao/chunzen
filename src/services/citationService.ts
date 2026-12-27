@@ -13,6 +13,8 @@ import type {
   CitationWork
 } from '../types/models';
 import { DoiExtractor } from './doiExtractor';
+import { normalizePmcId, normalizePmid } from './academicLinks';
+import { extractKeywordsFromOpenAlex } from './keywordExtractor';
 import {
   dedupeCitationWorks,
   rebuildAbstractFromInvertedIndex,
@@ -190,6 +192,7 @@ export function parseOpenAlexWork(raw: any): CitationWork | undefined {
 export function parseOpenAlexPaper(raw: any): CitationPaper | undefined {
   const work = parseOpenAlexWork(raw);
   if (!work) return undefined;
+  const keywords = extractKeywordsFromOpenAlex(raw?.keywords);
   return {
     title: work.title,
     year: work.year,
@@ -204,7 +207,10 @@ export function parseOpenAlexPaper(raw: any): CitationPaper | undefined {
     landingUrl: work.landingUrl,
     abstract: work.abstract,
     source: 'openalex',
-    openAlexId: shortOpenAlexId(raw?.id)
+    openAlexId: shortOpenAlexId(raw?.id),
+    pmid: normalizePmid(raw?.ids?.pmid),
+    pmcId: normalizePmcId(raw?.ids?.pmcid),
+    keywords: keywords?.length ? keywords : undefined
   };
 }
 

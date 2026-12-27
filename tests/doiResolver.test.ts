@@ -102,9 +102,8 @@ test('resolveDoi 通过 CrossRef 解析并记住论文级元数据供期刊查�
   assert.equal(meta.publisher, 'Springer Nature');
   assert.equal(meta.issn, '0028-0836');
 
-  assert.equal(lookupRecentDoiMetadata('0028-0836')?.citedByCount, 42);
-  assert.equal(lookupRecentDoiMetadata('nature')?.publisher, 'Springer Nature');
-  assert.equal(lookupRecentDoiMetadata('Nature')?.publisher, 'Springer Nature');
+  assert.equal(lookupRecentDoiMetadata('0028-0836'), undefined);
+  assert.equal(lookupRecentDoiMetadata('Nature'), undefined);
   assert.equal(lookupRecentDoiMetadata('10.1038/s41586-019-0000-0')?.citedByCount, 42);
 });
 
@@ -129,13 +128,10 @@ test('lookupRecentDoiMetadata 仅精确关联，不因子串误匹配不同期�
 
   await DoiResolver.resolveDoi('10.1016/j.cell.2020.0001');
 
-  // 精确匹配命中
-  assert.equal(lookupRecentDoiMetadata('cell')?.citedByCount, 55);
-  // 更长/更短的期刊名不得因子串包含而误匹配
-  assert.equal(lookupRecentDoiMetadata('cell reports'), undefined);
-  assert.equal(lookupRecentDoiMetadata('cell metabolism'), undefined);
-  assert.equal(lookupRecentDoiMetadata('cel'), undefined);
-  assert.equal(lookupRecentDoiMetadata('0092-8674')?.citedByCount, 55);
+  assert.equal(lookupRecentDoiMetadata('https://doi.org/10.1016/J.CELL.2020.0001')?.citedByCount, 55);
+  assert.equal(lookupRecentDoiMetadata('10.1016/j.cell.2020.0002'), undefined);
+  assert.equal(lookupRecentDoiMetadata('cell'), undefined);
+  assert.equal(lookupRecentDoiMetadata('0092-8674'), undefined);
 });
 
 test('resolveDoi 在 CrossRef 不可用时回退 OpenAlex 并解析 OA 字段', async (t) => {
@@ -195,4 +191,27 @@ test('doiResolver.ts 不再硬编码 mailto:chunzen@example.com', async () => {
   const source = readFileSync(new URL('../src/services/doiResolver.ts', import.meta.url), 'utf8');
   assert.ok(!source.includes('mailto:chunzen@example.com'));
   assert.ok(!source.includes('chunzen@example.com'));
+});
+
+test('CrossRef 缺失值不覆盖 OpenAlex 的论文标识、期刊及关键词', async (t) => {
+  t.after(() => { globalThis.fetch = originalFetch; clearRecentDoiMetadata(); });
+  globalThis.fetch = async input => Response.json(String(input).includes('api.crossref.org')
+    ? { status: 'ok', message: { author: [{ family: 'Smith' }], 'is-referenced-by-count': 0 } }
+    : {
+        id: 'https://openalex.org/W123456', ids: { pmid: '42', pmcid: 'PMC456' },
+        primary_location: { source: { display_name: 'Test Journal', issn_l: '1234-5678' } },
+        cited_by_count: 99, keywords: [{ display_name: 'Boron' }],
+        open_access: { is_oa: true, oa_url: 'https://example.org/a' }
+      });
+  const meta = await DoiResolver.resolveDoi('10.1234/article');
+  assert.equal(meta.issn, '1234-5678');
+  assert.equal(meta.journalName, 'Test Journal');
+  assert.equal(meta.pmid, '42');
+  assert.equal(meta.pmcId, 'PMC456');
+  assert.equal(meta.openAlexId, 'W123456');
+  assert.deepEqual(meta.keywords, ['Boron']);
+  assert.equal(meta.citedByCount, 0);
+  assert.equal(lookupRecentDoiMetadata('doi:10.1234/ARTICLE')?.openAccessUrl, 'https://example.org/a');
+  assert.equal(lookupRecentDoiMetadata('1234-5678'), undefined);
+  assert.equal(lookupRecentDoiMetadata('Test Journal'), undefined);
 });

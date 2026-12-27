@@ -17,6 +17,8 @@ import { useStore, type TriageNoticeCode } from '../store';
 import { useI18n } from '../i18n';
 import { postMessage } from '../vscode';
 import { PagePreviewModal, usePagePreview } from './PagePreviewModal';
+import { PaperKeywordsCard } from './PaperKeywordsCard';
+import { PaperLinksBar } from './PaperLinksBar';
 import type { TriageCaption, TriageDecision } from '../../../types/models';
 import {
   normalizeTriageComment,
@@ -294,6 +296,20 @@ export const PaperTriagePanel: FunctionComponent = () => {
           </span>
         )}
       </div>
+
+      {/* 1.5) Primary DOI + secondary third-party links */}
+      <PaperLinksBar
+        compact
+        doi={journalInfo?.doi || citationState?.paper?.doi}
+        pmid={journalInfo?.pmid || citationState?.paper?.pmid}
+        pmcId={journalInfo?.pmcId || citationState?.paper?.pmcId}
+        arxivId={journalInfo?.arxivId || citationState?.paper?.arxivId}
+        openAlexId={journalInfo?.openAlexId || citationState?.paper?.openAlexId}
+        title={citationState?.paper?.title}
+      />
+
+      {/* 1.6) Paper keywords -> multi-select corpus -> Topic Library */}
+      <PaperKeywordsCard />
 
       {/* 2) Single-row reading status bar: one-line note + 3-icon segmented pill */}
       <section className="flex flex-col gap-1" aria-label={t('triage.decision.title')}>

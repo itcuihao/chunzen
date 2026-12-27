@@ -44,7 +44,7 @@ export function buildNeutralPubPeerUrl(input: { doi?: string; title?: string }):
   }
   const title = input.title?.trim();
   if (title && title.length >= 8) {
-    return `https://pubpeer.com/search?q=${encodeURIComponent(title.slice(0, 140))}`;
+    return `https://pubpeer.com/search?q=${encodeURIComponent(Array.from(title).slice(0, 140).join(''))}`;
   }
   return undefined;
 }

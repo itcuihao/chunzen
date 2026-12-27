@@ -27,8 +27,9 @@ function formatAuthors(authors: string[]): string {
   return `${authors.slice(0, 3).join(', ')} et al.`;
 }
 
-function sourceLabel(source: 'openalex' | 'arxiv' | 'semantic-scholar'): string {
+function sourceLabel(source: 'openalex' | 'arxiv' | 'pubmed' | 'semantic-scholar'): string {
   if (source === 'openalex') return 'OpenAlex';
+  if (source === 'pubmed') return 'PubMed';
   if (source === 'arxiv') return 'arXiv';
   return 'S2';
 }

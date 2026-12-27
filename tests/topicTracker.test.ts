@@ -126,6 +126,13 @@ test('TopicTrackerService passes sensitive: true, skips S2 without BYOK key, ded
           </feed>`
       };
     }
+    if (url.includes('eutils.ncbi.nlm.nih.gov')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ esearchresult: { idlist: [] } })
+      };
+    }
     throw new Error(`Unexpected URL called: ${url}`);
   };
 
@@ -173,8 +180,8 @@ test('timeouts abort hanging json and text bodies even when readers ignore abort
     }
   });
   const result = await tracker.search('test');
-  assert.deepEqual(reads.sort(), ['json', 'text']);
-  assert.deepEqual(result.sources.map(s => s.status), ['timeout', 'timeout', 'skipped']);
+  assert.deepEqual(reads.sort(), ['json', 'json', 'text']);
+  assert.deepEqual(result.sources.map(s => s.status), ['timeout', 'timeout', 'timeout', 'skipped']);
   assert.ok(signals.every(signal => signal.aborted));
 });
 

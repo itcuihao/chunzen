@@ -46,6 +46,7 @@ export interface DoiFoundMessage {
   arxivId?: string;
   issn?: string;
   journal?: string;
+  keywords?: string[];
 }
 
 export interface TranslatePageParagraphsMessage {
@@ -262,7 +263,14 @@ export interface TranslateErrorMessage {
 
 export interface UpdateJournalMessage {
   type: 'update-journal';
+  pdfUri: string;
   info: JournalInfo | null;
+}
+
+export interface UpdatePaperKeywordsMessage {
+  type: 'update-paper-keywords';
+  pdfUri: string;
+  keywords: string[];
 }
 
 export interface InitStateMessage {
@@ -604,6 +612,7 @@ export type ExtToPanelMessage =
   | TranslateResultMessage
   | TranslateErrorMessage
   | UpdateJournalMessage
+  | UpdatePaperKeywordsMessage
   | InitStateMessage
   | EnginesStatusMessage
   | EngineTestResultMessage
@@ -842,6 +851,7 @@ export interface TopicSearchRequestMessage {
 
 export interface TopicWatchAddMessage {
   type: 'topic-watch-add';
+  addOnly?: boolean;
   query: string;
   sort: TopicSearchSort;
   resultCount?: number;

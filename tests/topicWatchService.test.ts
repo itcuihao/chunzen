@@ -79,7 +79,7 @@ test('filtered relevance search preserves source rank, normalizes PMC and target
     return {
       ok: true,
       json: async () => ({ results: [
-        { display_name: 'First', publication_year: year - 1, doi: '10.1234/abc', ids: { pmcid: 'https://example.org/PMC123/' } },
+        { display_name: 'First', publication_year: year - 1, doi: '10.1234/abc', ids: { pmcid: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC123/' } },
         { display_name: 'Second', publication_year: year },
         { display_name: 'Withdrawn', publication_year: year, is_retracted: true },
         { display_name: 'Old', publication_year: year - 4 }
@@ -100,4 +100,23 @@ test('filtered relevance search preserves source rank, normalizes PMC and target
   assert.equal(calls[1].searchParams.get('filter'), 'doi:10.1234/abc');
   assert.equal((await tracker.search('arXiv:2401.12345v2', 'newest', { sources: ['arxiv'] })).papers.length, 1);
   assert.equal(calls[2].searchParams.get('id_list'), '2401.12345');
+});
+
+test('concurrent additions only fill free slots and add-only requests preserve existing settings', async () => {
+  const watches = service(Array.from({ length: 29 }, (_, i) => ({
+    id: String(i), query: 'term' + i, createdAt: i, sort: 'cited', autoCheck: 'daily'
+  })));
+  const before = watches.list();
+  let changes = 0;
+  watches.onDidChange = () => changes++;
+  await Promise.all([
+    watches.addOrUpdate('last'),
+    watches.addOrUpdate('overflow'),
+    watches.addOrUpdate(' TERM0 ', 'newest', { knownPaperIds: ['reset'] }, true)
+  ]);
+  assert.equal(changes, 1);
+  assert.equal(watches.list().length, 30);
+  assert.deepEqual(watches.list().filter(w => w.query !== 'last'), before);
+  await watches.addOrUpdate('term0', 'relevance');
+  assert.equal(watches.list().find(w => w.id === '0')?.sort, 'relevance');
 });

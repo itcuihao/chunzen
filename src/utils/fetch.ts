@@ -182,7 +182,7 @@ export function redactSensitiveText(value: string, secrets: string[] = []): stri
     out = out.split(secret).join('[REDACTED]');
   }
   out = out.replace(
-    /([?&](?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature|search|search_query|query)=)[^&\s"'<>]+/gi,
+    /([?&](?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature|search|search_query|query|term)=)[^&\s"'<>]+/gi,
     '$1[REDACTED]'
   );
   return out;
@@ -191,7 +191,7 @@ export function redactSensitiveText(value: string, secrets: string[] = []): stri
 /** 对 URL 中的敏感查询参数做脱敏（保留主机与路径便于排查） */
 export function redactSensitiveUrl(url: string): string {
   return String(url ?? '').replace(
-    /([?&](?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature|search|search_query|query)=)[^&#\s]*/gi,
+    /([?&](?:api[-_]?key|apikey|key|token|access_token|refresh_token|secret|auth|password|signature|search|search_query|query|term)=)[^&#\s]*/gi,
     '$1[REDACTED]'
   );
 }
