@@ -4,19 +4,19 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ChunZen (春蝉) — Read Academic PDFs Inside VS Code</title>
-  <meta name="description" content="ChunZen is an open-source, AI-native academic PDF workspace inside VS Code: layout-aware streaming bilingual translation, AI explanations, journal metrics lookup, and BYOK privacy." />
+  <meta name="description" content="ChunZen is an open-source academic PDF workspace inside VS Code, Cursor, Windsurf, and VSCodium: 0-token figure screening, layout-aware streaming bilingual translation, lossless dual-channel export, topic tracking, and encrypted BYOK privacy." />
   <meta name="theme-color" content="#FAF7F0" />
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/icon.png" />
 
   <meta property="og:title" content="ChunZen (春蝉) — Read Academic PDFs Inside VS Code" />
-  <meta property="og:description" content="Layout-aware streaming bilingual translation, AI explanations, journal metrics lookup, and BYOK privacy — all inside VS Code." />
+  <meta property="og:description" content="0-token figure screening, layout-aware streaming bilingual translation, lossless dual-channel export, topic tracking, and encrypted BYOK privacy — all inside your editor." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://chunzen.haocit.com/" />
   <meta property="og:site_name" content="ChunZen 春蝉" />
   <meta property="og:image" content="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/icon.png" />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="ChunZen (春蝉) — Read Academic PDFs Inside VS Code" />
-  <meta name="twitter:description" content="Layout-aware streaming bilingual translation, AI explanations, journal metrics lookup, and BYOK privacy — all inside VS Code." />
+  <meta name="twitter:description" content="0-token figure screening, layout-aware streaming bilingual translation, lossless dual-channel export, topic tracking, and encrypted BYOK privacy." />
   <meta name="twitter:image" content="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/icon.png" />
 
   <script>
@@ -31,60 +31,77 @@
   </script>
 
   <style>
-    /* ── Tokens ───────────────────────────────────────────────────────────
-       Palette is 1:1 with src/webviews/sidePanel/styles/panel.css
-       (Spring Cicada warm cream light theme / amber-umber dark theme).
-       Shape scale: buttons + chips = pill, cards = 14px, code = 10px.
-    */
     :root {
-      --font-serif: Georgia, "Noto Serif SC", "Songti SC", serif;
+      --font-serif: "Newsreader", Georgia, "Noto Serif SC", "Songti SC", serif;
       --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-      --radius-card: 14px;
-      --radius-code: 10px;
+      --radius-card: 16px;
+      --radius-sm: 10px;
       --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
       --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+      --max-w: 1200px;
     }
 
     html[data-theme="light"] {
       color-scheme: light;
       --bg: #FAF7F0;
-      --card: #F5EFE4;
-      --border: #D8CEBC;
-      --accent: #B45309;
-      --accent-hover: #92400E;
-      --accent-contrast: #FFFFFF;
-      --accent-tint: rgba(180, 83, 9, 0.08);
-      --spot: #166534;
-      --spot-tint: rgba(22, 101, 52, 0.08);
-      --text: #2C2724;
-      --muted: #5C544F;
-      --faint: #8E8278;
-      --inline-code: rgba(216, 206, 188, 0.35);
-      --topbar-bg: rgba(245, 239, 228, 0.92);
+      --bg-elevated: #FFFDF9;
+      --card: #F4EFE4;
+      --card-soft: #F8F4EC;
+      --border: #E0D7C6;
+      --border-strong: #CEC2AC;
+      --text: #241F1B;
+      --muted: #5C534B;
+      --faint: #877C72;
+      --amber: #B45309;
+      --amber-hover: #92400E;
+      --amber-tint: rgba(180, 83, 9, 0.09);
+      --bamboo: #2E593F;
+      --bamboo-hover: #234631;
+      --bamboo-contrast: #FFFFFF;
+      --bamboo-tint: rgba(46, 89, 63, 0.10);
+      --bamboo-stem: rgba(74, 107, 83, 0.28);
+      --bamboo-fill: #3E6B4F;
+      --bamboo-node: #355E44;
+      --cicada-body: #2C251F;
+      --cicada-wing: rgba(255, 253, 249, 0.86);
+      --cicada-vein: #B45309;
+      --topbar-bg: rgba(250, 247, 240, 0.88);
+      --shadow-window: 0 24px 60px rgba(36, 31, 27, 0.09), 0 4px 16px rgba(36, 31, 27, 0.05);
+      --shadow-card: 0 1px 2px rgba(36, 31, 27, 0.04);
     }
 
     html[data-theme="dark"] {
       color-scheme: dark;
-      --bg: #241E15;
-      --card: #32291D;
-      --border: #453929;
-      --accent: #F59E0B;
-      --accent-hover: #D97706;
-      --accent-contrast: #241E15;
-      --accent-tint: rgba(245, 158, 11, 0.12);
-      --spot: #A3E635;
-      --spot-tint: rgba(163, 230, 53, 0.12);
+      --bg: #201B14;
+      --bg-elevated: #2A2319;
+      --card: #2E261B;
+      --card-soft: #262017;
+      --border: #433728;
+      --border-strong: #564734;
       --text: #F4EFE6;
       --muted: #C8BFAE;
-      --faint: rgba(200, 191, 174, 0.68);
-      --inline-code: rgba(69, 57, 41, 0.7);
-      --topbar-bg: rgba(50, 41, 29, 0.92);
+      --faint: rgba(200, 191, 174, 0.66);
+      --amber: #F59E0B;
+      --amber-hover: #FBBF24;
+      --amber-tint: rgba(245, 158, 11, 0.14);
+      --bamboo: #7DB88E;
+      --bamboo-hover: #97CBA6;
+      --bamboo-contrast: #1A241C;
+      --bamboo-tint: rgba(125, 184, 142, 0.14);
+      --bamboo-stem: rgba(125, 184, 142, 0.24);
+      --bamboo-fill: #84CC16;
+      --bamboo-node: #97CBA6;
+      --cicada-body: #F4EFE6;
+      --cicada-wing: rgba(235, 245, 232, 0.22);
+      --cicada-vein: #F59E0B;
+      --topbar-bg: rgba(32, 27, 20, 0.88);
+      --shadow-window: 0 24px 60px rgba(0, 0, 0, 0.36), 0 4px 16px rgba(0, 0, 0, 0.22);
+      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2);
     }
 
     *, *::before, *::after { box-sizing: border-box; }
-
-    html { -webkit-text-size-adjust: 100%; }
+    html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 
     body {
       margin: 0;
@@ -95,1438 +112,1452 @@
       line-height: 1.65;
       -webkit-font-smoothing: antialiased;
       text-rendering: optimizeLegibility;
+      overflow-x: hidden;
     }
 
     a { color: inherit; }
-
     img, svg { display: block; }
-
     button { font: inherit; color: inherit; }
 
-    :focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 3px;
-    }
+    :focus-visible { outline: 2px solid var(--bamboo); outline-offset: 3px; }
+    ::selection { background: var(--bamboo-tint); color: var(--text); }
 
-    ::selection {
-      background: var(--accent-tint);
-      color: var(--text);
-    }
-
-    /* Theme swap is driven by the View Transitions API (see script). */
     ::view-transition-old(root),
-    ::view-transition-new(root) {
-      animation: none;
-      mix-blend-mode: normal;
-    }
-    ::view-transition-old(root) { z-index: 1; }
-    ::view-transition-new(root) { z-index: 2; }
+    ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 
     .container {
       width: 100%;
-      max-width: 1120px;
+      max-width: var(--max-w);
       margin: 0 auto;
-      padding: 0 24px;
+      padding: 0 32px;
     }
 
-    .icon {
-      width: 20px;
-      height: 20px;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 1.75;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      flex: none;
-    }
-
-    /* ── Floating top bar ─────────────────────────────────────────────── */
+    /* ── Header (Option 2: Ink & Bamboo Scholarly) ── */
     .topbar {
       position: sticky;
-      top: 14px;
-      z-index: 30;
-      padding: 0 20px;
+      top: 0;
+      z-index: 50;
+      background: var(--topbar-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
     }
-
     .topbar-inner {
-      max-width: 1120px;
-      margin: 0 auto;
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 8px 10px 8px 14px;
-      background: var(--card);
-      background: var(--topbar-bg);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      border: 1px solid var(--border);
-      border-radius: 999px;
+      justify-content: space-between;
+      gap: 20px;
+      height: 62px;
     }
-
     .brand {
       display: inline-flex;
       align-items: center;
       gap: 10px;
       text-decoration: none;
-      margin-right: auto;
-      min-width: 0;
-    }
-
-    .brand img {
-      width: 28px;
-      height: 28px;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      object-fit: cover;
-    }
-
-    .brand-name {
-      display: inline-flex;
-      align-items: baseline;
-      gap: 6px;
-      font-family: var(--font-serif);
-      font-size: 17px;
       font-weight: 600;
-      letter-spacing: 0.01em;
-      color: var(--text);
-      white-space: nowrap;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: var(--bamboo-tint);
+      border: 1px solid rgba(46, 89, 63, 0.22);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--bamboo);
+      flex-shrink: 0;
+    }
+    .brand-sub {
+      color: var(--faint);
+      font-weight: 400;
+      margin-left: 2px;
+      font-size: 13px;
     }
 
-    .brand-sub {
-      font-family: var(--font-serif);
-      font-size: 13px;
-      font-weight: 500;
-      letter-spacing: 0.04em;
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      font-size: 14px;
       color: var(--muted);
+    }
+    .nav a {
+      text-decoration: none;
+      transition: color 0.16s var(--ease-out);
       white-space: nowrap;
     }
+    .nav a:hover { color: var(--bamboo); }
 
     .topbar-actions {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
     }
-
-    .lang-btn {
+    .lang-toggle {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      height: 34px;
-      padding: 0 12px;
-      border: 1px solid var(--border);
+      gap: 4px;
+      padding: 4px 10px;
       border-radius: 999px;
-      background: transparent;
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--faint);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
       cursor: pointer;
-      transition: transform 320ms var(--ease-spring);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--faint);
+      transition: border-color 0.16s var(--ease-out);
     }
+    .lang-toggle:hover { border-color: var(--border-strong); }
+    .lang-opt.is-active { color: var(--text); font-weight: 600; }
+    .lang-sep { opacity: 0.4; }
 
-    .lang-btn:hover { color: var(--text); }
-    .lang-btn:active { transform: scale(0.96); transition: transform 180ms var(--ease-out); }
-
-    .lang-btn .lang-opt { transition: opacity 180ms var(--ease-out); opacity: 0.62; }
-    .lang-btn .lang-opt.is-active { opacity: 1; color: var(--text); }
-    .lang-btn .lang-sep { opacity: 0.4; }
-
-    .icon-btn {
+    .theme-toggle {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 34px;
-      height: 34px;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: transparent;
-      color: var(--muted);
       cursor: pointer;
-      text-decoration: none;
-      transition: transform 320ms var(--ease-spring);
+      color: var(--muted);
+      transition: border-color 0.16s var(--ease-out), color 0.16s var(--ease-out);
     }
-
-    .icon-btn:hover { color: var(--text); }
-    .icon-btn:active { transform: scale(0.94); transition: transform 180ms var(--ease-out); }
-
-    .icon-sun { display: none; }
-    html[data-theme="dark"] .icon-sun { display: block; }
+    .theme-toggle:hover { border-color: var(--border-strong); color: var(--text); }
+    .theme-toggle svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    html[data-theme="light"] .icon-sun { display: none; }
     html[data-theme="dark"] .icon-moon { display: none; }
 
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      height: 44px;
-      padding: 0 20px;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: transparent;
-      color: var(--text);
-      font-family: var(--font-sans);
-      font-size: 14.5px;
-      font-weight: 600;
-      line-height: 1;
-      text-decoration: none;
-      white-space: nowrap;
-      cursor: pointer;
-      transition: transform 320ms var(--ease-spring);
-    }
-
-    .btn:active { transform: scale(0.96); transition: transform 180ms var(--ease-out); }
-
-    .btn-primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-contrast);
-    }
-
-    .btn-primary:hover {
-      background: var(--accent-hover);
-      border-color: var(--accent-hover);
-    }
-
-    .btn-sm {
-      height: 36px;
-      padding: 0 14px;
-      font-size: 13px;
-    }
-
-    /* ── Hero ─────────────────────────────────────────────────────────── */
+    /* ── Hero (Option 2: Asymmetric Split-Screen) ── */
     .hero {
-      padding: 76px 0 60px;
-      text-align: center;
+      position: relative;
+      padding: 64px 0 80px;
+      overflow: hidden;
+    }
+    .bamboo-wash {
+      position: absolute;
+      pointer-events: none;
+      color: var(--bamboo);
+      opacity: 0.08;
+      z-index: 0;
+    }
+    .bamboo-wash--tl { top: -18px; left: -24px; width: 220px; }
+    .bamboo-wash--br { bottom: -16px; right: 24px; width: 190px; transform: rotate(180deg); opacity: 0.055; }
+
+    .hero-grid {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: 44px;
+      align-items: center;
     }
 
     .hero-badge {
       display: inline-flex;
       align-items: center;
-      gap: 9px;
-      padding: 6px 14px;
-      border: 1px solid var(--border);
+      gap: 8px;
+      padding: 5px 12px;
       border-radius: 999px;
-      background: var(--card);
-      color: var(--muted);
-      font-size: 12.5px;
-      font-weight: 500;
-      letter-spacing: 0.02em;
+      background: var(--bamboo-tint);
+      border: 1px solid rgba(46, 89, 63, 0.22);
+      color: var(--bamboo);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      margin-bottom: 20px;
     }
-
-    .hero-badge::before {
-      content: "";
+    .badge-dot {
       width: 6px;
       height: 6px;
-      border-radius: 50%;
-      background: var(--spot);
-      flex: none;
+      border-radius: 999px;
+      background: currentColor;
     }
 
     .hero h1 {
-      margin: 24px auto 0;
-      max-width: 900px;
+      margin: 0 0 18px;
       font-family: var(--font-serif);
-      font-size: clamp(2.15rem, 5.2vw, 3.6rem);
+      font-size: clamp(34px, 4.1vw, 50px);
+      line-height: 1.12;
       font-weight: 500;
-      line-height: 1.14;
-      letter-spacing: -0.015em;
-      color: var(--text);
+      letter-spacing: -0.02em;
     }
-
     .hero-sub {
-      margin: 20px auto 0;
-      max-width: 640px;
-      font-size: 17px;
+      margin: 0 0 28px;
+      font-size: 16px;
       line-height: 1.65;
       color: var(--muted);
+      max-width: 48ch;
     }
 
     .hero-actions {
-      margin-top: 32px;
       display: flex;
       flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .btn {
+      display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 12px;
+      gap: 8px;
+      padding: 11px 20px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.16s var(--ease-out), background 0.16s var(--ease-out), border-color 0.16s var(--ease-out);
+      white-space: nowrap;
     }
-
-    .hero-actions .btn-primary {
-      height: 48px;
-      padding: 0 24px;
-      font-size: 15px;
+    .btn:active { transform: translateY(1px); }
+    .btn-bamboo {
+      background: var(--bamboo);
+      color: var(--bamboo-contrast);
+      border: 1px solid transparent;
     }
+    .btn-bamboo:hover { background: var(--bamboo-hover); }
+    .btn-outline {
+      background: var(--bg-elevated);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+    }
+    .btn-outline:hover { border-color: var(--bamboo); color: var(--bamboo); }
+    .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
     .cmd-box {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      height: 48px;
-      padding: 0 6px 0 16px;
+      gap: 12px;
+      padding: 8px 8px 8px 14px;
+      border-radius: 10px;
       border: 1px solid var(--border);
-      border-radius: 999px;
-      background: var(--card);
+      background: var(--bg-elevated);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: var(--text);
       max-width: 100%;
     }
-
     .cmd-box code {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      color: var(--text);
-      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      white-space: nowrap;
     }
-
     .copy-btn {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      height: 34px;
-      padding: 0 12px;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 7px;
       border: 1px solid var(--border);
-      border-radius: 999px;
-      background: var(--bg);
+      background: var(--card);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
       color: var(--muted);
-      font-size: 12.5px;
-      font-weight: 600;
       cursor: pointer;
-      flex: none;
-      transition: transform 320ms var(--ease-spring);
+      flex-shrink: 0;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
     }
-
-    .copy-btn:hover { color: var(--text); }
-    .copy-btn:active { transform: scale(0.96); transition: transform 180ms var(--ease-out); }
-    .copy-btn.is-copied { color: var(--spot); border-color: var(--spot); background: var(--spot-tint); }
-
-    .copy-btn .icon { width: 15px; height: 15px; }
-
-    .copy-label {
-      display: inline-block;
-      transition: opacity 180ms var(--ease-out);
-    }
+    .copy-btn:hover { color: var(--text); border-color: var(--border-strong); }
+    .copy-btn.is-copied { color: var(--bamboo); border-color: var(--bamboo); background: var(--bamboo-tint); }
+    .copy-btn svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
     .hero-alt {
-      margin-top: 18px;
-      font-size: 13.5px;
+      margin: 14px 0 0;
+      font-size: 13px;
       color: var(--faint);
     }
-
     .hero-alt a {
       color: var(--muted);
-      text-decoration: underline;
-      text-decoration-color: var(--border);
-      text-underline-offset: 3px;
+      text-decoration: none;
+      border-bottom: 1px solid var(--border-strong);
+      transition: color 0.15s, border-color 0.15s;
     }
+    .hero-alt a:hover { color: var(--bamboo); border-color: var(--bamboo); }
 
-    .hero-alt a:hover { color: var(--accent); text-decoration-color: var(--accent); }
-
-    .demo-frame {
-      margin: 52px auto 0;
-      max-width: 900px;
+    /* Workspace Mockup Window */
+    .mockup {
+      border-radius: 16px;
       border: 1px solid var(--border);
-      border-radius: var(--radius-card);
-      background: var(--card);
-      overflow: hidden;
-      text-align: left;
-    }
-
-    .demo-chrome {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      padding: 11px 14px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .demo-dot {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      flex: none;
-    }
-
-    .demo-title {
-      margin: 0 auto;
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      color: var(--faint);
-      letter-spacing: 0.02em;
-    }
-
-    .demo-body { background: var(--bg); }
-
-    .demo-body img {
-      width: 100%;
-      height: auto;
-    }
-
-    /* ── Sections ─────────────────────────────────────────────────────── */
-    .section { padding: 68px 0; }
-
-    .section-head {
-      max-width: 680px;
-    }
-
-    .section h2 {
-      margin: 0;
-      font-family: var(--font-serif);
-      font-size: clamp(1.7rem, 3.1vw, 2.35rem);
-      font-weight: 500;
-      line-height: 1.2;
-      letter-spacing: -0.01em;
-      color: var(--text);
-    }
-
-    .section-sub {
-      margin: 14px 0 0;
-      max-width: 620px;
-      font-size: 16px;
-      color: var(--muted);
-    }
-
-    /* ── Feature cards (2x2) ──────────────────────────────────────────── */
-    .feature-grid {
-      margin-top: 40px;
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 18px;
-    }
-
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-card);
-      padding: 28px;
-      transition: transform 220ms var(--ease-out);
-    }
-
-    @media (hover: hover) {
-      .card:hover {
-        transform: translateY(-2px);
-        border-color: var(--accent);
-      }
-    }
-
-    .card-icon {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 42px;
-      height: 42px;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      background: var(--bg);
-      color: var(--accent);
-      margin-bottom: 18px;
-    }
-
-    .card h3 {
-      margin: 0 0 10px;
-      font-size: 17.5px;
-      font-weight: 650;
-      line-height: 1.35;
-      color: var(--text);
-    }
-
-    .card p {
-      margin: 0;
-      font-size: 15px;
-      line-height: 1.7;
-      color: var(--muted);
-    }
-
-    .card code,
-    .step code,
-    .privacy-item code {
-      font-family: var(--font-mono);
-      font-size: 0.86em;
-      padding: 1px 5px;
-      border-radius: 5px;
-      background: var(--inline-code);
-      color: var(--text);
-    }
-
-    /* ── Provider setup ───────────────────────────────────────────────── */
-    .providers {
-      margin-top: 34px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .provider-pill {
-      display: inline-flex;
-      align-items: center;
-      height: 36px;
-      padding: 0 16px;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: var(--card);
-      color: var(--muted);
-      font-size: 13.5px;
-      font-weight: 600;
-      white-space: nowrap;
-      cursor: pointer;
-      transition: transform 220ms var(--ease-out);
-    }
-
-    .provider-pill:hover { color: var(--text); border-color: var(--accent); }
-    .provider-pill:active { transform: scale(0.97); transition: transform 180ms var(--ease-out); }
-
-    .provider-pill.is-active {
-      border-color: var(--accent);
-      background: var(--accent-tint);
-      color: var(--accent);
-    }
-
-    .provider-divider {
-      width: 1px;
-      height: 22px;
-      background: var(--border);
-      align-self: center;
-      margin: 0 2px;
-      flex: none;
-    }
-
-    .provider-panel { opacity: 1; transform: translateY(0); }
-
-    .provider-panel.is-swapping {
-      animation: provider-swap 200ms var(--ease-out) both;
-    }
-
-    @keyframes provider-swap {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    .steps {
-      list-style: none;
-      margin: 36px 0 0;
-      padding: 0;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 24px;
-    }
-
-    .step {
-      border-top: 1px solid var(--border);
-      padding-top: 18px;
-    }
-
-    .step-num {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 28px;
-      height: 28px;
-      border: 1px solid var(--accent);
-      border-radius: 50%;
-      color: var(--accent);
-      font-family: var(--font-mono);
-      font-size: 12.5px;
-      font-weight: 600;
-      margin-bottom: 12px;
-    }
-
-    .step-text {
-      margin: 0;
-      font-size: 15px;
-      line-height: 1.7;
-      color: var(--muted);
-    }
-
-    .step-text strong { color: var(--text); font-weight: 650; }
-
-    .step-text a {
-      color: var(--accent);
-      text-decoration: underline;
-      text-decoration-color: var(--accent);
-      text-underline-offset: 3px;
-    }
-
-    .code-card {
-      margin-top: 36px;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-card);
-      background: var(--card);
+      background: var(--bg-elevated);
+      box-shadow: var(--shadow-window);
       overflow: hidden;
     }
-
-    .code-head {
+    .mockup-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 10px 12px 10px 18px;
+      padding: 10px 14px;
+      background: var(--card);
       border-bottom: 1px solid var(--border);
+      font-size: 11.5px;
     }
-
-    .code-file {
+    .mockup-dots { display: flex; gap: 6px; flex-shrink: 0; }
+    .mockup-dots span { width: 9px; height: 9px; border-radius: 999px; background: var(--border-strong); }
+    .mockup-dots span:nth-child(1) { background: #E07A5F; opacity: 0.78; }
+    .mockup-dots span:nth-child(2) { background: #E9C46A; opacity: 0.85; }
+    .mockup-dots span:nth-child(3) { background: #5B8A68; opacity: 0.85; }
+    .mockup-title {
       font-family: var(--font-mono);
-      font-size: 12px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 11px;
+    }
+    .mockup-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--bamboo-tint);
+      color: var(--bamboo);
+      font-weight: 600;
+      font-size: 10.5px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .mockup-body {
+      display: grid;
+      grid-template-columns: 148px minmax(0, 1.35fr) minmax(0, 1fr);
+      min-height: 288px;
+    }
+    .pane { padding: 14px 13px; }
+    .pane + .pane { border-left: 1px solid var(--border); }
+    .pane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 11px;
+      font-size: 11px;
       color: var(--faint);
-      letter-spacing: 0.02em;
+      font-weight: 600;
     }
-
-    .code-block {
-      margin: 0;
-      padding: 18px 20px;
-      overflow-x: auto;
-      background: var(--bg);
+    .pane-hub { background: var(--card-soft); }
+    .hub-tag {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--bamboo-tint);
+      color: var(--bamboo);
+      font-size: 10px;
+      font-weight: 600;
     }
-
-    .code-block code {
+    .hub-card {
+      padding: 9px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      margin-bottom: 9px;
+      font-size: 10.5px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+    .hub-card strong { display: block; color: var(--text); font-size: 10.5px; margin-bottom: 3px; }
+    .hub-wire {
+      margin-top: 6px;
+      height: 36px;
+      border-radius: 6px;
+      border: 1px dashed var(--border-strong);
+      background: var(--card-soft);
+      display: flex;
+      align-items: center;
+      justify-content: center;
       font-family: var(--font-mono);
-      font-size: 13px;
-      line-height: 1.75;
-      color: var(--text);
-      white-space: pre;
+      font-size: 9.5px;
+      color: var(--faint);
     }
+    .pane-pdf .amber-ind { color: var(--amber); font-weight: 600; font-size: 10.5px; white-space: nowrap; }
+    .pdf-h {
+      font-family: var(--font-serif);
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0 0 8px;
+      color: var(--text);
+    }
+    .pdf-p { margin: 0 0 10px; font-size: 11.5px; line-height: 1.55; color: var(--muted); }
+    .pdf-hl {
+      margin: 0 0 8px;
+      padding: 8px 9px;
+      border-radius: 8px;
+      background: var(--amber-tint);
+      border-left: 2.5px solid var(--amber);
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--text);
+    }
+    .hl-chip {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--bamboo-tint);
+      color: var(--bamboo);
+      font-size: 10px;
+      font-weight: 600;
+    }
+    .pane-stream { background: var(--card-soft); }
+    .stream-zh { margin: 0 0 10px; font-size: 11.5px; line-height: 1.6; color: var(--text); }
+    .glossary-card {
+      padding: 8px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      font-size: 10.5px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+    .glossary-card strong {
+      display: block;
+      color: var(--amber);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 3px;
+    }
+    .mockup-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--card);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--faint);
+    }
+    .mockup-foot span:last-child { color: var(--bamboo); font-weight: 600; }
 
-    .tok-key { color: var(--accent); }
-    .tok-placeholder { color: var(--faint); }
-
-    .docs-link {
-      margin-top: 24px;
+    /* ── Sections Shared ── */
+    .section {
+      padding: 76px 0;
+      border-top: 1px solid var(--border);
+    }
+    .eyebrow {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      font-size: 14.5px;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
       font-weight: 600;
-      color: var(--accent);
-      text-decoration: none;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--bamboo);
+      margin-bottom: 10px;
     }
-
-    .docs-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-    .docs-link .icon { width: 16px; height: 16px; }
-
-    /* ── Privacy ──────────────────────────────────────────────────────── */
-    .privacy-grid {
-      margin-top: 38px;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 26px;
-    }
-
-    .privacy-item {
-      border-top: 1px solid var(--border);
-      padding-top: 20px;
-    }
-
-    .privacy-item .icon {
-      width: 22px;
-      height: 22px;
-      color: var(--accent);
-      margin-bottom: 14px;
-    }
-
-    .privacy-item h3 {
-      margin: 0 0 8px;
-      font-size: 16px;
-      font-weight: 650;
-      color: var(--text);
-    }
-
-    .privacy-item p {
+    .section h2 {
       margin: 0;
+      font-family: var(--font-serif);
+      font-size: clamp(28px, 3vw, 36px);
+      line-height: 1.18;
+      font-weight: 500;
+      letter-spacing: -0.015em;
+    }
+    .section-head-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 36px;
+    }
+    .section-note {
+      margin: 0;
+      max-width: 38ch;
       font-size: 14.5px;
-      line-height: 1.7;
+      line-height: 1.6;
       color: var(--muted);
     }
 
-    /* ── Footer ───────────────────────────────────────────────────────── */
-    .footer {
-      margin-top: 20px;
-      border-top: 1px solid var(--border);
-      padding: 36px 0 56px;
+    /* ── Section 3: Core Capabilities — Bento Grid (Option 3) ── */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .bento-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 24px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+      transition: border-color 0.2s var(--ease-out), transform 0.2s var(--ease-out);
+    }
+    .bento-card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .span-3 { grid-column: span 3; }
+    .span-2 { grid-column: span 2; }
+    .span-6 { grid-column: span 6; }
+
+    .bento-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--bamboo);
+    }
+    .bento-badge--amber { color: var(--amber); }
+    .bento-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 10px;
+    }
+    .bento-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .bento-icon--amber { background: var(--amber-tint); color: var(--amber); }
+    .bento-icon--bamboo { background: var(--bamboo-tint); color: var(--bamboo); }
+
+    .bento-card h3 {
+      margin: 8px 0 8px;
+      font-family: var(--font-serif);
+      font-size: 21px;
+      line-height: 1.28;
+      font-weight: 500;
+    }
+    .bento-card p {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.62;
+      color: var(--muted);
     }
 
-    .footer-top {
+    /* Mini UI Schematics in Bento Row 1 */
+    .mini-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      padding: 12px;
+      border-radius: 12px;
+      background: var(--card-soft);
+      border: 1px solid var(--border);
+    }
+    .mini-tile {
+      padding: 10px;
+      border-radius: 9px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--faint);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mini-tile strong { color: var(--text); font-family: var(--font-sans); font-size: 11.5px; }
+    .mini-tile-box {
+      height: 36px;
+      border-radius: 6px;
+      background: var(--card);
+      border: 1px dashed var(--border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .mini-split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 12px;
+      background: var(--card-soft);
+      border: 1px solid var(--border);
+    }
+    .mini-lang {
+      padding: 12px 14px;
+      border-radius: 9px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .mini-lang-tag {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--amber-tint);
+      color: var(--amber);
+      flex-shrink: 0;
+    }
+    .mini-lang-tag--zh { background: var(--bamboo-tint); color: var(--bamboo); }
+
+    /* Bento Row 3: Lossless Export Full-width */
+    .export-row {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 28px;
+    }
+    .export-copy { max-width: 56ch; }
+    .export-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .file-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 11px 16px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--card-soft);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+    }
+    .file-chip svg { width: 16px; height: 16px; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .file-chip--pdf svg { stroke: var(--amber); }
+    .file-chip--md svg { stroke: var(--bamboo); }
+
+    /* ── Section 4: Setup (Option 2 — Light Warm Surface) ── */
+    .setup-shell {
+      display: grid;
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      gap: 36px;
+      align-items: center;
+      padding: 36px;
+      border-radius: 20px;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .setup-copy p {
+      margin: 12px 0 20px;
+      font-size: 14.5px;
+      line-height: 1.65;
+      color: var(--muted);
+      max-width: 56ch;
+    }
+    .setup-copy code {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .provider-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .provider-pill {
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+      cursor: pointer;
+      transition: border-color 0.16s, color 0.16s, background 0.16s;
+    }
+    .provider-pill:hover { border-color: var(--border-strong); color: var(--text); }
+    .provider-pill.is-active {
+      border-color: var(--bamboo);
+      background: var(--bamboo-tint);
+      color: var(--bamboo);
+      font-weight: 600;
+    }
+    .provider-tip {
+      margin: 14px 0 0;
+      padding: 10px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
+    .failover-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: var(--shadow-card);
+    }
+    .failover-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      font-size: 13px;
+    }
+    .failover-head strong { color: var(--text); }
+    .failover-head span { color: var(--faint); font-size: 12px; }
+    .failover-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .failover-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--card-soft);
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+    .failover-name { display: inline-flex; align-items: center; gap: 10px; }
+    .drag-dots { color: var(--faint); font-family: var(--font-mono); letter-spacing: -1px; font-size: 13px; }
+    .status-pill {
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .status-active { background: var(--bamboo-tint); color: var(--bamboo); }
+    .status-standby { background: var(--card); color: var(--muted); border: 1px solid var(--border); }
+    .status-disabled { color: var(--faint); }
+
+    /* ── Section 5: Privacy (Option 2 — Asymmetric 4/8 + 2x2) ── */
+    .privacy-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+      gap: 44px;
+      align-items: start;
+    }
+    .privacy-intro p {
+      margin: 14px 0 0;
+      font-size: 14.5px;
+      line-height: 1.65;
+      color: var(--muted);
+    }
+    .privacy-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .privacy-card {
+      padding: 22px;
+      border-radius: var(--radius-card);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+    }
+    .privacy-card svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: var(--bamboo);
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      margin-bottom: 12px;
+    }
+    .privacy-card h3 {
+      margin: 0 0 6px;
+      font-size: 15.5px;
+      font-weight: 600;
+    }
+    .privacy-card p {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+    .privacy-card a {
+      color: var(--bamboo);
+      text-decoration: none;
+      border-bottom: 1px solid currentColor;
+    }
+
+    /* ── Footer (Option 2 — Light Warm) ── */
+    .footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0 44px;
+      background: var(--card-soft);
+    }
+    .footer-inner {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 18px;
+      gap: 20px;
     }
-
-    .footer-brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      text-decoration: none;
-      color: var(--text);
-      font-family: var(--font-serif);
-      font-size: 16px;
-      font-weight: 600;
-    }
-
-    .footer-brand img {
-      width: 24px;
-      height: 24px;
+    .footer-left { display: flex; flex-direction: column; gap: 8px; }
+    .footer-brand-row { display: inline-flex; align-items: center; gap: 10px; }
+    .version-badge {
+      padding: 2px 8px;
       border-radius: 6px;
+      background: var(--card);
       border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
     }
-
-    .footer-brand-name {
-      display: inline-flex;
-      align-items: baseline;
-      gap: 6px;
-      white-space: nowrap;
-    }
-
+    .footer-copy { margin: 0; font-size: 12.5px; color: var(--faint); }
     .footer-links {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
-      gap: 8px 22px;
+      gap: 20px;
+      font-size: 13px;
+      color: var(--muted);
     }
-
     .footer-links a {
-      font-size: 13.5px;
-      color: var(--muted);
       text-decoration: none;
+      transition: color 0.15s;
     }
+    .footer-links a:hover { color: var(--bamboo); }
 
-    .footer-links a:hover {
-      color: var(--accent);
-      text-decoration: underline;
-      text-underline-offset: 3px;
-    }
-
-    .footer-meta {
+    /* ── Signature Bamboo Scrollbar + Flying/Perching Cicada ── */
+    .bamboo-rail {
+      position: fixed;
+      top: 76px;
+      right: 10px;
+      bottom: 24px;
+      width: 36px;
+      pointer-events: none;
+      z-index: 40;
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px 14px;
-      margin-top: 18px;
-      font-size: 12.5px;
-      color: var(--faint);
+      justify-content: flex-end;
     }
-
-    .footer-version {
-      display: inline-flex;
-      align-items: center;
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      line-height: 1.6;
-      letter-spacing: 0.02em;
-      padding: 2px 9px;
-      border: 1px solid var(--border);
+    .bamboo-stalk-wrap {
+      position: relative;
+      width: 24px;
+      height: 100%;
+    }
+    .bamboo-stem {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: 9px;
+      width: 3px;
       border-radius: 999px;
-      background: var(--card);
-      color: var(--muted);
-      text-decoration: none;
-      transition: color 160ms ease, border-color 160ms ease;
+      background: var(--bamboo-stem);
+      overflow: hidden;
+    }
+    .bamboo-progress {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 0%;
+      background: var(--bamboo-fill);
+      border-radius: 999px;
+      transition: height 0.08s linear;
+    }
+    .bamboo-node {
+      position: absolute;
+      right: 6px;
+      width: 9px;
+      height: 3px;
+      border-radius: 999px;
+      background: var(--bamboo-node);
+      opacity: 0.55;
+      transform: translateY(-50%);
+    }
+    .bamboo-leaf {
+      position: absolute;
+      right: 12px;
+      width: 14px;
+      height: 8px;
+      color: var(--bamboo);
+      opacity: 0.42;
+      transform: translateY(-70%);
+    }
+    .bamboo-leaf--right {
+      right: -2px;
+      transform: translateY(-70%) scaleX(-1);
     }
 
-    .footer-version:hover {
-      color: var(--accent);
-      border-color: var(--accent);
+    .cicada-actor {
+      position: absolute;
+      top: 0;
+      right: -2px;
+      width: 28px;
+      height: 28px;
+      transform-origin: center;
+      will-change: transform;
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.14));
+      transition: transform 0.42s var(--ease-out);
     }
-
-    .footer-meta-sep {
-      width: 1px;
-      height: 12px;
-      background: var(--border);
+    .cicada-actor.is-flying {
+      transition: transform 0.12s linear;
     }
-
-    .footer-email {
-      color: var(--muted);
-      text-decoration: none;
-      overflow-wrap: anywhere;
-      transition: color 160ms ease;
+    .cicada-wing {
+      transform-origin: 14px 12px;
+      transition: transform 0.35s var(--ease-out);
     }
+    .cicada-wing--l { transform: rotate(-6deg); }
+    .cicada-wing--r { transform: rotate(6deg); }
 
-    .footer-email:hover {
-      color: var(--accent);
-      text-decoration: underline;
-      text-underline-offset: 3px;
+    @keyframes wing-flap-l {
+      0%, 100% { transform: rotate(-16deg) scaleX(0.95); }
+      50% { transform: rotate(-42deg) scaleX(1.06); }
     }
-
-    .footer-disclaimer {
-      margin: 24px 0 0;
-      max-width: 780px;
-      font-size: 12.5px;
-      line-height: 1.7;
-      color: var(--faint);
+    @keyframes wing-flap-r {
+      0%, 100% { transform: rotate(16deg) scaleX(0.95); }
+      50% { transform: rotate(42deg) scaleX(1.06); }
     }
-
-    /* ── Motion ───────────────────────────────────────────────────────── */
-    @keyframes rise {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: translateY(0); }
+    .cicada-actor.is-flying .cicada-wing--l {
+      animation: wing-flap-l 0.11s ease-in-out infinite;
     }
-
-    @media (prefers-reduced-motion: no-preference) {
-      .hero-badge { animation: rise 300ms var(--ease-out) both; }
-      .hero h1 { animation: rise 340ms var(--ease-out) 40ms both; }
-      .hero-sub { animation: rise 340ms var(--ease-out) 80ms both; }
-      .hero-actions { animation: rise 340ms var(--ease-out) 120ms both; }
-      .hero-alt { animation: rise 340ms var(--ease-out) 140ms both; }
-      .demo-frame { animation: rise 380ms var(--ease-out) 180ms both; }
+    .cicada-actor.is-flying .cicada-wing--r {
+      animation: wing-flap-r 0.11s ease-in-out infinite;
     }
 
     @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-      }
-      .btn:active,
-      .btn-primary:active,
-      .lang-btn:active,
-      .icon-btn:active,
-      .copy-btn:active {
-        transform: none;
-      }
-      .card:hover { transform: none; }
-      .provider-pill:active { transform: none; }
-      .provider-panel.is-swapping { animation: none; }
+      html { scroll-behavior: auto; }
+      .cicada-actor { transition: none !important; }
+      .cicada-actor.is-flying .cicada-wing--l,
+      .cicada-actor.is-flying .cicada-wing--r { animation: none !important; }
     }
 
-    /* ── Responsive ───────────────────────────────────────────────────── */
-    @media (max-width: 900px) {
-      .feature-grid { grid-template-columns: 1fr; }
-      .steps { grid-template-columns: 1fr; gap: 20px; }
-      .privacy-grid { grid-template-columns: 1fr; gap: 20px; }
+    /* ── Responsive ── */
+    @media (max-width: 1024px) {
+      .hero-grid { grid-template-columns: 1fr; gap: 36px; }
+      .hero-sub { max-width: 60ch; }
+      .setup-shell { grid-template-columns: 1fr; padding: 28px; }
+      .privacy-layout { grid-template-columns: 1fr; gap: 28px; }
+      .section-head-row { flex-direction: column; align-items: flex-start; gap: 10px; }
+      .span-3, .span-2 { grid-column: span 3; }
+      .export-row { flex-direction: column; align-items: flex-start; }
     }
 
-    @media (max-width: 640px) {
-      .container { padding: 0 18px; }
-      .topbar { top: 8px; padding: 0 12px; }
-      .topbar-inner { padding: 6px 8px 6px 12px; gap: 6px; }
-      .topbar-actions { gap: 6px; }
-      .hero { padding: 56px 0 44px; }
-      .hero-sub { font-size: 16px; }
-      .hero-actions { flex-direction: column; align-items: stretch; }
-      .hero-actions .btn-primary { width: 100%; }
-      .cmd-box { justify-content: space-between; }
-      .section { padding: 52px 0; }
-      .card { padding: 22px; }
-      .code-block { padding: 14px 16px; }
-      .demo-title { font-size: 10.5px; }
-    }
-
-    @media (max-width: 500px) {
-      .brand-name { display: none; }
-    }
-
-    @media (max-width: 380px) {
-      .btn-sm { padding: 0 10px; font-size: 12px; }
-      .lang-btn { padding: 0 9px; }
+    @media (max-width: 767px) {
+      .container { padding: 0 20px; }
+      .nav { display: none; }
+      .bamboo-rail { display: none; }
+      .hero { padding: 42px 0 56px; }
+      .section { padding: 54px 0; }
+      .mockup-body { grid-template-columns: 1fr; }
+      .pane + .pane { border-left: none; border-top: 1px solid var(--border); }
+      .bento-grid { grid-template-columns: 1fr; }
+      .span-3, .span-2, .span-6 { grid-column: span 1; }
+      .mini-grid-3 { grid-template-columns: 1fr; }
+      .mini-split { grid-template-columns: 1fr; }
+      .privacy-grid { grid-template-columns: 1fr; }
+      .setup-shell { padding: 22px; }
+      .cmd-box { width: 100%; justify-content: space-between; }
     }
   </style>
 </head>
-<body>
-  <!-- ── 1. Floating top bar ─────────────────────────────────────────── -->
-  <header class="topbar" id="top">
-    <div class="topbar-inner">
-      <a class="brand" href="#top" aria-label="ChunZen home">
-        <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/icon.png" width="28" height="28" alt="ChunZen logo: a cicada perched on a bamboo branch" />
-        <span class="brand-name"><span data-en="ChunZen" data-zh="春蝉">ChunZen</span><span class="brand-sub" data-en="春蝉" data-zh="ChunZen">春蝉</span></span>
+<body id="top">
+  <!-- Right-edge Bamboo Scrollbar & Interactive Cicada -->
+  <div class="bamboo-rail" aria-hidden="true">
+    <div class="bamboo-stalk-wrap" id="bamboo-track">
+      <div class="bamboo-stem"><div class="bamboo-progress" id="bamboo-progress"></div></div>
+      <span class="bamboo-node" style="top: 6%;"></span>
+      <span class="bamboo-node" style="top: 19%;"></span>
+      <span class="bamboo-node" style="top: 33%;"></span>
+      <span class="bamboo-node" style="top: 47%;"></span>
+      <span class="bamboo-node" style="top: 61%;"></span>
+      <span class="bamboo-node" style="top: 75%;"></span>
+      <span class="bamboo-node" style="top: 89%;"></span>
+      <svg class="bamboo-leaf" style="top: 19%;" viewBox="0 0 20 12" fill="currentColor">
+        <path d="M20 10C13 10 6 7 0 1c6 0 14 2 20 9Z" />
+      </svg>
+      <svg class="bamboo-leaf bamboo-leaf--right" style="top: 47%;" viewBox="0 0 20 12" fill="currentColor">
+        <path d="M20 10C13 10 6 7 0 1c6 0 14 2 20 9Z" />
+      </svg>
+      <svg class="bamboo-leaf" style="top: 75%;" viewBox="0 0 20 12" fill="currentColor">
+        <path d="M20 10C13 10 6 7 0 1c6 0 14 2 20 9Z" />
+      </svg>
+      <div class="cicada-actor" id="cicada-actor">
+        <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+          <g class="cicada-wing cicada-wing--l">
+            <path d="M13 11 C7 12, 5 18, 9 23 C12 20, 13 16, 13.5 12 Z" fill="var(--cicada-wing)" stroke="var(--cicada-vein)" stroke-width="0.9" />
+          </g>
+          <g class="cicada-wing cicada-wing--r">
+            <path d="M15 11 C21 12, 23 18, 19 23 C16 20, 15 16, 14.5 12 Z" fill="var(--cicada-wing)" stroke="var(--cicada-vein)" stroke-width="0.9" />
+          </g>
+          <ellipse cx="14" cy="14" rx="2.7" ry="6.2" fill="var(--cicada-body)" />
+          <circle cx="14" cy="7.6" r="2.2" fill="var(--cicada-body)" />
+          <circle cx="12.4" cy="7.2" r="0.65" fill="var(--amber)" />
+          <circle cx="15.6" cy="7.2" r="0.65" fill="var(--amber)" />
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. Sticky Top Bar -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="ChunZen home" data-en-aria="ChunZen home" data-zh-aria="春蝉主页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 21V3" />
+            <path d="M10.5 9h3M10.5 15h3" />
+            <path d="M12 7c2.2-1.8 4.4-2.2 6.5-1.5-1.2 2-3.4 3-6.5 2.5Z" fill="currentColor" fill-opacity="0.22" />
+            <ellipse cx="8.8" cy="12" rx="1.6" ry="3.2" fill="currentColor" fill-opacity="0.25" />
+          </svg>
+        </span>
+        <span><span data-en="ChunZen" data-zh="春蝉">ChunZen</span><span class="brand-sub" data-en="春蝉" data-zh="ChunZen">春蝉</span></span>
       </a>
 
+      <nav class="nav" aria-label="Primary">
+        <a href="#features" data-en="Features" data-zh="核心能力">Features</a>
+        <a href="#setup" data-en="Setup" data-zh="引擎接入">Setup</a>
+        <a href="#privacy" data-en="Privacy" data-zh="隐私安全">Privacy</a>
+        <a href="https://github.com/itcuihao/chunzen" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
       <div class="topbar-actions">
-        <button class="lang-btn" id="lang-toggle" type="button" aria-label="Switch language">
+        <button class="lang-toggle" type="button" id="lang-toggle" aria-label="Switch language">
           <span class="lang-opt is-active" data-lang="en">EN</span>
-          <span class="lang-sep" aria-hidden="true">/</span>
+          <span class="lang-sep">/</span>
           <span class="lang-opt" data-lang="zh">中文</span>
         </button>
-
-        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to dark theme">
-          <svg class="icon icon-moon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="Switch to dark mode">
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
           </svg>
-          <svg class="icon icon-sun" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" />
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4.5" />
             <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
           </svg>
         </button>
-
-        <a class="icon-btn" href="https://github.com/itcuihao/chunzen" target="_blank" rel="noopener" aria-label="ChunZen on GitHub">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" style="fill: currentColor; stroke: none;">
-            <path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05a9.38 9.38 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.8-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.47-.01 2.81 0 .27.18.59.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2z" />
-          </svg>
-        </a>
-
-        <a class="btn btn-primary btn-sm" href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen" target="_blank" rel="noopener">
-          <span data-en="Install in VS Code" data-zh="在 VS Code 中安装">Install in VS Code</span>
-        </a>
       </div>
     </div>
   </header>
 
   <main>
-    <!-- ── 2. Hero ───────────────────────────────────────────────────── -->
+    <!-- 2. Asymmetric Split-Screen Hero (Option 2: Ink & Bamboo Scholarly) -->
     <section class="hero">
-      <div class="container">
-        <span class="hero-badge" data-en="Open Source · MIT · VS Code >= 1.85" data-zh="开源 · MIT · VS Code >= 1.85">Open Source · MIT · VS Code >= 1.85</span>
+      <svg class="bamboo-wash bamboo-wash--tl" viewBox="0 0 200 180" fill="none" aria-hidden="true">
+        <path d="M26 0 L34 180" stroke="currentColor" stroke-width="5" />
+        <path d="M20 52 H40 M22 118 H42" stroke="currentColor" stroke-width="3" />
+        <path d="M32 52 C70 36, 114 34, 152 46 C112 58, 70 60, 32 52 Z" fill="currentColor" />
+        <path d="M34 118 C68 92, 110 82, 140 88 C108 106, 68 118, 34 118 Z" fill="currentColor" />
+      </svg>
+      <svg class="bamboo-wash bamboo-wash--br" viewBox="0 0 200 180" fill="none" aria-hidden="true">
+        <path d="M26 0 L34 180" stroke="currentColor" stroke-width="4" />
+        <path d="M32 60 C72 44, 118 42, 154 54 C114 66, 72 68, 32 60 Z" fill="currentColor" />
+      </svg>
 
-        <h1 data-en="Read Academic PDFs Without Leaving VS Code." data-zh="在 VS Code 里，沉浸式读完每一篇学术论文。">Read Academic PDFs Without Leaving VS Code.</h1>
+      <div class="container hero-grid">
+        <div>
+          <span class="hero-badge">
+            <span class="badge-dot" aria-hidden="true"></span>
+            <span data-en="Open Source · MIT · v0.3.0" data-zh="开源 · MIT · v0.3.0">Open Source · MIT · v0.3.0</span>
+          </span>
 
-        <p class="hero-sub" data-en="Layout-aware streaming bilingual translation, in-panel AI explanations, journal metrics lookup, and bring-your-own-key privacy — all inside your editor." data-zh="版面感知流式双语翻译、划词 AI 释义、期刊分区速查与 BYOK 隐私保护，全部在编辑器内完成。">Layout-aware streaming bilingual translation, in-panel AI explanations, journal metrics lookup, and bring-your-own-key privacy — all inside your editor.</p>
+          <h1 data-en="Read Academic PDFs Without Leaving VS Code." data-zh="在 VS Code 里，沉浸式读完每一篇学术论文。">Read Academic PDFs Without Leaving VS Code.</h1>
 
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen" target="_blank" rel="noopener">
-            <span data-en="Install in VS Code" data-zh="在 VS Code 中安装">Install in VS Code</span>
-          </a>
+          <p class="hero-sub" data-en="0-token figure screening, layout-aware streaming bilingual translation, lossless dual-channel export, topic tracking, and encrypted BYOK privacy — all inside your editor." data-zh="0-Token 图表初筛、版面感知流式双语翻译、双通道无损导出、主题追踪与 SecretStorage 加密隐私保护，全部在编辑器内完成。">0-token figure screening, layout-aware streaming bilingual translation, lossless dual-channel export, topic tracking, and encrypted BYOK privacy — all inside your editor.</p>
+
+          <div class="hero-actions">
+            <a class="btn btn-bamboo" href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16" /></svg>
+              <span data-en="Install in VS Code" data-zh="在 VS Code 中安装">Install in VS Code</span>
+            </a>
+            <a class="btn btn-outline" href="https://open-vsx.org/extension/HaoC/chunzen" target="_blank" rel="noopener">
+              <span data-en="Get on Open VSX" data-zh="在 Open VSX 获取">Get on Open VSX</span>
+            </a>
+          </div>
 
           <div class="cmd-box">
             <code id="install-cmd">code --install-extension HaoC.chunzen</code>
             <button class="copy-btn" type="button" data-copy="#install-cmd" aria-label="Copy install command" data-en-aria="Copy install command" data-zh-aria="复制安装命令">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="9" y="9" width="11" height="11" rx="2" />
                 <path d="M5 15V6a2 2 0 0 1 2-2h9" />
               </svg>
               <span class="copy-label" data-en="Copy" data-zh="复制">Copy</span>
             </button>
           </div>
+
+          <p class="hero-alt">
+            <a href="https://github.com/itcuihao/chunzen/releases" target="_blank" rel="noopener" data-en="GitHub Releases offline VSIX →" data-zh="GitHub Releases 离线 VSIX →">GitHub Releases offline VSIX →</a>
+          </p>
         </div>
 
-        <p class="hero-alt">
-          <span data-en="or download the offline VSIX from " data-zh="也可以从 ">or download the offline VSIX from </span>
-          <a href="https://github.com/itcuihao/chunzen/releases" target="_blank" rel="noopener" data-en="GitHub Releases" data-zh="GitHub Releases">GitHub Releases</a><span data-en="." data-zh=" 下载离线 VSIX。">.</span>
-        </p>
-
-        <div class="demo-frame">
-          <div class="demo-chrome">
-            <span class="demo-dot" aria-hidden="true"></span>
-            <span class="demo-dot" aria-hidden="true"></span>
-            <span class="demo-dot" aria-hidden="true"></span>
-            <span class="demo-title" data-en="paper.pdf — VS Code" data-zh="paper.pdf — VS Code">paper.pdf — VS Code</span>
+        <div class="mockup" role="img" aria-label="ChunZen split-pane workspace preview" data-en-aria="ChunZen split-pane workspace preview" data-zh-aria="春蝉分屏工作区预览">
+          <div class="mockup-bar">
+            <div class="mockup-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="mockup-title" data-en="attention_is_all_you_need.pdf — ChunZen (春蝉)" data-zh="attention_is_all_you_need.pdf — 春蝉工作区">attention_is_all_you_need.pdf — ChunZen (春蝉)</div>
+            <span class="mockup-pill" data-en="0-Token Screening" data-zh="0-Token 初筛">0-Token Screening</span>
           </div>
-          <div class="demo-body">
-            <img
-              src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/demo.gif"
-              width="900"
-              height="584"
-              loading="eager"
-              decoding="async"
-              data-en-alt="ChunZen demo: opening a PDF in VS Code, streaming bilingual translation, selecting text for an AI explanation, and looking up journal metrics"
-              data-zh-alt="春蝉演示：在 VS Code 中打开 PDF、流式双语翻译、划词 AI 释义与期刊信息查询"
-              alt="ChunZen demo: opening a PDF in VS Code, streaming bilingual translation, selecting text for an AI explanation, and looking up journal metrics"
-            />
+          <div class="mockup-body">
+            <div class="pane pane-hub">
+              <div class="pane-head">
+                <span data-en="Paper Hub" data-zh="论文中心">Paper Hub</span>
+                <span class="hub-tag" data-en="4 Figs" data-zh="4 图表">4 Figs</span>
+              </div>
+              <div class="hub-card">
+                <strong data-en="Figure 1 · Architecture" data-zh="图 1 · 模型架构">Figure 1 · Architecture</strong>
+                <div class="hub-wire" data-en="[Transformer]" data-zh="[Transformer]">[Transformer]</div>
+              </div>
+              <div class="hub-card">
+                <strong data-en="Table 1 · WMT14 BLEU" data-zh="表 1 · 评测指标">Table 1 · WMT14 BLEU</strong>
+                <span>28.4 EN-DE · 41.8 EN-FR</span>
+              </div>
+              <div class="hub-card" style="margin-bottom: 0;">
+                <strong data-en="Outline" data-zh="目录">Outline</strong>
+                <span>3.2 Scaled Dot-Product</span>
+              </div>
+            </div>
+
+            <div class="pane pane-pdf">
+              <div class="pane-head">
+                <span data-en="Page 3 / 15 · Reflow & Sync" data-zh="第 3 / 15 页 · 重排同步">Page 3 / 15 · Reflow &amp; Sync</span>
+                <span class="amber-ind" data-en="Click: ON" data-zh="点译：开">Click: ON</span>
+              </div>
+              <h4 class="pdf-h">3.2 Attention</h4>
+              <p class="pdf-p">An attention function can be described as mapping a query and a set of key-value pairs to an output, where the query, keys, values, and output are all vectors.</p>
+              <div class="pdf-hl">The output is computed as a weighted sum of the values, where the weight assigned to each value is computed by a compatibility function.</div>
+              <span class="hl-chip" data-en="Highlighted · Thought attached" data-zh="已高亮 · 已附想法">Highlighted · Thought attached</span>
+            </div>
+
+            <div class="pane pane-stream">
+              <div class="pane-head">
+                <span data-en="Bilingual Stream" data-zh="流式双语">Bilingual Stream</span>
+                <span>DeepSeek · 0.4s</span>
+              </div>
+              <p class="stream-zh"><strong>中文译文 · 句对双向高亮</strong><br />输出被计算为值的加权和，其中分配给每个值的权重由查询与相应键的兼容函数计算得出。</p>
+              <div class="glossary-card">
+                <strong data-en="Glossary Match" data-zh="命中术语表">Glossary Match</strong>
+                <span>compatibility function — 兼容函数</span>
+              </div>
+            </div>
+          </div>
+          <div class="mockup-foot">
+            <span data-en="Export _annotated.pdf" data-zh="导出 _annotated.pdf">Export _annotated.pdf</span>
+            <span data-en="Markdown Ready" data-zh="Markdown 就绪">Markdown Ready</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ── 3. Core capabilities (2x2) ────────────────────────────────── -->
+    <!-- 3. Core Capabilities — Bento Grid (Option 3: Amber Workbench Bento) -->
     <section class="section" id="features">
       <div class="container">
-        <div class="section-head">
-          <h2 data-en="Everything a paper asks for" data-zh="读一篇论文需要的全部能力">Everything a paper asks for</h2>
-          <p class="section-sub" data-en="Four things ChunZen does inside the editor, without a browser tab or a second app." data-zh="春蝉在编辑器内完成四件事，不需要额外浏览器标签页或第二个应用。">Four things ChunZen does inside the editor, without a browser tab or a second app.</p>
+        <div class="section-head-row">
+          <div>
+            <span class="eyebrow" data-en="Core Capabilities" data-zh="核心能力">Core Capabilities</span>
+            <h2 data-en="Crafted for Deep Academic Reading" data-zh="为深度学术阅读打磨">Crafted for Deep Academic Reading</h2>
+          </div>
+          <p class="section-note" data-en="Every workflow is engineered to preserve your focus, protect your source files, and minimize token waste." data-zh="每一项工作流都为保护专注力、守住原文件只读与节省 Token 而设计。">Every workflow is engineered to preserve your focus, protect your source files, and minimize token waste.</p>
         </div>
 
-        <div class="feature-grid">
-          <article class="card">
-            <span class="card-icon">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <path d="M12 4v16" />
-                <path d="M6 9h3M6 12h3M15 9h3M15 12h3M15 15h3" />
-              </svg>
-            </span>
-            <h3 data-en="Layout-aware streaming bilingual translation" data-zh="版面感知流式双语翻译">Layout-aware streaming bilingual translation</h3>
-            <p data-en="ChunZen parses multi-column layouts, tables, formulas and captions into structured paragraphs, streams the translation into the side panel, and keeps two-way hover highlighting in sync between the PDF and the translated text." data-zh="多栏、表格、公式与图注结构化解析，译文逐字流式输出到侧边面板；PDF 段落与译文之间双向悬停高亮，逐句对照阅读。">ChunZen parses multi-column layouts, tables, formulas and captions into structured paragraphs, streams the translation into the side panel, and keeps two-way hover highlighting in sync between the PDF and the translated text.</p>
+        <div class="bento-grid">
+          <!-- Row 1: Two wide schematic cards -->
+          <article class="bento-card span-3">
+            <div>
+              <span class="bento-badge" data-en="0-Token Screening" data-zh="0-Token 初筛">0-Token Screening</span>
+              <h3 data-en="0-Token Figure Screening & Paper Hub" data-zh="0-Token 图表初筛与论文中心">0-Token Figure Screening &amp; Paper Hub</h3>
+              <p data-en="Preview figures, tables, and paper outline before spending a single API token, plus low-token concise summaries." data-zh="在消耗任何 Token 之前先浏览全文图表与目录脉络，并支持低 Token 精简摘要速览。">Preview figures, tables, and paper outline before spending a single API token, plus low-token concise summaries.</p>
+            </div>
+            <div class="mini-grid-3" aria-hidden="true">
+              <div class="mini-tile">
+                <strong>Fig 1</strong>
+                <div class="mini-tile-box" data-en="Diagram" data-zh="架构图">Diagram</div>
+              </div>
+              <div class="mini-tile">
+                <strong>Table 1</strong>
+                <div class="mini-tile-box" data-en="Metrics" data-zh="指标表">Metrics</div>
+              </div>
+              <div class="mini-tile">
+                <strong>Outline</strong>
+                <div class="mini-tile-box">§1 – §6</div>
+              </div>
+            </div>
           </article>
 
-          <article class="card">
-            <span class="card-icon">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 6.5C10.5 5.2 8.6 4.5 6 4.5H4v13h2c2.6 0 4.5.7 6 2 1.5-1.3 3.4-2 6-2h2v-13h-2c-2.6 0-4.5.7-6 2z" />
-                <path d="M12 6.5v13" />
-              </svg>
-            </span>
-            <h3 data-en="Contextual AI explanations and terminology management" data-zh="划词 AI 释义与术语管理">Contextual AI explanations and terminology management</h3>
-            <p data-en="Select any word, phrase or sentence to get a translation first, then an AI explanation of meaning and background. Highlight it, attach a note, or save it as a glossary term — with 59 built-in academic terms and CSV/TSV/TXT/JSON import." data-zh="选中任意词句，先给译文、再解释含义与背景；可高亮、写笔记或直接记为术语。内置 59 条预置学术术语，支持 CSV/TSV/TXT/JSON 批量导入。">Select any word, phrase or sentence to get a translation first, then an AI explanation of meaning and background. Highlight it, attach a note, or save it as a glossary term — with 59 built-in academic terms and CSV/TSV/TXT/JSON import.</p>
+          <article class="bento-card span-3">
+            <div>
+              <span class="bento-badge bento-badge--amber" data-en="Bilingual Split" data-zh="多视图双语">Bilingual Split</span>
+              <h3 data-en="Multi-View Bilingual Reading" data-zh="多视图双语沉浸阅读">Multi-View Bilingual Reading</h3>
+              <p data-en="Side-by-side streaming translation, full-page Overlay, Reflow view, cross-page figure preview, two-way sentence hover sync, and click/auto translate toggle." data-zh="侧边栏流式对照、整页叠加（Overlay）、重排（Reflow）、跨页图表弹出预览、句对双向定位及点击/自动翻译切换。">Side-by-side streaming translation, full-page Overlay, Reflow view, cross-page figure preview, two-way sentence hover sync, and click/auto translate toggle.</p>
+            </div>
+            <div class="mini-split" aria-hidden="true">
+              <div class="mini-lang">
+                <span class="mini-lang-tag">EN</span>
+                <span>Scaled Dot-Product</span>
+              </div>
+              <div class="mini-lang">
+                <span class="mini-lang-tag mini-lang-tag--zh">中文</span>
+                <span>缩放点积注意力</span>
+              </div>
+            </div>
           </article>
 
-          <article class="card">
-            <span class="card-icon">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 19V5" />
-                <path d="M4 19h16" />
-                <path d="M8 16v-4" />
-                <path d="M12 16V8" />
-                <path d="M16 16v-6" />
-              </svg>
-            </span>
-            <h3 data-en="Journal metrics in one click" data-zh="期刊指标一键速查">Journal metrics in one click</h3>
-            <p data-en="Extracts the DOI/ISSN from the first page, resolves paper and journal metadata through CrossRef or OpenAlex, then pulls impact factor, CAS ranking and JCR quartile from AbleSci or LetPub — with automatic failover between the two." data-zh="从 PDF 首页提取 DOI/ISSN，经 CrossRef/OpenAlex 解析论文与期刊元数据，再由科研通 AbleSci / LetPub 返回影响因子、中科院分区与 JCR 分区，两者自动故障转移。">Extracts the DOI/ISSN from the first page, resolves paper and journal metadata through CrossRef or OpenAlex, then pulls impact factor, CAS ranking and JCR quartile from AbleSci or LetPub — with automatic failover between the two.</p>
+          <!-- Row 2: Three compact equal cards -->
+          <article class="bento-card span-2">
+            <div>
+              <span class="bento-icon bento-icon--amber" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 6.5C10.5 5.2 8.6 4.5 6 4.5H4v13h2c2.6 0 4.5.7 6 2 1.5-1.3 3.4-2 6-2h2v-13h-2c-2.6 0-4.5.7-6 2z" /><path d="M12 6.5v13" /></svg>
+              </span>
+              <h3 data-en="AI Explanations, Notes & Glossary" data-zh="划词释义、想法与术语表">AI Explanations, Notes &amp; Glossary</h3>
+              <p data-en="Select any phrase for translation + context explanation. Decoupled highlights & thoughts, 59 built-in academic terms, CSV/TSV/TXT/JSON import." data-zh="选中词句即得译文与背景释义；划线与想法解耦，内置 59 条学术术语，支持 CSV/TSV/TXT/JSON 批量导入。">Select any phrase for translation + context explanation. Decoupled highlights &amp; thoughts, 59 built-in academic terms, CSV/TSV/TXT/JSON import.</p>
+            </div>
           </article>
 
-          <article class="card">
-            <span class="card-icon">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" />
-                <path d="M9.5 12l1.8 1.8 3.4-3.6" />
-              </svg>
-            </span>
-            <h3 data-en="BYOK privacy and offline reading" data-zh="BYOK 隐私与离线阅读">BYOK privacy and offline reading</h3>
-            <p><span data-en="PDFs render offline. API keys and PDF content go only to your configured endpoints. You can opt out of anonymous usage statistics." data-zh="PDF 可离线阅读。API 密钥和 PDF 内容仅发送到你配置的端点。匿名使用统计可随时关闭。">PDFs render offline. API keys and PDF content go only to your configured endpoints. You can opt out of anonymous usage statistics.</span> <a href="https://github.com/itcuihao/chunzen/blob/main/PRIVACY.md" data-en="Privacy policy" data-zh="隐私说明">Privacy policy</a></p>
+          <article class="bento-card span-2">
+            <div>
+              <span class="bento-icon bento-icon--bamboo" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 16v-4M12 16V8M16 16v-6" /></svg>
+              </span>
+              <h3 data-en="Journal Metrics, Topic Tracker & Retraction Watch" data-zh="期刊指标、主题追踪与撤稿监测">Journal Metrics, Topic Tracker &amp; Retraction Watch</h3>
+              <p data-en="One-click IF / CAS / JCR lookup, OpenAlex + arXiv topic tracking, and offline 4-state Retraction Watch index with neutral source attribution." data-zh="一键查询 IF / 中科院 / JCR 分区、OpenAlex + arXiv 主题追踪，以及离线四态分级 Retraction Watch 索引（中性来源展示）。">One-click IF / CAS / JCR lookup, OpenAlex + arXiv topic tracking, and offline 4-state Retraction Watch index with neutral source attribution.</p>
+            </div>
+          </article>
+
+          <article class="bento-card span-2">
+            <div>
+              <span class="bento-icon bento-icon--bamboo" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" /><path d="M9.5 12l1.8 1.8 3.4-3.6" /></svg>
+              </span>
+              <h3 data-en="Encrypted BYOK & Offline Reading" data-zh="SecretStorage 加密与离线阅读">Encrypted BYOK &amp; Offline Reading</h3>
+              <p data-en="Bundled PDF.js works offline, API keys are encrypted in VS Code SecretStorage, DeepSeek disables thinking mode by default to prevent cost spikes, and opt-out anonymous telemetry." data-zh="内置 PDF.js 可离线阅读，API Key 加密存于 SecretStorage，DeepSeek 默认关闭思考模式防成本翻倍，匿名遥测可随时关闭。">Bundled PDF.js works offline, API keys are encrypted in VS Code SecretStorage, DeepSeek disables thinking mode by default to prevent cost spikes, and opt-out anonymous telemetry.</p>
+            </div>
+          </article>
+
+          <!-- Row 3: Full-width lossless export card -->
+          <article class="bento-card span-6 export-row">
+            <div class="export-copy">
+              <span class="bento-badge bento-badge--amber" data-en="Lossless Export" data-zh="无损双通道导出">Lossless Export</span>
+              <h3 data-en="Lossless Dual-Channel Export" data-zh="结构化 Markdown 与带批注 PDF 副本">Lossless Dual-Channel Export</h3>
+              <p data-en="Export structured Markdown notes or an original-layout annotated PDF copy (_annotated.pdf) without ever modifying your source PDF." data-zh="支持导出结构化 Markdown 笔记，或另存保留原版面的带批注 PDF 副本（_annotated.pdf），绝不覆写原始文献文件。">Export structured Markdown notes or an original-layout annotated PDF copy (<code>_annotated.pdf</code>) without ever modifying your source PDF.</p>
+            </div>
+            <div class="export-chips">
+              <span class="file-chip file-chip--pdf">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>
+                paper_annotated.pdf
+              </span>
+              <span class="file-chip file-chip--md">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M8 15h8M8 11h4" /></svg>
+                paper_notes.md
+              </span>
+            </div>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- ── 4. Provider setup ─────────────────────────────────────────── -->
+    <!-- 4. Setup Section (Option 2: Light Warm Surface) -->
     <section class="section" id="setup">
       <div class="container">
-        <div class="section-head">
-          <h2 data-en="Connect your engine in two minutes" data-zh="2 分钟接入翻译引擎">Connect your engine in two minutes</h2>
-          <p class="section-sub" data-en="Bring your own key (BYOK). Connect OpenAI-compatible LLMs, Baidu Translate or a Custom HTTP endpoint — drag to reorder multiple engines for automatic failover, and toggle each engine on or off independently." data-zh="自带密钥（BYOK）。支持 OpenAI 兼容大模型、百度翻译与自定义 HTTP 接口，可拖拽排序多引擎自动故障转移，并独立开关每个引擎。">Bring your own key (BYOK). Connect OpenAI-compatible LLMs, Baidu Translate or a Custom HTTP endpoint — drag to reorder multiple engines for automatic failover, and toggle each engine on or off independently.</p>
-        </div>
+        <div class="setup-shell">
+          <div class="setup-copy">
+            <span class="eyebrow" data-en="Quick Setup" data-zh="快速接入">Quick Setup</span>
+            <h2 data-en="Connect your engine in two minutes" data-zh="2 分钟接入翻译引擎">Connect your engine in two minutes</h2>
+            <p data-en="Enter your API keys directly in the ChunZen Settings panel — keys are stored encrypted via VS Code SecretStorage and never written in plaintext to settings.json. DeepSeek disables thinking mode by default to keep translation fast and low-cost." data-zh="建议直接在春蝉侧边栏设置页填写 API Key——密钥通过 VS Code SecretStorage 加密保存，不再明文写入 settings.json。DeepSeek 默认关闭思考模式，避免翻译成本翻倍。">Enter your API keys directly in the ChunZen Settings panel — keys are stored encrypted via VS Code <code>SecretStorage</code> and never written in plaintext to <code>settings.json</code>. DeepSeek disables thinking mode by default to keep translation fast and low-cost.</p>
 
-        <div class="providers" role="tablist" aria-label="Supported engines and providers">
-          <button class="provider-pill is-active" type="button" role="tab" id="tab-xai" data-provider="xai" aria-selected="true" aria-controls="provider-panel">xAI (Grok)</button>
-          <button class="provider-pill" type="button" role="tab" id="tab-openai" data-provider="openai" aria-selected="false" aria-controls="provider-panel" tabindex="-1">OpenAI</button>
-          <button class="provider-pill" type="button" role="tab" id="tab-openrouter" data-provider="openrouter" aria-selected="false" aria-controls="provider-panel" tabindex="-1">OpenRouter</button>
-          <button class="provider-pill" type="button" role="tab" id="tab-deepseek" data-provider="deepseek" aria-selected="false" aria-controls="provider-panel" tabindex="-1">DeepSeek</button>
-          <button class="provider-pill" type="button" role="tab" id="tab-bigmodel" data-provider="bigmodel" aria-selected="false" aria-controls="provider-panel" tabindex="-1">BigModel</button>
-          <button class="provider-pill" type="button" role="tab" id="tab-siliconflow" data-provider="siliconflow" aria-selected="false" aria-controls="provider-panel" tabindex="-1">SiliconFlow</button>
-          <button class="provider-pill" type="button" role="tab" id="tab-customRelay" data-provider="customRelay" aria-selected="false" aria-controls="provider-panel" tabindex="-1">Custom / Relay</button>
-          <span class="provider-divider" role="presentation" aria-hidden="true"></span>
-          <button class="provider-pill" type="button" role="tab" id="tab-baidu" data-provider="baidu" aria-selected="false" aria-controls="provider-panel" tabindex="-1"><span data-en="Baidu Translate" data-zh="百度翻译">Baidu Translate</span></button>
-          <button class="provider-pill" type="button" role="tab" id="tab-customHttp" data-provider="customHttp" aria-selected="false" aria-controls="provider-panel" tabindex="-1"><span data-en="Custom HTTP" data-zh="自定义 HTTP">Custom HTTP</span></button>
-        </div>
-
-        <div class="provider-panel" id="provider-panel" role="tabpanel" aria-labelledby="tab-xai">
-          <ol class="steps" id="provider-steps"></ol>
-
-          <div class="code-card">
-            <div class="code-head">
-              <span class="code-file">settings.json</span>
-              <button class="copy-btn" type="button" data-copy="#settings-code" aria-label="Copy settings.json snippet" data-en-aria="Copy settings.json snippet" data-zh-aria="复制 settings.json 配置片段">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="9" y="9" width="11" height="11" rx="2" />
-                  <path d="M5 15V6a2 2 0 0 1 2-2h9" />
-                </svg>
-                <span class="copy-label" data-en="Copy" data-zh="复制">Copy</span>
-              </button>
+            <div class="provider-pills" role="tablist" aria-label="Supported providers">
+              <button class="provider-pill is-active" type="button" role="tab" aria-selected="true" data-provider="deepseek">DeepSeek</button>
+              <button class="provider-pill" type="button" role="tab" aria-selected="false" data-provider="openai">OpenAI</button>
+              <button class="provider-pill" type="button" role="tab" aria-selected="false" data-provider="openrouter">OpenRouter</button>
+              <button class="provider-pill" type="button" role="tab" aria-selected="false" data-provider="xai">xAI (Grok)</button>
+              <button class="provider-pill" type="button" role="tab" aria-selected="false" data-provider="bigmodel">BigModel</button>
+              <button class="provider-pill" type="button" role="tab" aria-selected="false" data-provider="siliconflow">SiliconFlow</button>
+              <button class="provider-pill" type="button" role="tab" aria-selected="false" data-provider="relay"><span data-en="Custom Relay" data-zh="自定义中转">Custom Relay</span></button>
+              <button class="provider-pill" type="button" role="tab" aria-selected="false" data-provider="baidu"><span data-en="Baidu Translate" data-zh="百度翻译">Baidu Translate</span></button>
+              <button class="provider-pill" type="button" role="tab" aria-selected="false" data-provider="http"><span data-en="Custom HTTP" data-zh="自定义 HTTP">Custom HTTP</span></button>
             </div>
-            <pre class="code-block"><code id="settings-code"></code></pre>
+
+            <div class="provider-tip" id="provider-tip"></div>
+          </div>
+
+          <div class="failover-card">
+            <div class="failover-head">
+              <strong data-en="Engine Failover Order" data-zh="多引擎故障转移顺序">Engine Failover Order</strong>
+              <span data-en="Drag to reorder" data-zh="拖拽排序">Drag to reorder</span>
+            </div>
+            <div class="failover-list">
+              <div class="failover-item">
+                <span class="failover-name"><span class="drag-dots" aria-hidden="true">⋮⋮</span> 1. DeepSeek</span>
+                <span class="status-pill status-active" data-en="Active" data-zh="主用">Active</span>
+              </div>
+              <div class="failover-item">
+                <span class="failover-name"><span class="drag-dots" aria-hidden="true">⋮⋮</span> 2. OpenRouter</span>
+                <span class="status-pill status-standby" data-en="Standby" data-zh="备用">Standby</span>
+              </div>
+              <div class="failover-item">
+                <span class="failover-name"><span class="drag-dots" aria-hidden="true">⋮⋮</span> 3. Baidu Translate</span>
+                <span class="status-pill status-disabled" data-en="Disabled" data-zh="已停用">Disabled</span>
+              </div>
+            </div>
           </div>
         </div>
-
-        <a class="docs-link" href="https://github.com/itcuihao/chunzen/blob/main/README.md" data-en-href="https://github.com/itcuihao/chunzen/blob/main/README.md" data-zh-href="https://github.com/itcuihao/chunzen/blob/main/README.zh-CN.md" target="_blank" rel="noopener">
-          <span data-en="Read the full setup guide on GitHub" data-zh="在 GitHub 查看完整配置文档">Read the full setup guide on GitHub</span>
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M7 17L17 7" />
-            <path d="M8 7h9v9" />
-          </svg>
-        </a>
       </div>
     </section>
 
-    <!-- ── 5. Privacy & data flow ────────────────────────────────────── -->
+    <!-- 5. Privacy & Data Flow (Option 2: Asymmetric 4/8 + 2x2) -->
     <section class="section" id="privacy">
-      <div class="container">
-        <div class="section-head">
-          <h2 data-en="Privacy and data flow" data-zh="隐私与数据流向">Privacy and data flow</h2>
-          <p class="section-sub"><span data-en="API keys and PDF content go only to the endpoints you configure. ChunZen collects only anonymous usage statistics, and you can opt out." data-zh="API 密钥和 PDF 内容仅发送到你配置的端点。春蝉只收集匿名使用统计，可随时关闭。">API keys and PDF content go only to the endpoints you configure. ChunZen collects only anonymous usage statistics, and you can opt out.</span> <a href="https://github.com/itcuihao/chunzen/blob/main/PRIVACY.md" data-en="Privacy policy" data-zh="隐私说明">Privacy policy</a></p>
+      <div class="container privacy-layout">
+        <div class="privacy-intro">
+          <span class="eyebrow" data-en="Privacy & Data Flow" data-zh="隐私与数据流向">Privacy &amp; Data Flow</span>
+          <h2 data-en="Transparent by Architecture" data-zh="架构透明，隐私可控">Transparent by Architecture</h2>
+          <p data-en="Your research library, annotations, and API credentials remain under your direct control." data-zh="你的文献库、批注与 API 凭据始终由你本人掌控。">Your research library, annotations, and API credentials remain under your direct control.</p>
         </div>
 
         <div class="privacy-grid">
-          <div class="privacy-item">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="4" y="10" width="16" height="10" rx="2" />
-              <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-            </svg>
-            <h3 data-en="Local storage" data-zh="本地存储">Local storage</h3>
-            <p data-en="API keys, translation cache, history, glossary, highlights and notes stay in your local VS Code settings, storage and disk. Telemetry excludes all of these." data-zh="API Key、翻译缓存、历史、术语表、高亮与笔记都保存在本地 VS Code 设置与磁盘中，遥测不包含这些数据。">API keys, translation cache, history, glossary, highlights and notes stay in your local VS Code settings, storage and disk. Telemetry excludes all of these.</p>
+          <div class="privacy-card">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+            <h3 data-en="Local & Encrypted Storage" data-zh="本地与加密存储">Local &amp; Encrypted Storage</h3>
+            <p data-en="SecretStorage encrypts API keys; translation cache, history, glossary, and notes stay locally on your machine." data-zh="API Key 由 SecretStorage 加密保存；翻译缓存、历史、术语表与笔记全部留在本地磁盘。">SecretStorage encrypts API keys; translation cache, history, glossary, and notes stay locally on your machine.</p>
           </div>
 
-          <div class="privacy-item">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 12h14" />
-              <path d="M13 6l6 6-6 6" />
-            </svg>
-            <h3 data-en="Model requests" data-zh="模型请求">Model requests</h3>
-            <p data-en="The text of the PDF you are reading is sent directly from your machine to the endpoint you configured, using the API key you entered for that profile." data-zh="当前阅读的 PDF 文本直接从本机发送到你配置的模型端点，并使用你为该配置填写的 API Key。">The text of the PDF you are reading is sent directly from your machine to the endpoint you configured, using the API key you entered for that profile.</p>
+          <div class="privacy-card">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M13 6l6 6-6 6" /></svg>
+            <h3 data-en="Direct Model Requests" data-zh="模型请求直连">Direct Model Requests</h3>
+            <p data-en="PDF text goes only to your configured endpoint. No intermediate ChunZen proxy servers." data-zh="PDF 文本直接发往你配置的模型端点，不经过任何春蝉中转服务器。">PDF text goes only to your configured endpoint. No intermediate ChunZen proxy servers.</p>
           </div>
 
-          <div class="privacy-item">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="6" />
-              <path d="M20 20l-4.2-4.2" />
-            </svg>
-            <h3 data-en="Journal lookup" data-zh="期刊查询">Journal lookup</h3>
-            <p data-en="When journal lookup is enabled, only the DOI/ISSN extracted from the PDF is sent to CrossRef/OpenAlex and then to AbleSci or LetPub for journal metrics." data-zh="启用期刊查询时，仅将从 PDF 提取的 DOI/ISSN 发送至 CrossRef/OpenAlex 及 AbleSci/LetPub 以获取期刊指标。">When journal lookup is enabled, only the DOI/ISSN extracted from the PDF is sent to CrossRef/OpenAlex and then to AbleSci or LetPub for journal metrics.</p>
+          <div class="privacy-card">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.2-4.2" /></svg>
+            <h3 data-en="Journal & Topic Lookup" data-zh="期刊与主题查询">Journal &amp; Topic Lookup</h3>
+            <p data-en="DOI/ISSN goes to CrossRef, OpenAlex, AbleSci, or LetPub when enabled; Retraction Watch runs completely offline." data-zh="启用时仅将 DOI/ISSN 发往 CrossRef / OpenAlex / AbleSci / LetPub；Retraction Watch 撤稿索引完全离线运行。">DOI/ISSN goes to CrossRef, OpenAlex, AbleSci, or LetPub when enabled; Retraction Watch runs completely offline.</p>
+          </div>
+
+          <div class="privacy-card">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18" /><path d="M7 15l4-4 3 3 5-6" /></svg>
+            <h3 data-en="Transparent Telemetry" data-zh="透明匿名遥测">Transparent Telemetry</h3>
+            <p><span data-en="Optional, anonymous funnel metrics only; respects VS Code telemetry setting. Read " data-zh="仅采集可选、匿名的漏斗指标，并遵循 VS Code 全局遥测开关。详见 ">Optional, anonymous funnel metrics only; respects VS Code telemetry setting. Read </span><a href="https://github.com/itcuihao/chunzen/blob/main/PRIVACY.md" target="_blank" rel="noopener">PRIVACY.md</a><span data-en="." data-zh="。">.</span></p>
           </div>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- ── Footer ──────────────────────────────────────────────────────── -->
+  <!-- 6. Footer (Option 2: Light Warm) -->
   <footer class="footer">
-    <div class="container">
-      <div class="footer-top">
-        <a class="footer-brand" href="#top">
-          <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/icon.png" width="24" height="24" alt="ChunZen logo" />
-          <span class="footer-brand-name"><span data-en="ChunZen" data-zh="春蝉">ChunZen</span><span class="brand-sub" data-en="春蝉" data-zh="ChunZen">春蝉</span></span>
-        </a>
-
-        <nav class="footer-links" aria-label="Footer">
-          <a href="https://github.com/itcuihao/chunzen" target="_blank" rel="noopener">GitHub</a>
-          <a href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen" target="_blank" rel="noopener">VS Code Marketplace</a>
-          <a href="https://github.com/itcuihao/chunzen/releases" target="_blank" rel="noopener">Releases</a>
-          <a href="https://github.com/itcuihao/chunzen/issues" target="_blank" rel="noopener">Issues</a>
-          <a href="https://github.com/itcuihao/chunzen/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
-        </nav>
+    <div class="container footer-inner">
+      <div class="footer-left">
+        <div class="footer-brand-row">
+          <span class="brand-mark" aria-hidden="true" style="width:24px;height:24px;border-radius:7px;">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 21V3M10.5 9h3M10.5 15h3" />
+              <path d="M12 7c2.2-1.8 4.4-2.2 6.5-1.5-1.2 2-3.4 3-6.5 2.5Z" fill="currentColor" fill-opacity="0.22" />
+            </svg>
+          </span>
+          <strong style="font-size:14px;" data-en="ChunZen (春蝉)" data-zh="春蝉 (ChunZen)">ChunZen (春蝉)</strong>
+          <span class="version-badge">v0.3.0</span>
+        </div>
+        <p class="footer-copy" data-en="© 2025 ChunZen (春蝉). Open-source under MIT License." data-zh="© 2025 春蝉 (ChunZen)。基于 MIT 协议开源。">© 2025 ChunZen (春蝉). Open-source under MIT License.</p>
       </div>
 
-      <div class="footer-meta">
-        <a class="footer-version" href="https://github.com/itcuihao/chunzen/releases" target="_blank" rel="noopener" aria-label="View v0.2.0 release notes on GitHub" data-en-aria="View v0.2.0 release notes on GitHub" data-zh-aria="在 GitHub 查看 v0.2.0 发布说明" title="View v0.2.0 release notes on GitHub" data-en-title="View v0.2.0 release notes on GitHub" data-zh-title="在 GitHub 查看 v0.2.0 发布说明">v0.2.0</a>
-        <span class="footer-meta-sep" aria-hidden="true"></span>
-        <a class="footer-email" href="mailto:hi@haocit.com" aria-label="Email hi@haocit.com" data-en-aria="Email hi@haocit.com" data-zh-aria="发送邮件至 hi@haocit.com">hi@haocit.com</a>
-      </div>
-
-      <p class="footer-disclaimer" data-en="ChunZen is an independent open-source project and is not affiliated with or endorsed by xAI, OpenAI, OpenRouter, or any model provider." data-zh="春蝉是独立开源项目，与 xAI、OpenAI、OpenRouter 等模型服务商没有官方合作或背书关系。">ChunZen is an independent open-source project and is not affiliated with or endorsed by xAI, OpenAI, OpenRouter, or any model provider.</p>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="https://github.com/itcuihao/chunzen" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen" target="_blank" rel="noopener">VS Code Marketplace</a>
+        <a href="https://open-vsx.org/extension/HaoC/chunzen" target="_blank" rel="noopener">Open VSX</a>
+        <a href="https://github.com/itcuihao/chunzen/releases" target="_blank" rel="noopener" data-en="Releases" data-zh="发布记录">Releases</a>
+        <a href="https://github.com/itcuihao/chunzen/blob/main/PRIVACY.md" target="_blank" rel="noopener" data-en="Privacy Policy" data-zh="隐私政策">Privacy Policy</a>
+        <a href="https://github.com/itcuihao/chunzen/blob/main/LICENSE" target="_blank" rel="noopener" data-en="MIT License" data-zh="MIT 协议">MIT License</a>
+      </nav>
     </div>
   </footer>
 
   <script>
     (function () {
-      var THEME_KEY = 'chunzen.theme';
       var LANG_KEY = 'chunzen.lang';
+      var THEME_KEY = 'chunzen.theme';
       var root = document.documentElement;
-
-      var I18N = {
-        en: {
-          title: 'ChunZen (春蝉) — Read Academic PDFs Inside VS Code',
-          desc: 'ChunZen is an open-source, AI-native academic PDF workspace inside VS Code: layout-aware streaming bilingual translation, AI explanations, journal metrics lookup, and BYOK privacy.',
-          copy: 'Copy',
-          copied: 'Copied ✓',
-          langLabel: 'Switch language',
-          themeToDark: 'Switch to dark theme',
-          themeToLight: 'Switch to light theme'
-        },
-        zh: {
-          title: '春蝉 ChunZen — 在 VS Code 中沉浸式阅读学术论文',
-          desc: '春蝉 ChunZen 是 VS Code 中的开源 AI 学术 PDF 阅读工作区：版面感知流式双语翻译、划词 AI 释义、期刊指标速查与 BYOK 隐私。',
-          copy: '复制',
-          copied: '已复制 ✓',
-          langLabel: '切换语言',
-          themeToDark: '切换到深色主题',
-          themeToLight: '切换到浅色主题'
-        }
-      };
-
-      var lang = root.lang === 'zh-CN' ? 'zh' : 'en';
-      var theme = root.dataset.theme === 'dark' ? 'dark' : 'light';
-
       var langToggle = document.getElementById('lang-toggle');
       var themeToggle = document.getElementById('theme-toggle');
+      var providerTip = document.getElementById('provider-tip');
 
-      function tk(text) { return [text, 'tok-key']; }
-      function tp(text) { return [text, 'tok-placeholder']; }
-      function tt(text) { return [text, '']; }
+      var lang = root.lang.indexOf('zh') === 0 ? 'zh' : 'en';
+      var theme = root.dataset.theme === 'dark' ? 'dark' : 'light';
+      var activeProvider = 'deepseek';
 
-      function openAiProfileCode(name, baseUrl, apiKeyPlaceholder, model, modelIsPlaceholder) {
-        return [
-          [tk('"chunzen.translation.openai.profiles"'), tt(': [')],
-          [tt('  {')],
-          [tt('    '), tk('"name"'), tt(': "' + name + '",')],
-          [tt('    '), tk('"baseUrl"'), tt(': "'), baseUrl.charAt(0) === '<' ? tp(baseUrl) : tt(baseUrl), tt('",')],
-          [tt('    '), tk('"apiKey"'), tt(': "'), tp(apiKeyPlaceholder), tt('",')],
-          [tt('    '), tk('"model"'), tt(': "'), modelIsPlaceholder ? tp(model) : tt(model), tt('"')],
-          [tt('  }')],
-          [tt(']')]
-        ];
-      }
-
-      var PROVIDERS = {
-        xai: {
-          steps: {
-            en: [
-              'Pick the <strong>xAI (Grok)</strong> preset — the Base URL fills in as <code>https://api.x.ai/v1</code> and the model stays open for you to fetch.',
-              'Create an API key in the <a href="https://console.x.ai/" target="_blank" rel="noopener">xAI Console</a>, paste it in, then click <strong>Fetch Models</strong> to choose an available Grok model.',
-              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
-            ],
-            zh: [
-              '选择 <strong>xAI (Grok)</strong> 预设，Base URL 自动填入 <code>https://api.x.ai/v1</code>，模型留空待拉取。',
-              '在 <a href="https://console.x.ai/" target="_blank" rel="noopener">xAI Console</a> 创建 API Key 并填入，然后点击<strong>拉取模型</strong>，动态选择当前可用的 Grok 模型。',
-              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
-            ]
-          },
-          code: openAiProfileCode('xAI Grok', 'https://api.x.ai/v1', '<your-xai-api-key>', '<selected-grok-model>', true)
+      var TIPS = {
+        deepseek: {
+          en: 'Recommended for cost-efficiency: select DeepSeek in Settings, paste your API key (saved in SecretStorage), and thinking mode is disabled by default.',
+          zh: '高性价比推荐：在设置页选择 DeepSeek 并粘贴密钥（加密存入 SecretStorage），默认关闭思考模式防止成本翻倍。'
         },
         openai: {
-          steps: {
-            en: [
-              'Pick the <strong>OpenAI</strong> preset — the Base URL fills in as <code>https://api.openai.com/v1</code> and the model stays open for you to fetch.',
-              'Create an API key in the <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI console</a>, paste it in, then click <strong>Fetch Models</strong> to choose a model available to your account.',
-              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
-            ],
-            zh: [
-              '选择 <strong>OpenAI</strong> 预设，Base URL 自动填入 <code>https://api.openai.com/v1</code>，模型留空待拉取。',
-              '在 <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI 控制台</a>创建 API Key 并填入，然后点击<strong>拉取模型</strong>，选择当前账号可用的模型。',
-              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
-            ]
-          },
-          code: openAiProfileCode('OpenAI', 'https://api.openai.com/v1', '<your-openai-api-key>', '<selected-model>', true)
+          en: 'Open the ChunZen Settings tab, add an OpenAI profile, fetch models in one click, and store your key securely in SecretStorage.',
+          zh: '在春蝉设置页添加 OpenAI 配置，一键拉取模型列表，密钥自动加密写入 SecretStorage。'
         },
         openrouter: {
-          steps: {
-            en: [
-              'Pick the <strong>OpenRouter</strong> preset — the Base URL fills in as <code>https://openrouter.ai/api/v1</code> and the model stays open for you to fetch.',
-              'Create an API key in <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">OpenRouter Keys</a>, paste it in, then click <strong>Fetch Models</strong> to choose an available model across providers.',
-              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
-            ],
-            zh: [
-              '选择 <strong>OpenRouter</strong> 预设，Base URL 自动填入 <code>https://openrouter.ai/api/v1</code>，模型留空待拉取。',
-              '在 <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">OpenRouter Keys</a> 创建 API Key 并填入，然后点击<strong>拉取模型</strong>，选择多厂商聚合的可用模型。',
-              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
-            ]
-          },
-          code: openAiProfileCode('OpenRouter', 'https://openrouter.ai/api/v1', '<your-openrouter-api-key>', '<selected-model>', true)
+          en: 'Use OpenRouter base URL in Settings to switch among Gemini, Claude-compatible, Llama, and DeepSeek models under one key.',
+          zh: '在设置页填入 OpenRouter 地址，只需一把密钥即可切换多款主流模型并参与故障转移。'
         },
-        deepseek: {
-          steps: {
-            en: [
-              'Pick the <strong>DeepSeek</strong> preset — the Base URL fills in as <code>https://api.deepseek.com</code> and the model is preset to <code>deepseek-flash</code>.',
-              'Create an API key at <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek Platform</a> and paste it in. <code>deepseek-flash</code> is V4.1-Flash (DeepSeek-V4.1-Flash-1017); <code>deepseek-v4-pro</code> is also available, while the old deepseek-chat / deepseek-reasoner models are retired.',
-              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
-            ],
-            zh: [
-              '选择 <strong>DeepSeek</strong> 预设，Base URL 自动填入 <code>https://api.deepseek.com</code>，模型预设为 <code>deepseek-flash</code>。',
-              '在 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek 开放平台</a>创建 API Key 并填入。<code>deepseek-flash</code> 即 V4.1-Flash（DeepSeek-V4.1-Flash-1017）；另有 <code>deepseek-v4-pro</code>，旧的 deepseek-chat / deepseek-reasoner 已下线。',
-              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
-            ]
-          },
-          code: openAiProfileCode('DeepSeek', 'https://api.deepseek.com', '<your-deepseek-api-key>', 'deepseek-flash', false)
+        xai: {
+          en: 'Add xAI (Grok) with endpoint https://api.x.ai/v1 in Settings; keys stay encrypted locally and never touch settings.json.',
+          zh: '在设置页添加 xAI（Grok），接口地址为 https://api.x.ai/v1，密钥本地加密保存。'
         },
         bigmodel: {
-          steps: {
-            en: [
-              'Pick the <strong>BigModel</strong> preset — the Base URL fills in as <code>https://open.bigmodel.cn/api/paas/v4</code> and the model is preset to <code>glm-4-flash</code>.',
-              'Create an API key at <a href="https://open.bigmodel.cn/usercenter/apikeys" target="_blank" rel="noopener">BigModel API Keys</a> and paste it in. <code>glm-4-flash</code> is a free model; click <strong>Fetch Models</strong> to see every available model.',
-              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
-            ],
-            zh: [
-              '选择 <strong>BigModel</strong> 预设，Base URL 自动填入 <code>https://open.bigmodel.cn/api/paas/v4</code>，模型预设为 <code>glm-4-flash</code>。',
-              '在 <a href="https://open.bigmodel.cn/usercenter/apikeys" target="_blank" rel="noopener">智谱 BigModel API Keys</a> 创建 API Key 并填入。<code>glm-4-flash</code> 为免费模型；点击<strong>拉取模型</strong>可查看全部可用模型。',
-              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
-            ]
-          },
-          code: openAiProfileCode('BigModel', 'https://open.bigmodel.cn/api/paas/v4', '<your-bigmodel-api-key>', 'glm-4-flash', false)
+          en: 'Supports Zhipu BigModel OpenAI-compatible endpoints (e.g. GLM Flash) for fast, low-cost academic translation.',
+          zh: '支持智谱 BigModel OpenAI 兼容端点（如 GLM Flash），适合低成本高速翻译。'
         },
         siliconflow: {
-          steps: {
-            en: [
-              'Pick the <strong>SiliconFlow</strong> preset — the Base URL fills in as <code>https://api.siliconflow.cn/v1</code> and the model is preset to <code>zai-org/GLM-5.3-Flash</code>.',
-              'Create an API key at <a href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noopener">SiliconFlow API Keys</a> and paste it in. Model names need a namespace prefix such as <code>zai-org/GLM-5.3-Flash</code> (not <code>glm-4-flash</code>).',
-              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
-            ],
-            zh: [
-              '选择 <strong>SiliconFlow</strong> 预设，Base URL 自动填入 <code>https://api.siliconflow.cn/v1</code>，模型预设为 <code>zai-org/GLM-5.3-Flash</code>。',
-              '在 <a href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noopener">硅基流动 API Keys</a> 创建 API Key 并填入。模型名需带命名空间前缀，如 <code>zai-org/GLM-5.3-Flash</code>（不是 <code>glm-4-flash</code>）。',
-              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
-            ]
-          },
-          code: openAiProfileCode('SiliconFlow', 'https://api.siliconflow.cn/v1', '<your-siliconflow-api-key>', 'zai-org/GLM-5.3-Flash', false)
+          en: 'Add SiliconFlow in Settings for multi-model access with automatic retry and failover support.',
+          zh: '在设置页配置 SiliconFlow，可与其他引擎拖拽排序、自动故障转移。'
         },
-        customRelay: {
-          steps: {
-            en: [
-              'Pick the <strong>Custom / Relay</strong> preset — the form stays blank so you can fill in the address and model from your relay or self-hosted service. Root URLs, <code>/v1</code> URLs and full <code>/chat/completions</code> URLs are all recognized.',
-              'Paste the API key required by your relay (or leave it empty if none is needed) and enter the model name from your provider\'s docs; click <strong>Fetch Models</strong> if the endpoint exposes <code>/models</code>.',
-              'Click <strong>Test This Profile</strong> and start translating. Add more engines in Settings and drag to reorder automatic failover.'
-            ],
-            zh: [
-              '选择 <strong>Custom / Relay</strong> 预设，表单保持留空，按你拿到的说明填写地址与模型名。根地址、带 <code>/v1</code> 的地址、完整 <code>/chat/completions</code> 地址均可识别。',
-              '填入中转站或自建服务所需的 API Key（无需鉴权则留空）以及服务商文档中的模型名；若端点提供 <code>/models</code>，可点击<strong>拉取模型</strong>选择。',
-              '点击<strong>测试此配置</strong>，通过后即可开始翻译。可在设置页继续添加其他引擎并拖拽调整自动故障转移顺序。'
-            ]
-          },
-          code: openAiProfileCode('Custom Relay', '<your-base-url>', '<your-api-key>', '<your-model-name>', true)
+        relay: {
+          en: 'Any OpenAI-compatible /chat/completions relay or local Ollama endpoint works out of the box.',
+          zh: '兼容任意 OpenAI /chat/completions 中转接口或本地 Ollama 服务。'
         },
         baidu: {
-          steps: {
-            en: [
-              'Go to the <a href="https://fanyi-api.baidu.com" target="_blank" rel="noopener">Baidu Translate Open Platform</a>, register an account and enable the <strong>General Translation API</strong>, then copy your <strong>App ID</strong> and <strong>Secret Key</strong> from the developer info page.',
-              'In ChunZen\'s right-hand <strong>Settings</strong> tab, expand <strong>Baidu Translate</strong>, fill in <strong>App ID</strong> and <strong>Secret Key</strong>, and save. Drag to reorder engine priority, or disable it at any time without losing your keys.',
-              'Click <strong>Test Connection</strong> to verify and start full-page translation. If no LLM is configured, selected-text <strong>AI Explain</strong> also falls back to Baidu Translate automatically.'
-            ],
-            zh: [
-              '前往<a href="https://fanyi-api.baidu.com" target="_blank" rel="noopener">百度翻译开放平台（fanyi-api.baidu.com）</a>注册账号并开通「通用翻译 API」，在开发者信息页获取 <strong>App ID</strong> 与<strong>密钥（Secret Key）</strong>。',
-              '在春蝉右侧<strong>设置</strong>标签页展开「百度翻译」，填入 <strong>App ID</strong> 与 <strong>Secret Key</strong> 并保存；可拖拽调整引擎优先级，或随时独立停用而不丢失密钥。',
-              '点击<strong>测试连接</strong>验证可用即可开始整页翻译；若未配置大模型，划词「AI 解释」也会自动回退到百度翻译。'
-            ]
-          },
-          code: [
-            [tk('"chunzen.translation.baidu.appId"'), tt(': "'), tp('<your-baidu-app-id>'), tt('",')],
-            [tk('"chunzen.translation.baidu.secretKey"'), tt(': "'), tp('<your-baidu-secret-key>'), tt('"')]
-          ]
+          en: 'Enter Baidu Translate AppID & Secret in the Settings panel as a fast non-LLM fallback engine.',
+          zh: '在设置页填入百度翻译 AppID 与密钥，可作为非大模型的稳定兜底引擎。'
         },
-        customHttp: {
-          steps: {
-            en: [
-              'Prepare any self-hosted or third-party <strong>POST</strong> translation endpoint, and note its request URL, auth headers and the JSON field path of the translated text.',
-              'In <strong>Settings</strong>, expand <strong>Custom HTTP</strong> and fill in the URL, headers (JSON), a request body template containing the <code>{{text}}</code> placeholder, and the response JSON path (e.g. <code>data.translation</code>).',
-              'Click <strong>Test Connection</strong> to confirm the translation parses correctly, then save — it joins the multi-engine priority failover chain.'
-            ],
-            zh: [
-              '准备任意自建或第三方 <strong>POST</strong> 翻译接口，确认请求 URL、鉴权请求头与返回 JSON 字段路径。',
-              '在<strong>设置</strong>页展开「自定义接口」，填写 URL、请求头（JSON）、带 <code>{{text}}</code> 占位符的请求体模板，以及响应 JSON 提取路径（如 <code>data.translation</code>）。',
-              '点击<strong>测试连接</strong>确认能正确解析译文后保存，即可加入多引擎优先级回退链。'
-            ]
-          },
-          code: [
-            [tk('"chunzen.translation.custom.url"'), tt(': "https://your-translation-api.example.com/translate",')],
-            [tk('"chunzen.translation.custom.headers"'), tt(': { "Authorization": "Bearer '), tp('<your-api-token>'), tt('" },')],
-            [tk('"chunzen.translation.custom.bodyTemplate"'), tt(': "'), tt('{\\"text\\": \\"'), tp('{{text}}'), tt('\\", \\"target_lang\\": \\"ZH\\"}'), tt('",')],
-            [tk('"chunzen.translation.custom.responsePath"'), tt(': "data.translation"')]
-          ]
+        http: {
+          en: 'Configure a custom HTTP translation template and headers; sensitive headers are encrypted in SecretStorage.',
+          zh: '自定义 HTTP 翻译请求模板与请求头，敏感请求头同样由 SecretStorage 加密保存。'
         }
       };
 
-      var activeProvider = 'xai';
-      var providerPanel = document.getElementById('provider-panel');
-      var providerSteps = document.getElementById('provider-steps');
-      var settingsCode = document.getElementById('settings-code');
-      var providerTabs = Array.prototype.slice.call(document.querySelectorAll('.provider-pill[data-provider]'));
-
-      function renderProvider(animate) {
-        var data = PROVIDERS[activeProvider] || PROVIDERS.xai;
-        var steps = data.steps[lang] || data.steps.en;
-
-        providerSteps.innerHTML = '';
-        steps.forEach(function (html, index) {
-          var li = document.createElement('li');
-          li.className = 'step';
-          var num = document.createElement('span');
-          num.className = 'step-num';
-          num.setAttribute('aria-hidden', 'true');
-          num.textContent = String(index + 1);
-          var text = document.createElement('p');
-          text.className = 'step-text';
-          text.innerHTML = html;
-          li.appendChild(num);
-          li.appendChild(text);
-          providerSteps.appendChild(li);
-        });
-
-        settingsCode.innerHTML = '';
-        data.code.forEach(function (line, lineIndex) {
-          line.forEach(function (segment) {
-            var node;
-            if (segment[1]) {
-              node = document.createElement('span');
-              node.className = segment[1];
-            } else {
-              node = document.createTextNode(segment[0]);
-            }
-            if (segment[1]) node.textContent = segment[0];
-            settingsCode.appendChild(node);
-          });
-          if (lineIndex < data.code.length - 1) {
-            settingsCode.appendChild(document.createTextNode('\n'));
-          }
-        });
-
-        providerPanel.setAttribute('aria-labelledby', 'tab-' + activeProvider);
-
-        if (animate) {
-          var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-          providerPanel.classList.remove('is-swapping');
-          if (!reduceMotion) {
-            void providerPanel.offsetWidth;
-            providerPanel.classList.add('is-swapping');
-          }
-        }
+      function renderTip() {
+        var entry = TIPS[activeProvider] || TIPS.deepseek;
+        providerTip.textContent = entry[lang];
       }
 
-      function selectProvider(id, animate) {
-        if (!PROVIDERS[id]) return;
-        activeProvider = id;
-        providerTabs.forEach(function (tab) {
-          var isActive = tab.dataset.provider === id;
-          tab.classList.toggle('is-active', isActive);
-          tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
-          tab.tabIndex = isActive ? 0 : -1;
-        });
-        renderProvider(animate);
-      }
-
-      providerTabs.forEach(function (tab, index) {
-        tab.addEventListener('click', function () {
-          selectProvider(tab.dataset.provider, true);
-        });
-        tab.addEventListener('keydown', function (event) {
-          var nextIndex = null;
-          if (event.key === 'ArrowRight') nextIndex = (index + 1) % providerTabs.length;
-          else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + providerTabs.length) % providerTabs.length;
-          else if (event.key === 'Home') nextIndex = 0;
-          else if (event.key === 'End') nextIndex = providerTabs.length - 1;
-          if (nextIndex === null) return;
-          event.preventDefault();
-          var nextTab = providerTabs[nextIndex];
-          selectProvider(nextTab.dataset.provider, true);
-          nextTab.focus();
-        });
-      });
-
-      function setMeta(attr, key, value) {
-        var el = document.querySelector('meta[' + attr + '="' + key + '"]');
-        if (el) el.setAttribute('content', value);
-      }
-
-      function applyPairAttr(selector, attr) {
+      function applyTextAttr(selector, attr) {
+        var src = 'data-' + lang + (attr ? '-' + attr : '');
         document.querySelectorAll(selector).forEach(function (el) {
-          var value = el.getAttribute('data-' + lang + '-' + attr);
-          if (value !== null) el.setAttribute(attr, value);
+          var val = el.getAttribute(src);
+          if (val == null) return;
+          if (!attr) el.textContent = val;
+          else el.setAttribute(attr, val);
         });
       }
 
       function updateThemeAria() {
-        var dict = I18N[lang];
-        themeToggle.setAttribute('aria-label', theme === 'dark' ? dict.themeToLight : dict.themeToDark);
-      }
-
-      function updateCopyLabels() {
-        var dict = I18N[lang];
-        document.querySelectorAll('.copy-btn').forEach(function (btn) {
-          var label = btn.querySelector('.copy-label');
-          if (!label) return;
-          label.textContent = btn.dataset.copied === '1' ? dict.copied : dict.copy;
-        });
+        themeToggle.setAttribute(
+          'aria-label',
+          theme === 'dark'
+            ? (lang === 'zh' ? '切换到浅色模式' : 'Switch to light mode')
+            : (lang === 'zh' ? '切换到深色模式' : 'Switch to dark mode')
+        );
       }
 
       function applyLang(next) {
         lang = next;
-        var dict = I18N[lang];
         root.lang = lang === 'zh' ? 'zh-CN' : 'en';
-
-        document.title = dict.title;
-        setMeta('name', 'description', dict.desc);
-        setMeta('property', 'og:title', dict.title);
-        setMeta('property', 'og:description', dict.desc);
-        setMeta('name', 'twitter:title', dict.title);
-        setMeta('name', 'twitter:description', dict.desc);
-
-        document.querySelectorAll('[data-en]').forEach(function (el) {
-          el.textContent = el.dataset[lang];
+        applyTextAttr('[data-en][data-zh]');
+        applyTextAttr('[data-en-aria]', 'aria-label');
+        document.querySelectorAll('.lang-opt').forEach(function (el) {
+          el.classList.toggle('is-active', el.dataset.lang === lang);
         });
-        applyPairAttr('[data-en-alt]', 'alt');
-        applyPairAttr('[data-en-aria]', 'aria-label');
-        applyPairAttr('[data-en-title]', 'title');
-        applyPairAttr('[data-en-href]', 'href');
-
-        document.querySelectorAll('.lang-opt').forEach(function (opt) {
-          opt.classList.toggle('is-active', opt.dataset.lang === lang);
-        });
-        langToggle.setAttribute('aria-label', dict.langLabel);
         updateThemeAria();
-        updateCopyLabels();
-        renderProvider(false);
-
+        renderTip();
+        document.querySelectorAll('.copy-btn').forEach(function (btn) {
+          var label = btn.querySelector('.copy-label');
+          if (!label) return;
+          label.textContent = btn.dataset.copied === '1'
+            ? (lang === 'zh' ? '已复制' : 'Copied')
+            : (lang === 'zh' ? '复制' : 'Copy');
+        });
         try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
       }
 
@@ -1534,7 +1565,8 @@
         theme = next;
         root.dataset.theme = theme;
         updateThemeAria();
-        setMeta('name', 'theme-color', theme === 'dark' ? '#241E15' : '#FAF7F0');
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#201B14' : '#FAF7F0');
         try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
       }
 
@@ -1544,50 +1576,40 @@
 
       themeToggle.addEventListener('click', function (event) {
         var next = theme === 'dark' ? 'light' : 'dark';
-        var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-        if (!document.startViewTransition || reduceMotion) {
+        var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!document.startViewTransition || reduce) {
           applyTheme(next);
           return;
         }
-
-        var x = event.clientX;
-        var y = event.clientY;
-        if (!x && !y) {
-          x = window.innerWidth / 2;
-          y = window.innerHeight / 2;
-        }
-
-        var transition = document.startViewTransition(function () {
-          applyTheme(next);
-        });
-
-        transition.ready.then(function () {
+        var x = event.clientX || window.innerWidth / 2;
+        var y = event.clientY || window.innerHeight / 2;
+        var tr = document.startViewTransition(function () { applyTheme(next); });
+        tr.ready.then(function () {
           root.animate(
-            {
-              clipPath: [
-                'circle(0% at ' + x + 'px ' + y + 'px)',
-                'circle(150% at ' + x + 'px ' + y + 'px)'
-              ]
-            },
-            {
-              duration: 360,
-              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-              pseudoElement: '::view-transition-new(root)'
-            }
+            { clipPath: ['circle(0% at ' + x + 'px ' + y + 'px)', 'circle(150% at ' + x + 'px ' + y + 'px)'] },
+            { duration: 340, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' }
           );
         }).catch(function () {});
       });
 
+      document.querySelectorAll('.provider-pill').forEach(function (pill) {
+        pill.addEventListener('click', function () {
+          activeProvider = pill.dataset.provider;
+          document.querySelectorAll('.provider-pill').forEach(function (p) {
+            var active = p === pill;
+            p.classList.toggle('is-active', active);
+            p.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          renderTip();
+        });
+      });
+
       function copyText(text) {
         if (navigator.clipboard && window.isSecureContext) {
-          return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () {
-            return legacyCopy(text);
-          });
+          return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () { return legacyCopy(text); });
         }
         return Promise.resolve(legacyCopy(text));
       }
-
       function legacyCopy(text) {
         try {
           var ta = document.createElement('textarea');
@@ -1595,43 +1617,107 @@
           ta.setAttribute('readonly', '');
           ta.style.position = 'fixed';
           ta.style.top = '-1000px';
-          ta.style.opacity = '0';
           document.body.appendChild(ta);
           ta.select();
           var ok = document.execCommand('copy');
           ta.remove();
           return ok;
-        } catch (e) {
-          return false;
-        }
+        } catch (e) { return false; }
       }
 
       document.querySelectorAll('.copy-btn').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var target = document.querySelector(btn.dataset.copy);
           if (!target) return;
-          var text = target.textContent.trim();
-
-          copyText(text).then(function (ok) {
+          copyText(target.textContent.trim()).then(function (ok) {
             if (!ok) return;
-            var dict = I18N[lang];
             var label = btn.querySelector('.copy-label');
             btn.dataset.copied = '1';
             btn.classList.add('is-copied');
-            if (label) label.textContent = dict.copied;
-
-            clearTimeout(btn._copyTimer);
-            btn._copyTimer = setTimeout(function () {
+            if (label) label.textContent = lang === 'zh' ? '已复制' : 'Copied';
+            clearTimeout(btn._t);
+            btn._t = setTimeout(function () {
               btn.dataset.copied = '0';
               btn.classList.remove('is-copied');
-              if (label) label.textContent = I18N[lang].copy;
+              if (label) label.textContent = lang === 'zh' ? '复制' : 'Copy';
             }, 1800);
           });
         });
       });
 
+      /* ── Bamboo Scrollbar + Flying/Perching Cicada ── */
+      var track = document.getElementById('bamboo-track');
+      var progressEl = document.getElementById('bamboo-progress');
+      var cicada = document.getElementById('cicada-actor');
+      var nodesPct = [0.06, 0.19, 0.33, 0.47, 0.61, 0.75, 0.89];
+      var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var lastY = window.scrollY;
+      var idleTimer = null;
+      var rafPending = false;
+
+      function getTrackMetrics() {
+        var h = track ? track.clientHeight : 0;
+        var docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        var p = Math.min(1, Math.max(0, window.scrollY / docH));
+        return { h: h, p: p };
+      }
+
+      function nearestNodeY(h, p) {
+        var best = nodesPct[0];
+        var minDist = Math.abs(p - best);
+        for (var i = 1; i < nodesPct.length; i++) {
+          var d = Math.abs(p - nodesPct[i]);
+          if (d < minDist) { minDist = d; best = nodesPct[i]; }
+        }
+        return best * h - 14;
+      }
+
+      function perch() {
+        if (!track || !cicada) return;
+        var m = getTrackMetrics();
+        var y = nearestNodeY(m.h, m.p);
+        cicada.classList.remove('is-flying');
+        cicada.style.transform = 'translate3d(0px, ' + y.toFixed(1) + 'px, 0) rotate(0deg)';
+      }
+
+      function onScrollFrame() {
+        rafPending = false;
+        if (!track || !cicada) return;
+        var m = getTrackMetrics();
+        if (progressEl) progressEl.style.height = (m.p * 100).toFixed(2) + '%';
+
+        if (reduceMotion) {
+          cicada.classList.remove('is-flying');
+          cicada.style.transform = 'translate3d(0px, ' + nearestNodeY(m.h, m.p).toFixed(1) + 'px, 0) rotate(0deg)';
+          return;
+        }
+
+        var currY = window.scrollY;
+        var delta = currY - lastY;
+        lastY = currY;
+        var speed = Math.min(1, Math.abs(delta) / 36);
+        var driftX = -(6 + speed * 10);
+        var tilt = delta >= 0 ? (8 + speed * 12) : -(8 + speed * 12);
+        var targetY = Math.max(0, Math.min(m.h - 28, m.p * (m.h - 28)));
+
+        cicada.classList.add('is-flying');
+        cicada.style.transform = 'translate3d(' + driftX.toFixed(1) + 'px, ' + targetY.toFixed(1) + 'px, 0) rotate(' + tilt.toFixed(1) + 'deg)';
+
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(perch, 400);
+      }
+
+      window.addEventListener('scroll', function () {
+        if (!rafPending) {
+          rafPending = true;
+          requestAnimationFrame(onScrollFrame);
+        }
+      }, { passive: true });
+      window.addEventListener('resize', perch, { passive: true });
+
       applyLang(lang);
       applyTheme(theme);
+      perch();
     })();
   </script>
 </body>
