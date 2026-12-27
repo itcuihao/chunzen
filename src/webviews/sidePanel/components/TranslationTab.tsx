@@ -906,7 +906,7 @@ export const TranslationTab: FunctionComponent = () => {
     const sentence = sentenceIndex === undefined ? null
       : paragraph.querySelector('[data-scroll-anchor]') ??
         paragraph.querySelector(`[data-source-index="${sentenceIndex}"]`);
-    scrollToReadingAnchor(sentence ?? paragraph, paragraph.closest('.tab-content'));
+    scrollToReadingAnchor(sentence ?? paragraph, paragraph.closest('.tab-content'), paragraphScrollRequest.anchorY);
   }, [paragraphScrollRequest?.token]);
 
   const handleParagraphHover = (id: string | null, sentenceIndex?: number) => {

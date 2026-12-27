@@ -174,12 +174,13 @@ const reflowView = reflowContainer
       onCitationClick: pinPdfCitation,
       onCaptionClick: findAndJumpToCaption,
       postMessage: (msg) => vscode.postMessage(msg),
-      onParagraphHover: (paragraphId, scroll, sentenceIndex) => {
+      onParagraphHover: (paragraphId, scroll, sentenceIndex, anchorY) => {
         vscode.postMessage({
           type: 'pdf-hover',
           id: paragraphId ?? undefined,
           scroll,
-          ...(sentenceIndex !== undefined ? { sentenceIndex } : {})
+          ...(sentenceIndex !== undefined ? { sentenceIndex } : {}),
+          ...(anchorY !== undefined ? { anchorY } : {})
         });
       },
       getTranslate: () => translate
@@ -1514,7 +1515,14 @@ textLayer.addEventListener('click', (e) => {
   if (!paragraphId) return;
 
   highlightPdfParagraph(paragraphId);
-  vscode.postMessage({ type: 'pdf-hover', id: paragraphId, scroll: true });
+  const anchorEl = target?.closest<HTMLElement>('[data-paragraph-id]');
+  const anchorY = anchorEl ? Math.round(anchorEl.getBoundingClientRect().top) : undefined;
+  vscode.postMessage({
+    type: 'pdf-hover',
+    id: paragraphId,
+    scroll: true,
+    ...(anchorY !== undefined ? { anchorY } : {})
+  });
 });
 
 // Toolbar Event Listeners

@@ -94,9 +94,15 @@ export function ExportButton() {
 
   return (
     <>
-      <button title={t('export.button')} aria-label={t('export.button')} onClick={() => dialog.current?.showModal()}
-        className="flex items-center gap-1.5 p-1.5 text-xs font-semibold rounded-md border border-border bg-secondary hover:bg-secondary-hover">
-        <FileDown size={14} /><span className="max-[390px]:hidden">{t('export.button')}</span>
+      <button type="button" aria-label={t('export.button')} onClick={() => dialog.current?.showModal()}
+        className="relative group/tip inline-flex items-center justify-center w-7 h-7 rounded-md border border-border bg-secondary/70 text-secondary-foreground hover:bg-secondary-hover hover:text-editor-fg cursor-pointer transition-colors">
+        <FileDown size={14} aria-hidden />
+        <span
+          aria-hidden
+          className="absolute top-full right-0 mt-1.5 pointer-events-none whitespace-nowrap z-50 px-2 py-0.5 rounded bg-foreground text-background text-[11px] font-medium shadow-md opacity-0 group-hover/tip:opacity-100 group-focus-visible/tip:opacity-100 transition-opacity duration-75"
+        >
+          {t('export.button')}
+        </span>
       </button>
       <dialog ref={dialog} aria-labelledby="export-title" onCancel={e => { if (progress) e.preventDefault(); }}
         className="fixed inset-0 m-0 h-full w-full max-h-none max-w-none border-0 bg-black/35 backdrop:bg-transparent backdrop-blur-[2px] z-50 open:flex items-center justify-center p-3 overflow-hidden text-editor-fg text-xs">

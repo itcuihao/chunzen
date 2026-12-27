@@ -85,7 +85,7 @@ test('hover: 右栏悬停和点击只同步高亮，左栏点击可请求右栏�
   assert.match(translationTab, /onClick=\{\(e\) => handleParagraphClick\(e, para\.id\)\}/);
   // 侧边栏被动激活只在带 scroll 请求时滚动，并传递句子索引
   assert.match(app, /msg\.scroll === true && msg\.id/);
-  assert.match(app, /requestParagraphScroll\(msg\.id, msg\.sentenceIndex\)/);
+  assert.match(app, /requestParagraphScroll\(msg\.id, msg\.sentenceIndex, msg\.anchorY\)/);
   assert.match(translationTab, /scrollToReadingAnchor\(sentence \?\? paragraph,/);
   // 悬停只负责高亮
   const paragraphHoverBody = translationTab.slice(

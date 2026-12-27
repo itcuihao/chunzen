@@ -1,5 +1,6 @@
 import { trackTab } from '../../../telemetry/panel';
 import { FunctionComponent } from 'react';
+import { Settings } from 'lucide-react';
 import { useStore, TabId } from '../store';
 import { useI18n, type MessageKey } from '../i18n';
 import { ExportButton } from './ExportButton';
@@ -7,14 +8,14 @@ import { ExportButton } from './ExportButton';
 const tabs: Array<{ id: TabId; labelKey: MessageKey }> = [
   { id: 'translation', labelKey: 'tabs.translation' },
   { id: 'journal', labelKey: 'tabs.journal' },
-  { id: 'glossary', labelKey: 'tabs.glossary' },
-  { id: 'settings', labelKey: 'tabs.settings' }
+  { id: 'glossary', labelKey: 'tabs.glossary' }
 ];
 
 export const TabBar: FunctionComponent = () => {
   const activeTab = useStore((state) => state.activeTab);
   const setActiveTab = useStore((state) => state.setActiveTab);
   const { t } = useI18n();
+  const isSettingsActive = activeTab === 'settings';
 
   return (
     <nav
@@ -49,7 +50,31 @@ export const TabBar: FunctionComponent = () => {
           );
         })}
       </div>
-      <ExportButton />
+      <div className="flex items-center gap-1.5 flex-shrink-0">
+        <ExportButton />
+        <button
+          type="button"
+          aria-label={t('tabs.settings')}
+          aria-pressed={isSettingsActive}
+          onClick={() => {
+            if (!isSettingsActive) trackTab('settings');
+            setActiveTab('settings');
+          }}
+          className={`relative group/tip inline-flex items-center justify-center w-7 h-7 rounded-md border cursor-pointer transition-colors ${
+            isSettingsActive
+              ? 'border-primary/40 bg-secondary text-primary'
+              : 'border-border bg-secondary/70 text-secondary-foreground hover:bg-secondary-hover hover:text-editor-fg'
+          }`}
+        >
+          <Settings size={14} aria-hidden />
+          <span
+            aria-hidden
+            className="absolute top-full right-0 mt-1.5 pointer-events-none whitespace-nowrap z-50 px-2 py-0.5 rounded bg-foreground text-background text-[11px] font-medium shadow-md opacity-0 group-hover/tip:opacity-100 group-focus-visible/tip:opacity-100 transition-opacity duration-75"
+          >
+            {t('tabs.settings')}
+          </span>
+        </button>
+      </div>
     </nav>
   );
 };

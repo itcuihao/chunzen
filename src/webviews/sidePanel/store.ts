@@ -107,8 +107,8 @@ interface PanelState {
   translationTrigger: 'auto' | 'click';
   setTranslationTrigger: (mode: 'auto' | 'click') => void;
   /** 被动激活时的滚动请求：仅当消息显式要求滚动才递增 token，避免悬停抢滚动条 */
-  paragraphScrollRequest: { id: string; sentenceIndex?: number; token: number } | null;
-  requestParagraphScroll: (id: string, sentenceIndex?: number) => void;
+  paragraphScrollRequest: { id: string; sentenceIndex?: number; anchorY?: number; token: number } | null;
+  requestParagraphScroll: (id: string, sentenceIndex?: number, anchorY?: number) => void;
 
   // Target Language State (host epoch isolates stale responses)
   targetLanguage: TargetLanguage;
@@ -332,7 +332,7 @@ export const useStore = create<PanelState>((set) => ({
   translationTrigger: 'click',
   setTranslationTrigger: (translationTrigger) => set({ translationTrigger }),
   paragraphScrollRequest: null,
-  requestParagraphScroll: (id, sentenceIndex) => set({ paragraphScrollRequest: { id, sentenceIndex, token: ++paragraphScrollToken } }),
+  requestParagraphScroll: (id, sentenceIndex, anchorY) => set({ paragraphScrollRequest: { id, sentenceIndex, anchorY, token: ++paragraphScrollToken } }),
 
   // Target Language State initial
   targetLanguage: 'zh-CN',

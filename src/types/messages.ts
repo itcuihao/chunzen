@@ -54,6 +54,8 @@ export interface PdfHoverMessage {
   scroll?: boolean;
   /** 可选：当前悬停句子的索引（用于左右句级双向联动高亮） */
   sentenceIndex?: number;
+  /** 可选：左侧点击锚点在视口中的 top 像素位置，用于左右水平对齐滚动 */
+  anchorY?: number;
 }
 
 export interface PageParagraphBBox {

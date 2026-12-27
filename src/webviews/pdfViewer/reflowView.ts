@@ -31,7 +31,7 @@ export interface ReflowViewCallbacks {
   onCitationLeave?: () => void;
   onCitationClick?: (key: string, rect: DOMRect) => void;
   postMessage: (msg: unknown) => void;
-  onParagraphHover: (paragraphId: string | null, scroll: boolean, sentenceIndex?: number) => void;
+  onParagraphHover: (paragraphId: string | null, scroll: boolean, sentenceIndex?: number, anchorY?: number) => void;
   getTranslate: () => (key: MessageKey, params?: MessageParams) => string;
 }
 
@@ -349,8 +349,10 @@ export class ReflowView {
           }
           return;
         }
-        const sIdx = Number(target?.closest<HTMLElement>('.reflow-sentence')?.dataset.sentenceIndex);
-        this.cb.onParagraphHover(para.id, true, Number.isInteger(sIdx) ? sIdx : undefined);
+        const sentEl = target?.closest<HTMLElement>('.reflow-sentence');
+        const sIdx = Number(sentEl?.dataset.sentenceIndex);
+        const anchorY = Math.round((sentEl ?? el).getBoundingClientRect().top);
+        this.cb.onParagraphHover(para.id, true, Number.isInteger(sIdx) ? sIdx : undefined, anchorY);
       });
       return el;
     };

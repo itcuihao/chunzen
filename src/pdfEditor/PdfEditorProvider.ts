@@ -231,7 +231,8 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
                 type: 'pdf-hover',
                 id: msg.id,
                 scroll: msg.scroll,
-                ...(msg.sentenceIndex !== undefined ? { sentenceIndex: msg.sentenceIndex } : {})
+                ...(msg.sentenceIndex !== undefined ? { sentenceIndex: msg.sentenceIndex } : {}),
+                ...(typeof msg.anchorY === 'number' && Number.isFinite(msg.anchorY) ? { anchorY: msg.anchorY } : {})
               });
             }
             break;
@@ -1047,6 +1048,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         <span id="page-total">/ ?</span>
       </span>
       <button id="btn-next" title="${dict['pdf.toolbar.next']}">›</button>
+      <div style="width: 1px; height: 16px; background: var(--toolbar-border); margin: 0 4px;"></div>
       <button id="btn-nav-back" class="toolbar-nav-btn" title="${dict['pdf.toolbar.navBack']} (Alt+←)" aria-label="${dict['pdf.toolbar.navBack']}" disabled>↶</button>
       <button id="btn-nav-forward" class="toolbar-nav-btn" title="${dict['pdf.toolbar.navForward']} (Alt+→)" aria-label="${dict['pdf.toolbar.navForward']}" disabled>↷</button>
     </div>
@@ -1060,6 +1062,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       <button id="btn-fit" data-tooltip="${dict['pdf.toolbar.fit']}" aria-label="${dict['pdf.toolbar.fit']}">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-move-horizontal"><polyline points="18 8 22 12 18 16"/><polyline points="6 8 2 12 6 16"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
       </button>
+      <div style="width: 1px; height: 16px; background: var(--toolbar-border); margin: 0 4px;"></div>
       <button id="btn-capture" data-tooltip="${dict['pdf.toolbar.captureShort']}" aria-label="${dict['pdf.toolbar.capture']}">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-camera"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
       </button>
