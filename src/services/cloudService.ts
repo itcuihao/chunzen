@@ -1,8 +1,7 @@
 import type { ResolvedUiLanguage } from './uiLanguage';
 
 export const DEFAULT_CLOUD_BASE_URL = 'https://api.chunzen.haocit.com';
-// Replace with the exact ChunZen product URL before release.
-export const AFDIAN_BETA_URL = 'https://afdian.com';
+export const AFDIAN_BETA_URL = 'https://afdian.com/item/94819bec01df11f2ab8c52540083324c';
 
 interface Plan { plan_code: string; plan_label: string; expires_at: string | null }
 export interface CloudStatus extends Plan {

@@ -10,7 +10,6 @@ export function CloudSettingsCard() {
   const { t } = useI18n();
   const { enabled, hasKey, loading, status, error } = useStore(s => s.cloud);
   const [code, setCode] = useState('');
-  const [order, setOrder] = useState('');
   const { isConfirming, trigger } = useInlineConfirm();
   const refresh = () => postMessage({ type: 'cloudGetState' });
   useEffect(refresh, []);
@@ -44,18 +43,9 @@ export function CloudSettingsCard() {
         {isConfirming('cloud') ? t('cloud.confirm') : t('cloud.clear')}
       </button>
     </div>}
-    <form className="cloud-row" onSubmit={event => {
-      event.preventDefault();
-      postMessage({ type: 'cloudRedeemOrder', orderNo: order.trim(), renew: hasKey });
-      setOrder('');
-    }}>
-      <input autoComplete="off" maxLength={128} aria-label={t('cloud.order')} placeholder={t('cloud.order')}
-        value={order} onChange={e => setOrder(e.target.value)} />
-      <button disabled={loading || !order.trim()}>{hasKey ? t('cloud.renew') : t('cloud.redeem')}</button>
-    </form>
-    {!hasKey && <button className="cloud-link" type="button" onClick={() => postMessage({ type: 'open-external-url', url: AFDIAN_BETA_URL })}>
-      {t('cloud.beta')} <ExternalLink size={12} />
-    </button>}
+    <button className="cloud-link" type="button" onClick={() => postMessage({ type: 'open-external-url', url: AFDIAN_BETA_URL })}>
+      {hasKey ? t('cloud.renew') : t('cloud.beta')} <ExternalLink size={12} />
+    </button>
     {loading && <span role="status">{t('cloud.loading')}</span>}
     {error && <p role="alert" className="text-error">{error}</p>}
   </section>;
