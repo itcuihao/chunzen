@@ -902,6 +902,64 @@
       color: var(--muted);
       text-align: center;
     }
+    .compare-wrap {
+      margin-top: 24px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      overflow-x: auto;
+    }
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      text-align: left;
+    }
+    .compare-table th,
+    .compare-table td {
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .compare-table tr:last-child td { border-bottom: none; }
+    .compare-table thead th {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--card-soft);
+      white-space: nowrap;
+    }
+    .compare-table thead th.col-cloud {
+      color: var(--bamboo);
+      background: var(--bamboo-tint);
+    }
+    .compare-table td.col-center,
+    .compare-table th.col-center {
+      text-align: center;
+      width: 190px;
+    }
+    .compare-table td.col-cloud {
+      background: rgba(46, 89, 63, 0.03);
+      font-weight: 500;
+      color: var(--text);
+    }
+    html[data-theme="dark"] .compare-table td.col-cloud {
+      background: rgba(125, 184, 142, 0.05);
+    }
+    .chk-icon {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      vertical-align: -3px;
+      stroke: var(--bamboo);
+      fill: none;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .dash-mark {
+      color: var(--faint);
+      font-weight: 500;
+    }
 
     /* ── Section 5: Privacy (Option 2 — Asymmetric 4/8 + 2x2) ── */
     .privacy-layout {
@@ -1490,6 +1548,55 @@
             </div>
             <span class="qr-caption" data-en="Scan with WeChat / Alipay (¥5 · 7 days)" data-zh="微信 / 支付宝扫码获取 7 天体验卡（¥5）">Scan with WeChat / Alipay (¥5 · 7 days)</span>
           </div>
+        </div>
+
+        <div class="compare-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th data-en="Capability" data-zh="能力项">Capability</th>
+                <th class="col-center" data-en="Open-Source BYOK (Free)" data-zh="开源 BYOK（永久免费）">Open-Source BYOK (Free)</th>
+                <th class="col-center col-cloud" data-en="7-Day Cloud Pass (¥5)" data-zh="春蝉云端体验卡（¥5 / 7天）">7-Day Cloud Pass (¥5)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-en="Offline PDF reading, 0-token figure screening & bilingual view" data-zh="PDF 离线阅读、0-Token 初筛、双语对照">Offline PDF reading, 0-token figure screening &amp; bilingual view</td>
+                <td class="col-center"><svg class="chk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg></td>
+                <td class="col-center col-cloud"><svg class="chk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg></td>
+              </tr>
+              <tr>
+                <td data-en="AI explanations, glossary, Markdown & _annotated.pdf export" data-zh="划词释义、术语表、Markdown 与 _annotated.pdf 导出">AI explanations, glossary, Markdown &amp; _annotated.pdf export</td>
+                <td class="col-center"><svg class="chk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg></td>
+                <td class="col-center col-cloud"><svg class="chk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg></td>
+              </tr>
+              <tr>
+                <td data-en="Journal metrics, Topic Tracker & offline Retraction Watch" data-zh="期刊指标、主题追踪、离线 Retraction Watch">Journal metrics, Topic Tracker &amp; offline Retraction Watch</td>
+                <td class="col-center"><svg class="chk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg></td>
+                <td class="col-center col-cloud"><svg class="chk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg></td>
+              </tr>
+              <tr>
+                <td data-en="Setup & configuration" data-zh="配置方式">Setup &amp; configuration</td>
+                <td class="col-center" data-en="Bring your own API key" data-zh="自行注册与填 Key">Bring your own API key</td>
+                <td class="col-center col-cloud" data-en="Zero config, activate & go" data-zh="零配置，激活即用">Zero config, activate &amp; go</td>
+              </tr>
+              <tr>
+                <td data-en="AI Figure Analysis (axes, results & conclusions)" data-zh="AI 图表解析（坐标、结果与结论）">AI Figure Analysis (axes, results &amp; conclusions)</td>
+                <td class="col-center"><span class="dash-mark" aria-label="Not included">—</span></td>
+                <td class="col-center col-cloud"><svg class="chk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg> <span data-en="Included" data-zh="包含">Included</span></td>
+              </tr>
+              <tr>
+                <td data-en="Paper Q&A with clickable evidence preview" data-zh="论文上下文问答（带原文证据定位）">Paper Q&amp;A with clickable evidence preview</td>
+                <td class="col-center"><span class="dash-mark" aria-label="Not included">—</span></td>
+                <td class="col-center col-cloud"><svg class="chk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg> <span data-en="Included" data-zh="包含">Included</span></td>
+              </tr>
+              <tr>
+                <td data-en="AI Related Paper Recommendations (reason, direction & delta)" data-zh="AI 相关论文推荐（理由、方向与区别）">AI Related Paper Recommendations (reason, direction &amp; delta)</td>
+                <td class="col-center"><span class="dash-mark" aria-label="Not included">—</span></td>
+                <td class="col-center col-cloud"><svg class="chk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg> <span data-en="Included" data-zh="包含">Included</span></td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </section>
