@@ -3,6 +3,7 @@
 import type { TargetLanguage } from '../services/engines/targetLanguages';
 import type { THEMES } from '../services/settingsNormalize';
 import type { UiLanguage, ResolvedUiLanguage } from '../services/uiLanguage';
+export type { DownloadSourceConfig, DownloadSettings, TopicAutoCheckInterval } from './models';
 export type { TargetLanguage } from '../services/engines/targetLanguages';
 export type { UiLanguage, ResolvedUiLanguage } from '../services/uiLanguage';
 

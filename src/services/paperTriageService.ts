@@ -117,6 +117,10 @@ export class PaperTriageService {
     return records.findIndex(r => r.pdfUri === identity.pdfUri && !r.pdfFingerprint);
   }
 
+  list(): PaperTriageRecord[] {
+    return this.ensureLoaded().map(cloneRecord);
+  }
+
   get(pdfUri: string, fingerprint?: string): PaperTriageRecord | undefined {
     const records = this.ensureLoaded();
     const index = this.findRecordIndex(records, { pdfUri, fingerprint });

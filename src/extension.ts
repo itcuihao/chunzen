@@ -1,3 +1,8 @@
+import { HomeActivityViewProvider } from './home/HomeActivityViewProvider';
+import { HomePanelProvider } from './home/HomePanelProvider';
+import { TopicWatchService } from './services/topicWatchService';
+import type { HomeOptions } from './types/messages';
+import type { TopicAutoCheckInterval } from './types/models';
 import { parsePaperBacklinkQuery } from './services/obsidianBacklinkService';
 import { createTranslator } from './webviews/sidePanel/i18n/dictionary';
 import { initTelemetry, track, disposeTelemetry } from './telemetry';
@@ -59,6 +64,8 @@ export async function activate(context: vscode.ExtensionContext) {
   const configService = new ConfigService();
   const sessionStore = new DocumentSessionStore();
   const paperTriageService = new PaperTriageService(context.globalState);
+  const topicWatches = new TopicWatchService(context.globalState,
+    vscode.workspace.getConfiguration('chunzen.topicTracker').get<TopicAutoCheckInterval>('defaultCheckInterval', 'manual'));
   const sidePanel = new SidePanelProvider(
     context,
     translationService,
@@ -66,8 +73,20 @@ export async function activate(context: vscode.ExtensionContext) {
     historyService,
     configService,
     sessionStore,
-    paperTriageService
+    paperTriageService,
+    topicWatches
   );
+  const homePanel = new HomePanelProvider(context, configService, topicWatches, paperTriageService,
+    () => sidePanel.getRetractionWatch());
+  const homeActivity = new HomeActivityViewProvider(homePanel, topicWatches);
+  const homeTree = vscode.window.createTreeView('chunzen.homeSidebar', { treeDataProvider: homeActivity });
+  const homeVisibilitySub = homeTree.onDidChangeVisibility((e) => {
+    if (e.visible) {
+      void homePanel.show();
+    }
+  });
+  context.subscriptions.push(homePanel, homeActivity, homeTree, homeVisibilitySub,
+    vscode.commands.registerCommand('chunzen.openHome', (options?: HomeOptions) => homePanel.show(options)));
 
   // 注册 PDF 自定义编辑器
   const pdfProvider = new PdfEditorProvider(
@@ -141,6 +160,12 @@ export async function activate(context: vscode.ExtensionContext) {
   // 配置变更时，双向热同步到已打开的 PDF webview 与右侧设置面板
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration(e => {
+      if (['chunzen.layout.theme', 'chunzen.ui.language', 'chunzen.library', 'chunzen.topicTracker']
+        .some(key => e.affectsConfiguration(key))) {
+        void homePanel.syncConfig().catch(() => undefined);
+        homeActivity.refresh();
+        if (e.affectsConfiguration('chunzen.library')) void homePanel.scan();
+      }
       if (e.affectsConfiguration('chunzen.layout')) {
         pdfProvider.syncLayoutConfigToAllViewers();
       }
@@ -178,17 +203,20 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // 底部状态栏常驻入口：一键将原文 PDF 与译文面板切回前台
   const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  statusBarItem.command = 'chunzen.focusReader';
   const updateStatusBar = () => {
     const activeUri = pdfProvider.getActivePdfUri();
+    const unreadCount = topicWatches.getTotalUnreadCount();
+    const suffix = unreadCount ? ` · ${unreadCount} 新` : '';
+    homeTree.badge = unreadCount ? { value: unreadCount, tooltip: `${unreadCount} 新` } : undefined;
+    statusBarItem.command = activeUri ? 'chunzen.focusReader' : 'chunzen.openHome';
     if (activeUri) {
       const fileName = path.basename(activeUri.fsPath, '.pdf');
       const shortName = fileName.length > 18 ? `${fileName.slice(0, 16)}…` : fileName;
-      statusBarItem.text = `$(chunzen-cicada) 春蝉 · ${shortName}`;
+      statusBarItem.text = `$(chunzen-cicada) 春蝉 · ${shortName}${suffix}`;
       statusBarItem.tooltip = `春蝉学术阅读器：${fileName}\n点击一键将原文 PDF 与译文面板切回前台`;
     } else {
-      statusBarItem.text = '$(chunzen-cicada) 春蝉';
-      statusBarItem.tooltip = '点击打开春蝉译文面板（或选择 PDF 阅读）';
+      statusBarItem.text = `$(chunzen-cicada) 春蝉${suffix}`;
+      statusBarItem.tooltip = '点击打开春蝉主页';
     }
   };
   context.subscriptions.push(vscode.window.registerUriHandler({
@@ -207,7 +235,26 @@ export async function activate(context: vscode.ExtensionContext) {
       }
     }
   }));
-  pdfProvider.onActivePdfChanged = updateStatusBar;
+  homePanel.onLibraryChanged = () => homeActivity.refresh();
+  homePanel.getFingerprint = uri => sessionStore.get(uri)?.fingerprint;
+  homePanel.onTriageChanged = uri => sidePanel.syncLibraryTriage(uri);
+  homePanel.onReturnToReaderRequested = () => {
+    return pdfProvider.getActivePdfUri() ? vscode.commands.executeCommand('chunzen.focusReader') : homePanel.pickPdf();
+  };
+  homePanel.onUnreadCountChanged = () => {
+    homeActivity.refresh();
+    updateStatusBar();
+    sidePanel.syncTopicWatches();
+  };
+  topicWatches.onDidChange = () => homePanel.syncWatches();
+  pdfProvider.onActivePdfChanged = () => {
+    homePanel.noteReading(pdfProvider.getActivePdfUri());
+    updateStatusBar();
+  };
+  void homePanel.scan();
+  const scheduledCheck = setTimeout(() => void homePanel.runScheduledTopicChecks(), 8000);
+  scheduledCheck.unref?.();
+  context.subscriptions.push({ dispose: () => clearTimeout(scheduledCheck) });
   updateStatusBar();
   statusBarItem.show();
   context.subscriptions.push(statusBarItem);

@@ -16,6 +16,13 @@ import type {
   TriageDecision,
   TriageErrorCode,
   TriageScanState,
+  DownloadSettings,
+  DownloadSourceConfig,
+  DownloadTaskState,
+  HomeTabId,
+  LocalPaperEntry,
+  TopicAutoCheckInterval,
+  TopicSearchFilters,
   TopicPaper,
   TopicPaperSource,
   TopicSearchSort,
@@ -875,6 +882,7 @@ export interface RetractionIndexStatusMessage {
 }
 
 export type PanelToExtMessage =
+  | { type: 'open-home'; query?: string }
   | FigurePreviewRequest
   | TopicSearchRequestMessage
   | TopicWatchAddMessage
@@ -925,3 +933,41 @@ export type PanelToExtMessage =
   | { type: 'find-and-jump-to-caption'; query: string }
   | { type: 'trigger-mineru-parse'; pdfUri: string }
   | { type: 'toggle-panel-fullscreen' };
+
+// ── Home ↔ Extension ──
+
+export type HomeToExtMessage =
+  | { type: 'home-request-state' }
+  | { type: 'home-topic-search'; requestId: number; query: string; sort: TopicSearchSort; filters?: TopicSearchFilters }
+  | { type: 'home-watch-add'; query: string; sort: TopicSearchSort; autoCheck?: TopicAutoCheckInterval; knownPaperIds?: string[] }
+  | { type: 'home-watch-update'; id: string; patch: Partial<Pick<TopicWatchQuery, 'query' | 'sort' | 'autoCheck' | 'pinned'>> }
+  | { type: 'home-watch-remove' | 'home-watch-toggle-pin' | 'home-watch-mark-read'; id: string }
+  | { type: 'home-watch-refresh-all' }
+  | { type: 'home-download-paper'; paper: TopicPaper; topic?: string; openAfterDownload?: boolean }
+  | { type: 'home-download-cancel' | 'home-open-auth-url'; paperId: string }
+  | { type: 'home-save-download-settings'; settings: DownloadSettings; secretHeaders?: Record<string, Record<string, string> | null> }
+  | { type: 'home-pick-download-dir' }
+  | { type: 'home-test-download-source'; source: DownloadSourceConfig; secretHeaders?: Record<string, string> }
+  | { type: 'home-library-scan' | 'home-open-local-pdf-dialog' | 'home-return-to-reader' | 'home-toggle-fullscreen' }
+  | { type: 'home-open-pdf' | 'home-reveal-file'; filePath: string }
+  | { type: 'home-open-folder'; folderTag?: string }
+  | { type: 'home-set-triage-decision'; filePath: string; decision: TriageDecision | null; comment?: string }
+  | { type: 'home-open-external-url'; url: string };
+
+export interface HomeOptions { tab?: HomeTabId; query?: string; openSettings?: boolean }
+
+export type ExtToHomeMessage =
+  | ({ type: 'home-navigate' } & HomeOptions)
+  | { type: 'home-directory-picked'; downloadDir: string }
+  | { type: 'home-refresh-state'; refreshing: boolean; failed: number }
+  | { type: 'home-operation-failed' }
+  | { type: 'home-local-matches'; requestId: number; paths: Record<string, string> }
+  | { type: 'home-init-state'; language: ResolvedUiLanguage; tab: HomeTabId; theme: LayoutConfig['theme']; queries: TopicWatchQuery[];
+      settings: DownloadSettings; defaultCheckInterval: TopicAutoCheckInterval; downloads: DownloadTaskState[] }
+  | { type: 'home-theme-changed'; theme: LayoutConfig['theme'] }
+  | ({ type: 'home-topic-search-result'; errorMessage?: string } & Omit<TopicSearchResultMessage, 'type'>)
+  | { type: 'home-watch-state'; queries: TopicWatchQuery[]; totalUnreadCount: number }
+  | { type: 'home-download-state'; task: DownloadTaskState }
+  | { type: 'home-download-source-test-result'; sourceId: string; ok: boolean; errorMessage?: string }
+  | { type: 'home-download-settings-saved'; settings: DownloadSettings; errorMessage?: string }
+  | { type: 'home-library-state'; recent: string[]; entries: LocalPaperEntry[]; folderCounts: Record<string, number>; errorMessage?: string };

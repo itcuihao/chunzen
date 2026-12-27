@@ -1,5 +1,4 @@
 import { PagePreviewModal, usePagePreview } from './PagePreviewModal';
-import { TopicTrackerPanel } from './TopicTrackerPanel';
 import { positionCitationPopover, watchCitationPopover } from '../../citationPopover';
 import { FunctionComponent, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import {
@@ -609,7 +608,6 @@ function LocalTextBlock({
 
 export const CitationPanel: FunctionComponent = () => {
   const { t } = useI18n();
-  const [subView, setSubView] = useState<'citations' | 'topics'>('citations');
   const { previewCitation, modal } = useCitationPreview();
   const activePdfUri = useStore((state) => state.activePdfUri);
   const citationState = useStore((state) => state.citationState);
@@ -878,50 +876,11 @@ export const CitationPanel: FunctionComponent = () => {
     return <div className="flex flex-col gap-2.5">{works.map(renderWorkCard)}</div>;
   })();
 
-  const subViewBar = (
-    <div className="inline-flex self-start rounded-md border border-border bg-secondary/40 p-0.5 text-[11px]">
-      <button
-        type="button"
-        onClick={() => setSubView('citations')}
-        className={`rounded px-2.5 py-0.5 transition-colors ${
-          subView === 'citations'
-            ? 'bg-editor-bg font-semibold text-editor-fg shadow-sm'
-            : 'text-secondary-foreground/75 hover:text-editor-fg'
-        }`}
-      >
-        {t('topic.subtab.citations')}
-      </button>
-      <button
-        type="button"
-        onClick={() => setSubView('topics')}
-        className={`rounded px-2.5 py-0.5 transition-colors ${
-          subView === 'topics'
-            ? 'bg-editor-bg font-semibold text-editor-fg shadow-sm'
-            : 'text-secondary-foreground/75 hover:text-editor-fg'
-        }`}
-      >
-        {t('topic.subtab.tracker')}
-      </button>
-    </div>
-  );
-
-  if (subView === 'topics') {
-    return (
-      <div className="flex flex-col gap-3">
-        {subViewBar}
-        <TopicTrackerPanel />
-      </div>
-    );
-  }
-
   if (!citationState && bibliographyEntries.length === 0) {
     return (
-      <div className="flex flex-col gap-3">
-        {subViewBar}
-        <div className="flex flex-col items-center justify-center py-10 text-center text-secondary-foreground/60">
-          <FileText className="w-9 h-9 mb-3 opacity-40 text-accent/60" />
-          <p className="text-xs italic">{t('citation.empty')}</p>
-        </div>
+      <div className="flex flex-col items-center justify-center py-10 text-center text-secondary-foreground/60">
+        <FileText className="w-9 h-9 mb-3 opacity-40 text-accent/60" />
+        <p className="text-xs italic">{t('citation.empty')}</p>
       </div>
     );
   }
@@ -934,7 +893,6 @@ export const CitationPanel: FunctionComponent = () => {
 
   return (
     <div className="flex flex-col gap-3">
-      {subViewBar}
       {modal}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">

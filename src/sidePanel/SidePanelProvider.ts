@@ -6,6 +6,7 @@ import { pingZoteroLocal, saveItemToZotero } from '../services/zoteroBridgeServi
 import { open, lstat, unlink, stat, readFile, writeFile, mkdir, rename } from 'fs/promises';
 import * as path from 'path';
 import { MAX_RETRACTION_CSV_BYTES, RetractionWatchService, buildRetractionWatchIndexFromCsv, type RetractionIndexSnapshot } from '../services/retractionWatchService';
+import { TopicWatchService } from '../services/topicWatchService';
 import { TopicTrackerService } from '../services/topicTrackerService';
 import { buildAnnotatedPdfFileName, exportAnnotatedPdf, PdfExportEncryptedError, type HighlightQuadMap } from '../services/pdfAnnotateExportService';
 import type { SelectionHighlight } from '../types/models';
@@ -28,7 +29,6 @@ import {
   CitationWork,
   JournalInfo,
   PaperSkimSource,
-  TopicWatchQuery,
   TriageCaption,
   TriageDecision,
 } from '../types/models';
@@ -200,10 +200,9 @@ export class SidePanelProvider {
   private retractionWatchService = new RetractionWatchService();
   private retractionIndexLoadPromise: Promise<void> | null = null;
   private importingRetractionIndex = false;
-  private topicWatchQueue = Promise.resolve();
+  private readonly topicWatches: TopicWatchService;
   private topicSearchSequence = 0;
   private lastTopicSearch?: TopicSearchResultMessage;
-  private static readonly TOPIC_WATCH_KEY = 'chunzen.topicWatchQueries.v1';
   private static readonly RETRACTION_INDEX_FILE = 'retraction-watch-index.json';
 
   constructor(
@@ -213,8 +212,11 @@ export class SidePanelProvider {
     historyService: HistoryService,
     configService: ConfigService,
     sessionStore: DocumentSessionStore = new DocumentSessionStore(),
-    paperTriageService?: PaperTriageService
+    paperTriageService?: PaperTriageService,
+    topicWatches?: TopicWatchService
   ) {
+    this.topicWatches = topicWatches ?? new TopicWatchService(context.globalState);
+    if (!topicWatches) this.topicWatches.onDidChange = () => this.syncTopicWatches();
     this.context = context;
     this.translationService = translationService;
     this.glossaryService = glossaryService;
@@ -1492,53 +1494,27 @@ export class SidePanelProvider {
         this.lastTopicSearch = { type: 'topic-search-result', requestId: msg.requestId, ...result };
         this.postMessage(this.lastTopicSearch);
         if (result.sources.some(source => source.status === 'ok')) {
-          const norm = result.query.toLowerCase();
-          await this.updateTopicWatches(queries => {
-            const index = queries.findIndex(q => q.query.toLowerCase() === norm);
-            if (index < 0) return;
-            const updated = [...queries];
-            updated[index] = {
-              ...queries[index], lastCheckedAt: Date.now(), resultCount: result.papers.length, sort: result.sort
-            };
-            return updated;
-          });
+          const watch = this.topicWatches.list().find(w => w.query.toLowerCase() === result.query.toLowerCase());
+          if (watch) {
+            await this.topicWatches.recordSearchResults(result.query, result.sort, result.papers.map(p => p.id), true);
+          }
         }
         break;
       }
+      case 'open-home':
+        await vscode.commands.executeCommand('chunzen.openHome', { tab: 'discover', query: msg.query });
+        break;
       case 'topic-watch-add': {
-        const trimmed = msg.query.trim();
-        if (!trimmed) break;
-        const norm = trimmed.toLowerCase();
         const last = this.lastTopicSearch;
-        const checked = msg.resultCount !== undefined && last?.query === trimmed
-          && last.sources.some(source => source.status === 'ok')
-          ? { lastCheckedAt: Date.now(), resultCount: last.papers.length }
+        const checked = last?.query === msg.query.trim() && last.sources.some(source => source.status === 'ok')
+          ? { lastCheckedAt: Date.now(), resultCount: last.papers.length, knownPaperIds: last.papers.map(p => p.id) }
           : {};
-        await this.updateTopicWatches(queries => {
-          const index = queries.findIndex(q => q.query.toLowerCase() === norm);
-          if (index >= 0) {
-            const updated = [...queries];
-            updated[index] = { ...queries[index], sort: msg.sort, ...checked };
-            return updated;
-          }
-          const now = Date.now();
-          return [
-            {
-              id: `tw_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-              query: trimmed,
-              sort: msg.sort,
-              createdAt: now,
-              ...checked
-            },
-            ...queries
-          ].slice(0, 30);
-        });
+        await this.topicWatches.addOrUpdate(msg.query, msg.sort, checked);
         break;
       }
-      case 'topic-watch-remove': {
-        await this.updateTopicWatches(queries => queries.filter(q => q.id !== msg.id));
+      case 'topic-watch-remove':
+        await this.topicWatches.remove(msg.id);
         break;
-      }
       case 'retraction-index-import': {
         if (this.importingRetractionIndex) break;
         this.importingRetractionIndex = true;
@@ -2219,29 +2195,26 @@ export class SidePanelProvider {
     this.sessionStore.resetTriageFieldSeqs();
     this.syncSettingsState();
     this.syncDocumentState(this.sessionStore.getActivePdf());
-    this.postMessage({ type: 'topic-watch-state', queries: this.getTopicWatchQueries() });
+    this.syncTopicWatches();
     void this.ensureRetractionIndexLoaded().then(() => {
       this.postMessage({ type: 'retraction-index-status', meta: this.retractionWatchService.getMeta() });
     });
   }
 
-  private getTopicWatchQueries(): TopicWatchQuery[] {
-    const raw = this.context.globalState.get<TopicWatchQuery[]>(SidePanelProvider.TOPIC_WATCH_KEY);
-    return Array.isArray(raw) ? raw : [];
+  syncTopicWatches(): void {
+    this.postMessage({ type: 'topic-watch-state', queries: this.topicWatches.list() });
   }
 
-  private updateTopicWatches(
-    mutate: (queries: TopicWatchQuery[]) => TopicWatchQuery[] | undefined
-  ): Promise<void> {
-    const update = this.topicWatchQueue.then(async () => {
-      const queries = mutate(this.getTopicWatchQueries());
-      if (!queries) return;
-      await this.context.globalState.update(SidePanelProvider.TOPIC_WATCH_KEY, queries);
-      this.postMessage({ type: 'topic-watch-state', queries });
-    });
-    // Let the caller handle errors without blocking subsequent updates.
-    this.topicWatchQueue = update.catch(() => undefined);
-    return update;
+  async getRetractionWatch() {
+    await this.ensureRetractionIndexLoaded();
+    return this.retractionWatchService;
+  }
+
+  syncLibraryTriage(uri: string): void {
+    const session = this.sessionStore.get(uri);
+    if (!session) return;
+    session.triageRecord = this.paperTriageService.get(uri, session.fingerprint) ?? null;
+    if (this.sessionStore.isActive(uri)) this.syncTriageState(uri);
   }
 
   private ensureRetractionIndexLoaded(): Promise<void> {

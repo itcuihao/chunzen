@@ -109,4 +109,11 @@ const pdfViewerConfig = {
   devtool: 'nosources-source-map'
 };
 
-module.exports = [extConfig, panelConfig, pdfViewerConfig];
+const homeConfig = {
+  ...panelConfig,
+  entry: './src/webviews/home/index.tsx',
+  output: { ...panelConfig.output, filename: 'home.js' },
+  plugins: [new MiniCssExtractPlugin({ filename: 'home.css' })]
+};
+
+module.exports = [extConfig, panelConfig, homeConfig, pdfViewerConfig];

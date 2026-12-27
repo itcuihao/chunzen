@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TOPIC_WATCH_STORAGE_KEY, TopicWatchService } from '../src/services/topicWatchService';
+import { TopicTrackerService } from '../src/services/topicTrackerService';
+import type { TopicWatchQuery } from '../src/types/models';
+
+function service(items: TopicWatchQuery[] = []) {
+  return new TopicWatchService({
+    get(key) {
+      assert.equal(key, 'chunzen.topicWatchQueries.v1');
+      return items;
+    },
+    async update(key, next) {
+      assert.equal(key, TOPIC_WATCH_STORAGE_KEY);
+      await Promise.resolve();
+      items = next;
+    }
+  });
+}
+
+test('legacy watches establish a baseline, count distinct arrivals and retain read history', async () => {
+  const watches = service([{ id: 'a', query: 'ABC', sort: 'newest', createdAt: 1 }]);
+  const [old] = watches.list();
+  assert.equal(old.autoCheck, 'manual');
+  assert.equal(old.pinned, false);
+  await watches.addOrUpdate(' abc ', 'relevance');
+  assert.equal(watches.list().length, 1);
+  await watches.recordSearchResults('abc', 'relevance', ['1']);
+  assert.equal(watches.getTotalUnreadCount(), 0);
+  await Promise.all([['2', '2'], ['1', '3']].map(ids => watches.recordSearchResults('abc', 'newest', ids)));
+  assert.equal(watches.getTotalUnreadCount(), 2);
+  await watches.markRead('a');
+  await watches.recordSearchResults('abc', 'newest', ['2']);
+  assert.equal(watches.getTotalUnreadCount(), 0);
+  await watches.recordSearchResults('abc', 'newest', Array.from({ length: 110 }, (_, i) => String(i)));
+  assert.equal(watches.list()[0].knownPaperIds?.length, 100);
+  await watches.markRead('a');
+  await watches.recordSearchResults('abc', 'newest', Array.from({ length: 110 }, (_, i) => String(i)));
+  assert.equal(watches.getTotalUnreadCount(), 0);
+  await watches.update('a', { query: 'changed' });
+  assert.equal(watches.getTotalUnreadCount(), 0);
+});
+
+test('serialized saves preserve pins and cap at 30, daily and weekly checks honor exact boundaries', async () => {
+  const watches = service();
+  await watches.addOrUpdate('first');
+  const id = watches.list()[0].id;
+  await watches.togglePin(id);
+  await Promise.all(Array.from({ length: 35 }, (_, i) => watches.addOrUpdate(String(i))));
+  assert.equal(watches.list().length, 30);
+  assert.equal(watches.list()[0].id, id);
+  const second = watches.list()[1].id;
+  await watches.update(id, { autoCheck: 'daily', lastCheckedAt: 0 });
+  await watches.update(second, { autoCheck: 'weekly', lastCheckedAt: 0 });
+  assert.deepEqual(watches.getDueForAutoCheck(86400000).map(w => w.id), [id]);
+  assert.equal(watches.getDueForAutoCheck(7 * 86400000).length, 2);
+  await watches.remove(id);
+  assert.ok(!watches.list().some(w => w.id === id));
+});
+
+test('a failed save does not poison subsequent updates', async () => {
+  let fail = true;
+  const watches = new TopicWatchService({
+    get: () => [],
+    async update() {
+      if (fail) throw new Error('storage');
+    }
+  });
+  await assert.rejects(watches.addOrUpdate('one'), /storage/);
+  fail = false;
+  await watches.addOrUpdate('two');
+});
+
+test('filtered relevance search preserves source rank, normalizes PMC and targets direct identifiers', async () => {
+  const calls: URL[] = [];
+  const year = new Date().getUTCFullYear();
+  const tracker = new TopicTrackerService({ fetch: async url => {
+    calls.push(new URL(url));
+    return {
+      ok: true,
+      json: async () => ({ results: [
+        { display_name: 'First', publication_year: year - 1, doi: '10.1234/abc', ids: { pmcid: 'https://example.org/PMC123/' } },
+        { display_name: 'Second', publication_year: year },
+        { display_name: 'Withdrawn', publication_year: year, is_retracted: true },
+        { display_name: 'Old', publication_year: year - 4 }
+      ].map(row => ({ ...row, best_oa_location: { pdf_url: 'https://example.org/p.pdf' } })).concat([
+        { display_name: 'Closed', publication_year: year, best_oa_location: { pdf_url: '' } }
+      ]) }),
+      text: async () => '<entry><id>https://arxiv.org/abs/2401.12345</id><title>Paper</title></entry>'
+    };
+  } });
+  const result = await tracker.search('term', 'relevance', {
+    sources: ['openalex'], yearRange: '3y', onlyOaPdf: true, hideRetracted: true
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].searchParams.has('sort'), false);
+  assert.deepEqual(result.papers.map(p => p.title), ['First', 'Second']);
+  assert.equal(result.papers[0].pmcId, 'PMC123');
+  assert.equal((await tracker.search('https://doi.org/10.1234/ABC', 'newest', { sources: ['openalex'] })).papers.length, 1);
+  assert.equal(calls[1].searchParams.get('filter'), 'doi:10.1234/abc');
+  assert.equal((await tracker.search('arXiv:2401.12345v2', 'newest', { sources: ['arxiv'] })).papers.length, 1);
+  assert.equal(calls[2].searchParams.get('id_list'), '2401.12345');
+});

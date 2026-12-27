@@ -9,6 +9,7 @@
 import type {
   TopicPaper,
   TopicPaperSource,
+  TopicSearchFilters,
   TopicSearchSort
 } from '../types/models';
 import {
@@ -48,7 +49,7 @@ export interface TopicTrackerOptions {
 
 const OPENALEX_SEARCH_URL = 'https://api.openalex.org/works';
 const ARXIV_SEARCH_URL = 'https://export.arxiv.org/api/query';
-const S2_SEARCH_URL = 'https://api.semanticscholar.org/graph/v1/paper/search';
+const S2_PAPER_URL = 'https://api.semanticscholar.org/graph/v1/paper';
 const S2_FIELDS = 'title,year,publicationDate,authors,venue,citationCount,externalIds,abstract,openAccessPdf,url';
 
 const HTML_ENTITIES: Record<string, string> = {
@@ -196,7 +197,9 @@ function parseOpenAlexWorks(data: any): TopicPaper[] {
     const rawId = typeof raw?.id === 'string' ? raw.id.trim() : '';
     const shortId = rawId.includes('/') ? rawId.slice(rawId.lastIndexOf('/') + 1) : rawId;
     const doi = normalizeRetractionDoi(raw?.doi || raw?.ids?.doi);
+    const pmcId = String(raw?.ids?.pmcid ?? '').match(/(?:^|\/)(PMC\d+)\/?$/i)?.[1].toUpperCase();
     const arxivId = normalizeArxivId(raw?.ids?.arxiv)
+      || normalizeArxivId(doi?.match(/^10\.48550\/arxiv\.(.+)$/)?.[1])
       || normalizeArxivId(raw?.primary_location?.landing_page_url)
       || normalizeArxivId(raw?.best_oa_location?.landing_page_url);
 
@@ -228,10 +231,11 @@ function parseOpenAlexWorks(data: any): TopicPaper[] {
       citedByCount,
       doi,
       arxivId,
+      pmcId,
       url: landingUrl,
       openAccessPdfUrl: oaPdf,
       abstract,
-      retractionStatus: 'unknown',
+      retractionStatus: raw.is_retracted === true ? 'retracted' : 'unknown',
       pubPeerUrl: buildNeutralPubPeerUrl({ doi, title })
     });
   }
@@ -303,6 +307,8 @@ function mergePapers(existing: TopicPaper, incoming: TopicPaper): TopicPaper {
       ? Math.max(existing.citedByCount ?? 0, incoming.citedByCount ?? 0)
       : undefined,
     doi: existing.doi || incoming.doi,
+    pmcId: existing.pmcId || incoming.pmcId,
+    retractionStatus: incoming.retractionStatus === 'retracted' ? 'retracted' : existing.retractionStatus,
     arxivId: existing.arxivId || incoming.arxivId,
     url: existing.url || incoming.url,
     openAccessPdfUrl: existing.openAccessPdfUrl || incoming.openAccessPdfUrl,
@@ -369,12 +375,13 @@ export function dedupeAndSortTopicPapers(
     const rw = retractionWatch ? retractionWatch.lookup(paper.doi) : { status: 'unknown' as const };
     return {
       ...paper,
-      retractionStatus: rw.status,
+      retractionStatus: paper.retractionStatus === 'retracted' ? paper.retractionStatus : rw.status,
       retractionEntry: rw.entry,
       pubPeerUrl: paper.pubPeerUrl || buildNeutralPubPeerUrl({ doi: paper.doi, title: paper.title })
     };
   });
 
+  if (sort === 'relevance') return enriched;
   enriched.sort((a, b) => {
     if (sort === 'cited') {
       const diff = (b.citedByCount ?? -1) - (a.citedByCount ?? -1);
@@ -445,19 +452,20 @@ export class TopicTrackerService {
     this.limitPerSource = options.limitPerSource ?? 10;
   }
 
-  public async search(query: string, sort: TopicSearchSort = 'newest'): Promise<TopicSearchResult> {
+  public async search(query: string, sort: TopicSearchSort = 'newest', filters: TopicSearchFilters = {}): Promise<TopicSearchResult> {
     const trimmed = query.trim();
     if (!trimmed) {
       return { query: '', sort, papers: [], sources: [] };
     }
 
-    const tasks: Array<Promise<{ source: TopicPaperSource; status: TopicSourceStatus['status']; papers: TopicPaper[] }>> = [
-      this.searchOpenAlex(trimmed, sort),
-      this.searchArxiv(trimmed, sort),
-      this.semanticScholarApiKey
-        ? this.searchSemanticScholar(trimmed)
-        : Promise.resolve({ source: 'semantic-scholar', status: 'skipped', papers: [] })
-    ];
+    const doi = normalizeRetractionDoi(trimmed);
+    const arxiv = normalizeArxivId(trimmed);
+    const term = doi ?? arxiv ?? trimmed;
+    const enabled = (source: TopicPaperSource) => !filters.sources || filters.sources.includes(source);
+    const tasks = [];
+    if (enabled('openalex')) tasks.push(this.searchOpenAlex(term, sort));
+    if (enabled('arxiv')) tasks.push(this.searchArxiv(term, sort));
+    if (enabled('semantic-scholar') && this.semanticScholarApiKey) tasks.push(this.searchSemanticScholar(term));
 
     const settled = await Promise.all(tasks);
     const allPapers: TopicPaper[] = [];
@@ -468,10 +476,25 @@ export class TopicTrackerService {
       allPapers.push(...item.papers);
     }
 
+    if (enabled('semantic-scholar') && !this.semanticScholarApiKey) {
+      sources.push({ source: 'semantic-scholar', status: 'skipped', count: 0 });
+    }
+    const since = new Date();
+    const years = filters.yearRange === '1y' ? 1 : filters.yearRange === '3y' ? 3 : 0;
+    since.setUTCFullYear(since.getUTCFullYear() - years);
+    const cutoff = since.toISOString().slice(0, 10);
+    const papers = dedupeAndSortTopicPapers(allPapers, sort, this.retractionWatch).filter(paper => {
+      if (doi && paper.doi !== doi) return false;
+      if (arxiv && paper.arxivId !== arxiv) return false;
+      if (filters.onlyOaPdf && !paper.openAccessPdfUrl) return false;
+      if (filters.hideRetracted && paper.retractionStatus === 'retracted') return false;
+      return !years || (paper.publishedDate ? paper.publishedDate >= cutoff : (paper.year ?? 0) >= since.getUTCFullYear());
+    });
+
     return {
       query: trimmed,
       sort,
-      papers: dedupeAndSortTopicPapers(allPapers, sort, this.retractionWatch),
+      papers,
       sources
     };
   }
@@ -480,11 +503,12 @@ export class TopicTrackerService {
     query: string,
     sort: TopicSearchSort
   ): Promise<{ source: TopicPaperSource; status: TopicSourceStatus['status']; papers: TopicPaper[] }> {
-    const params = new URLSearchParams({
-      search: query,
-      'per-page': String(this.limitPerSource),
-      sort: sort === 'cited' ? 'cited_by_count:desc' : 'publication_date:desc'
-    });
+    const params = new URLSearchParams({ 'per-page': String(this.limitPerSource) });
+    const arxiv = normalizeArxivId(query);
+    const doi = arxiv ? `10.48550/arXiv.${arxiv}` : normalizeRetractionDoi(query);
+    if (doi) params.set('filter', `doi:${doi}`);
+    else params.set('search', query);
+    if (sort !== 'relevance') params.set('sort', sort === 'cited' ? 'cited_by_count:desc' : 'publication_date:desc');
     if (this.openalexApiKey) params.set('api_key', this.openalexApiKey);
 
     const out = await fetchBodyWithTimeout(
@@ -503,10 +527,10 @@ export class TopicTrackerService {
     sort: TopicSearchSort
   ): Promise<{ source: TopicPaperSource; status: TopicSourceStatus['status']; papers: TopicPaper[] }> {
     const params = new URLSearchParams({
-      search_query: `all:${query}`,
+      ...(normalizeArxivId(query) ? { id_list: query } : { search_query: `all:${query}` }),
       start: '0',
       max_results: String(this.limitPerSource),
-      sortBy: sort === 'cited' ? 'relevance' : 'submittedDate',
+      sortBy: sort === 'newest' ? 'submittedDate' : 'relevance',
       sortOrder: 'descending'
     });
 
@@ -530,9 +554,13 @@ export class TopicTrackerService {
       fields: S2_FIELDS
     });
 
+    const id = normalizeArxivId(query) ? 'ARXIV:' + query : normalizeRetractionDoi(query) ? 'DOI:' + query : '';
+    const url = id
+      ? `${S2_PAPER_URL}/${encodeURIComponent(id)}?fields=${S2_FIELDS}`
+      : `${S2_PAPER_URL}/search?${params.toString()}`;
     const out = await fetchBodyWithTimeout(
       this.fetchImpl,
-      `${S2_SEARCH_URL}?${params.toString()}`,
+      url,
       {
         Accept: 'application/json',
         'x-api-key': this.semanticScholarApiKey
@@ -541,6 +569,6 @@ export class TopicTrackerService {
       (res) => res.json()
     );
     if (out.status !== 'ok') return { source: 'semantic-scholar', status: out.status, papers: [] };
-    return { source: 'semantic-scholar', status: 'ok', papers: parseSemanticScholarWorks(out.body) };
+    return { source: 'semantic-scholar', status: 'ok', papers: parseSemanticScholarWorks(id ? { data: [out.body] } : out.body) };
   }
 }

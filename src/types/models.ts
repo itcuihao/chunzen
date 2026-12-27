@@ -330,7 +330,15 @@ export interface RetractionIndexMeta {
 }
 
 export type TopicPaperSource = 'openalex' | 'arxiv' | 'semantic-scholar';
-export type TopicSearchSort = 'newest' | 'cited';
+export type TopicSearchSort = 'newest' | 'cited' | 'relevance';
+export type TopicAutoCheckInterval = 'manual' | 'daily' | 'weekly';
+
+export interface TopicSearchFilters {
+  yearRange?: 'all' | '1y' | '3y';
+  sources?: TopicPaperSource[];
+  onlyOaPdf?: boolean;
+  hideRetracted?: boolean;
+}
 
 export interface TopicPaper {
   id: string;
@@ -343,6 +351,7 @@ export interface TopicPaper {
   citedByCount?: number;
   doi?: string;
   arxivId?: string;
+  pmcId?: string;
   url?: string;
   openAccessPdfUrl?: string;
   abstract?: string;
@@ -358,4 +367,58 @@ export interface TopicWatchQuery {
   createdAt: number;
   lastCheckedAt?: number;
   resultCount?: number;
+  pinned?: boolean;
+  unreadCount?: number;
+  autoCheck?: TopicAutoCheckInterval;
+  knownPaperIds?: string[];
+}
+
+export type HomeTabId = 'discover' | 'library';
+export type DownloadSourceKind = 'arxiv' | 'openalex-oa' | 'europe-pmc' | 'ezproxy' | 'custom-template';
+
+export interface DownloadSourceConfig {
+  id: string;
+  name: string;
+  kind: DownloadSourceKind;
+  enabled: boolean;
+  urlTemplate?: string;
+  hasSecretHeaders?: boolean;
+}
+
+export interface DownloadSettings {
+  downloadDir: string;
+  filenameTemplate: string;
+  groupByTopic: boolean;
+  sources: DownloadSourceConfig[];
+}
+
+export interface DownloadTaskState {
+  paperId: string;
+  status: 'idle' | 'downloading' | 'downloaded' | 'needs-auth' | 'error';
+  progress?: number;
+  sourceName?: string;
+  localPath?: string;
+  authUrl?: string;
+  errorMessage?: string;
+}
+
+export interface LocalPaperEntry {
+  id: string;
+  filePath: string;
+  fileName: string;
+  folderTag?: string;
+  sizeBytes: number;
+  mtimeMs: number;
+  title: string;
+  authors?: string[];
+  venue?: string;
+  year?: number;
+  citedByCount?: number;
+  doi?: string;
+  arxivId?: string;
+  decision: TriageDecision | null;
+  comment: string;
+  lastOpenedAt?: number;
+  pageProgress?: { current: number; total?: number };
+  sourceName?: string;
 }

@@ -33,7 +33,7 @@ function sourceLabel(source: 'openalex' | 'arxiv' | 'semantic-scholar'): string 
   return 'S2';
 }
 
-export const TopicTrackerPanel: FunctionComponent = () => {
+export const TopicTrackerPanel: FunctionComponent<{ onOpenHome?: (query: string) => void }> = ({ onOpenHome }) => {
   const { t } = useI18n();
   const watchQueries = useStore((s) => s.topicWatchQueries);
   const lastResultQuery = useStore((s) => s.topicSearchQuery);
@@ -236,6 +236,11 @@ export const TopicTrackerPanel: FunctionComponent = () => {
 
   return (
     <div className="flex flex-col gap-2.5 animate-in fade-in duration-150">
+      {onOpenHome && (
+        <button className="self-start text-xs hover:underline" onClick={() => onOpenHome(inputValue.trim())}>
+          {t('home.openTopics')}
+        </button>
+      )}
       {/* Search form */}
       <form
         onSubmit={(e) => {

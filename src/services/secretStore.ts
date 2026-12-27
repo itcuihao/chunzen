@@ -10,6 +10,13 @@ export const SECRET_KEYS = {
   SEMANTIC_SCHOLAR_API_KEY: 'chunzen.secret.academicData.semanticScholar.apiKey'
 } as const;
 
+export const DOWNLOAD_SOURCE_SECRET_PREFIX = 'chunzen.secret.downloadSource.';
+export const DOWNLOAD_SOURCE_SECRET_SUFFIX = '.headers';
+
+export function downloadSourceHeaderSecretKey(sourceId: string): string {
+  return `${DOWNLOAD_SOURCE_SECRET_PREFIX}${sourceId}${DOWNLOAD_SOURCE_SECRET_SUFFIX}`;
+}
+
 const PROFILE_SECRET_PREFIX = 'chunzen.secret.openai.profile.';
 const PROFILE_SECRET_SUFFIX = '.apiKey';
 
@@ -105,7 +112,8 @@ export class SecretStore {
     if (typeof storage.onDidChange === 'function') {
       return storage.onDidChange(async (e) => {
         if (!this.storage) return;
-        if (!this.watchedKeys.has(e.key) && !e.key.startsWith(PROFILE_SECRET_PREFIX)) return;
+        if (!this.watchedKeys.has(e.key) && !e.key.startsWith(PROFILE_SECRET_PREFIX)
+          && !e.key.startsWith(DOWNLOAD_SOURCE_SECRET_PREFIX)) return;
         const versionAtStart = this.keyVersions.get(e.key) ?? 0;
         try {
           const val = await this.storage.get(e.key);
@@ -128,6 +136,21 @@ export class SecretStore {
 
   isInitialized(): boolean {
     return this.storage !== undefined;
+  }
+
+  async readDownloadHeaders(sourceId: string, origin: string): Promise<Record<string, string>> {
+    const key = downloadSourceHeaderSecretKey(sourceId);
+    const raw = await this.storage?.get(key);
+    if (!raw) return {};
+    try {
+      const saved = JSON.parse(raw);
+      if (saved?.version === 1 && saved.headers) {
+        return saved.origin === origin ? parseSecretHeaders(JSON.stringify(saved.headers)) : {};
+      }
+      return parseSecretHeaders(raw);
+    } catch {
+      return {};
+    }
   }
 
   getCached(key: string): string {

@@ -249,12 +249,20 @@ export const PaperTriagePanel: FunctionComponent = () => {
     <div className="flex flex-col gap-3 animate-in fade-in duration-200">
       {/* 1) Compact quality bar pills (aligned with Stitch Paper Hub) */}
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-        <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-border bg-secondary/45 font-medium text-accent tabular-nums">
-          {t('triage.quality.impactFactor')} {quality.impactFactor ?? unknown}
-        </span>
-        <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-border bg-secondary/45 font-medium text-foreground">
-          {quality.casRanking ?? quality.jcrRanking ?? unknown}
-        </span>
+        {!quality.impactFactor && !quality.casRanking && !quality.jcrRanking && citationState?.paper?.arxivId ? (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-border bg-secondary/45 font-medium text-accent">
+            {t('triage.quality.arxivPreprint')}
+          </span>
+        ) : (
+          <>
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-border bg-secondary/45 font-medium text-accent tabular-nums">
+              {t('triage.quality.impactFactor')} {quality.impactFactor ?? unknown}
+            </span>
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-border bg-secondary/45 font-medium text-foreground">
+              {quality.casRanking ?? quality.jcrRanking ?? unknown}
+            </span>
+          </>
+        )}
         <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-border bg-secondary/45 text-secondary-foreground tabular-nums">
           {quality.year ?? unknown}
         </span>

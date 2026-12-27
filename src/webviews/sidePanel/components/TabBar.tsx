@@ -1,9 +1,14 @@
 import { trackTab } from '../../../telemetry/panel';
 import { FunctionComponent } from 'react';
-import { Settings } from 'lucide-react';
+import { Home, Settings } from 'lucide-react';
 import { useStore, TabId } from '../store';
 import { useI18n, type MessageKey } from '../i18n';
+import { postMessage } from '../vscode';
 import { ExportButton } from './ExportButton';
+
+const iconButtonClass = 'relative group/tip inline-flex items-center justify-center w-7 h-7 rounded-md border cursor-pointer transition-colors';
+const idleButtonClass = 'border-border bg-secondary/70 text-secondary-foreground hover:bg-secondary-hover hover:text-editor-fg';
+const tooltipClass = 'absolute top-full right-0 mt-1.5 pointer-events-none whitespace-nowrap z-50 px-2 py-0.5 rounded bg-foreground text-background text-[11px] font-medium shadow-md opacity-0 group-hover/tip:opacity-100 group-focus-visible/tip:opacity-100 transition-opacity duration-75';
 
 const tabs: Array<{ id: TabId; labelKey: MessageKey }> = [
   { id: 'translation', labelKey: 'tabs.translation' },
@@ -51,6 +56,17 @@ export const TabBar: FunctionComponent = () => {
         })}
       </div>
       <div className="flex items-center gap-1.5 flex-shrink-0">
+        <button
+          type="button"
+          aria-label={t('tabs.home')}
+          onClick={() => postMessage({ type: 'open-home' })}
+          className={`${iconButtonClass} ${idleButtonClass}`}
+        >
+          <Home size={14} aria-hidden />
+          <span aria-hidden className={tooltipClass}>
+            {t('tabs.home')}
+          </span>
+        </button>
         <ExportButton />
         <button
           type="button"
@@ -60,17 +76,14 @@ export const TabBar: FunctionComponent = () => {
             if (!isSettingsActive) trackTab('settings');
             setActiveTab('settings');
           }}
-          className={`relative group/tip inline-flex items-center justify-center w-7 h-7 rounded-md border cursor-pointer transition-colors ${
+          className={`${iconButtonClass} ${
             isSettingsActive
               ? 'border-primary/40 bg-secondary text-primary'
-              : 'border-border bg-secondary/70 text-secondary-foreground hover:bg-secondary-hover hover:text-editor-fg'
+              : idleButtonClass
           }`}
         >
           <Settings size={14} aria-hidden />
-          <span
-            aria-hidden
-            className="absolute top-full right-0 mt-1.5 pointer-events-none whitespace-nowrap z-50 px-2 py-0.5 rounded bg-foreground text-background text-[11px] font-medium shadow-md opacity-0 group-hover/tip:opacity-100 group-focus-visible/tip:opacity-100 transition-opacity duration-75"
-          >
+          <span aria-hidden className={tooltipClass}>
             {t('tabs.settings')}
           </span>
         </button>

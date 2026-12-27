@@ -79,7 +79,22 @@
         "priority": "option"
       }
     ],
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "chunzen-home", "title": "%chunzen.activitybar.title%", "icon": "media/cicada-icon.svg" }
+      ]
+    },
+    "views": {
+      "chunzen-home": [
+        { "id": "chunzen.homeSidebar", "name": "%chunzen.homeSidebar.name%" }
+      ]
+    },
     "commands": [
+      {
+        "command": "chunzen.openHome",
+        "title": "%chunzen.command.openHome.title%",
+        "icon": "$(chunzen-cicada)"
+      },
       {
         "command": "chunzen.openSidePanel",
         "title": "%chunzen.command.openSidePanel.title%",
@@ -140,6 +155,99 @@
     "configuration": {
       "title": "%chunzen.configuration.title%",
       "properties": {
+        "chunzen.library.downloadDir": {
+          "type": "string",
+          "default": "",
+          "description": "%chunzen.config.library.downloadDir.description%"
+        },
+        "chunzen.library.filenameTemplate": {
+          "type": "string",
+          "default": "{year}_{firstAuthor}_{shortTitle}.pdf",
+          "description": "%chunzen.config.library.filenameTemplate.description%"
+        },
+        "chunzen.library.groupByTopic": {
+          "type": "boolean",
+          "default": false,
+          "description": "%chunzen.config.library.groupByTopic.description%"
+        },
+        "chunzen.library.downloadSources": {
+          "type": "array",
+          "default": [
+            {
+              "id": "arxiv",
+              "name": "arXiv",
+              "kind": "arxiv",
+              "enabled": true
+            },
+            {
+              "id": "openalex-oa",
+              "name": "OpenAlex OA",
+              "kind": "openalex-oa",
+              "enabled": true
+            },
+            {
+              "id": "europe-pmc",
+              "name": "Europe PMC",
+              "kind": "europe-pmc",
+              "enabled": true
+            }
+          ],
+          "description": "%chunzen.config.library.downloadSources.description%",
+          "scope": "application",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "enabled"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "arxiv",
+                  "openalex-oa",
+                  "europe-pmc",
+                  "ezproxy",
+                  "custom-template"
+                ]
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "urlTemplate": {
+                "type": "string"
+              },
+              "hasSecretHeaders": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "chunzen.topicTracker.defaultCheckInterval": {
+          "type": "string",
+          "default": "manual",
+          "description": "%chunzen.config.topicTracker.defaultCheckInterval.description%",
+          "enum": [
+            "manual",
+            "daily",
+            "weekly"
+          ],
+          "enumDescriptions": [
+            "%chunzen.interval.manual%",
+            "%chunzen.interval.daily%",
+            "%chunzen.interval.weekly%"
+          ]
+        },
         "chunzen.telemetry.enabled": {
           "type": "boolean",
           "scope": "application",
