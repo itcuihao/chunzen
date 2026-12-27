@@ -16,7 +16,7 @@ export interface AnnotatedPara {
   blockType?: string;
   skipped?: boolean;
   skipReason?: string;
-  lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image';
+  lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image' | 'formula-image';
   ruleX1?: number;
   ruleX2?: number;
   imageDataUrl?: string;
@@ -109,7 +109,7 @@ export interface TranslatableParagraphLike {
   id: string;
   text: string;
   skipped?: boolean;
-  lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image';
+  lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image' | 'formula-image';
 }
 
 /**
@@ -139,6 +139,7 @@ export function isCollapsibleNoiseSkip(para: AnnotatedPara | undefined): boolean
     || reason.includes('repeated-noise')
     || reason.includes('table-image')
     || reason.includes('figure-image')
+    || reason.includes('formula-image')
     || reason.includes('header-or-authors')
     || reason.includes('edge-metadata')
     || reason.includes('top-metadata');

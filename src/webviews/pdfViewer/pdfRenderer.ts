@@ -687,10 +687,14 @@ export async function extractPageGeometry(
   const identity = [1, 0, 0, 1, 0, 0];
   const saveCode = OPS.save;
   const restoreCode = OPS.restore;
+  const paintFormXObjectBeginCode = OPS.paintFormXObjectBegin;
+  const paintFormXObjectEndCode = OPS.paintFormXObjectEnd;
   const transformCode = OPS.transform;
   const setLineWidthCode = OPS.setLineWidth;
   const constructPathCode = OPS.constructPath;
   const endPathCode = OPS.endPath;
+  const clipCode = OPS.clip;
+  const eoClipCode = OPS.eoClip;
   const fillCode = OPS.fill;
   const eoFillCode = OPS.eoFill;
   const imageOpCodes = new Set(
@@ -702,9 +706,68 @@ export async function extractPageGeometry(
     ].filter((v): v is number => typeof v === 'number')
   );
 
-  const stateStack: Array<{ ctm: number[]; lineWidth: number }> = [];
+  const stateStack: Array<{ ctm: number[]; lineWidth: number; clipRect: PathBox | null }> = [];
   let ctm = [...identity];
   let lineWidth = 1;
+  let clipRect: PathBox | null = null;
+
+  const intersectClipBox = (a: PathBox | null, b: PathBox): PathBox | null => {
+    const minX = a ? Math.max(a.minX, b.minX) : b.minX;
+    const minY = a ? Math.max(a.minY, b.minY) : b.minY;
+    const maxX = a ? Math.min(a.maxX, b.maxX) : b.maxX;
+    const maxY = a ? Math.min(a.maxY, b.maxY) : b.maxY;
+    if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
+      return a;
+    }
+    return { minX, minY, maxX: Math.max(minX, maxX), maxY: Math.max(minY, maxY) };
+  };
+
+  const clipRectToActive = (rect: ImageRect): ImageRect | null => {
+    if (!clipRect) return rect;
+    const x1 = Math.max(rect.x, clipRect.minX);
+    const y1 = Math.max(rect.y, clipRect.minY);
+    const x2 = Math.min(rect.x + rect.width, clipRect.maxX);
+    const y2 = Math.min(rect.y + rect.height, clipRect.maxY);
+    if (x2 - x1 < 4 || y2 - y1 < 4) return null;
+    return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+  };
+
+  const clipHorizontalCandidate = (
+    x1: number,
+    x2: number,
+    y: number,
+    minLen: number
+  ): { x1: number; x2: number; y: number } | null => {
+    if (!clipRect) return { x1, x2, y };
+    if (y < clipRect.minY - 2 || y > clipRect.maxY + 2) return null;
+    const cx1 = Math.max(x1, clipRect.minX);
+    const cx2 = Math.min(x2, clipRect.maxX);
+    if (cx2 - cx1 < minLen) return null;
+    return { x1: cx1, x2: cx2, y };
+  };
+
+  const computePendingPathBox = (): PathBox | null => {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const b of pendingVectorBoxes) {
+      minX = Math.min(minX, b.minX, b.maxX);
+      minY = Math.min(minY, b.minY, b.maxY);
+      maxX = Math.max(maxX, b.minX, b.maxX);
+      maxY = Math.max(maxY, b.minY, b.maxY);
+    }
+    for (const ln of pendingLines) {
+      minX = Math.min(minX, ln.x1, ln.x2);
+      minY = Math.min(minY, ln.y1, ln.y2);
+      maxX = Math.max(maxX, ln.x1, ln.x2);
+      maxY = Math.max(maxY, ln.y1, ln.y2);
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
+      return null;
+    }
+    return { minX, minY, maxX, maxY };
+  };
 
   let pendingLines: PathLine[] = [];
   let pendingBoxes: PathBox[] = [];
@@ -735,8 +798,9 @@ export async function extractPageGeometry(
         !(rect.width > localViewport.width * 0.92 && rect.height > localViewport.height * 0.90);
 
       for (const box of boxes) {
-        const rect = boxToRect(box);
-        if (rect.width < 4 || rect.height < 4) continue;
+        const rawRect = boxToRect(box);
+        const rect = clipRectToActive(rawRect);
+        if (!rect || rect.width < 4 || rect.height < 4) continue;
         // Full-page background / border is not a figure primitive.
         if (rect.width > localViewport.width * 0.92 && rect.height > localViewport.height * 0.90) continue;
         // Skip page-spanning / cross-column path bboxes that would swallow all vectors on the page.
@@ -778,10 +842,17 @@ export async function extractPageGeometry(
       if (length < localViewport.width * 0.18) continue;
       const dy = Math.abs(ln.y2 - ln.y1);
       if (dy > Math.max(2.2, lineWidth * localViewport.scale * 1.3)) continue;
+      const clipped = clipHorizontalCandidate(
+        Math.min(ln.x1, ln.x2),
+        Math.max(ln.x1, ln.x2),
+        (ln.y1 + ln.y2) / 2,
+        localViewport.width * 0.18
+      );
+      if (!clipped) continue;
       lineCandidates.push({
-        x1: Math.min(ln.x1, ln.x2),
-        x2: Math.max(ln.x1, ln.x2),
-        y: (ln.y1 + ln.y2) / 2,
+        x1: clipped.x1,
+        x2: clipped.x2,
+        y: clipped.y,
         thickness: Math.max(1, lineWidth * localViewport.scale),
       });
     }
@@ -792,10 +863,17 @@ export async function extractPageGeometry(
       const height = Math.max(0, box.maxY - box.minY);
       if (width < localViewport.width * 0.25) continue;
       if (height > Math.max(localViewport.height * 0.02, 8)) continue;
+      const clipped = clipHorizontalCandidate(
+        box.minX,
+        box.maxX,
+        (box.minY + box.maxY) / 2,
+        localViewport.width * 0.25
+      );
+      if (!clipped) continue;
       boxCandidates.push({
-        x1: box.minX,
-        x2: box.maxX,
-        y: (box.minY + box.maxY) / 2,
+        x1: clipped.x1,
+        x2: clipped.x2,
+        y: clipped.y,
         thickness: Math.max(1, height),
       });
     }
@@ -811,7 +889,7 @@ export async function extractPageGeometry(
     const args = operatorList.argsArray[i];
 
     if (saveCode !== undefined && fn === saveCode) {
-      stateStack.push({ ctm: [...ctm], lineWidth });
+      stateStack.push({ ctm: [...ctm], lineWidth, clipRect: clipRect ? { ...clipRect } : null });
       continue;
     }
     if (restoreCode !== undefined && fn === restoreCode) {
@@ -819,6 +897,55 @@ export async function extractPageGeometry(
       if (prev) {
         ctm = prev.ctm;
         lineWidth = prev.lineWidth;
+        clipRect = prev.clipRect;
+      }
+      continue;
+    }
+    if (paintFormXObjectBeginCode !== undefined && fn === paintFormXObjectBeginCode) {
+      stateStack.push({ ctm: [...ctm], lineWidth, clipRect: clipRect ? { ...clipRect } : null });
+      if (Array.isArray(args) && args.length > 0 && args[0]) {
+        const nums = toNumberArray(args[0]);
+        if (nums.length >= 6) {
+          ctm = mergeTransform(ctm, [nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]]);
+        }
+      }
+      if (Array.isArray(args) && args.length > 1 && args[1]) {
+        const bbox = toNumberArray(args[1]);
+        if (bbox.length >= 4) {
+          const m = mergeTransform(viewportTransform, ctm);
+          const applyPt = (x: number, y: number): [number, number] => [
+            m[0] * x + m[2] * y + m[4],
+            m[1] * x + m[3] * y + m[5],
+          ];
+          const pts = [
+            applyPt(bbox[0], bbox[1]),
+            applyPt(bbox[2], bbox[1]),
+            applyPt(bbox[0], bbox[3]),
+            applyPt(bbox[2], bbox[3]),
+          ];
+          clipRect = intersectClipBox(clipRect, {
+            minX: Math.min(...pts.map(p => p[0])),
+            minY: Math.min(...pts.map(p => p[1])),
+            maxX: Math.max(...pts.map(p => p[0])),
+            maxY: Math.max(...pts.map(p => p[1])),
+          });
+        }
+      }
+      continue;
+    }
+    if (paintFormXObjectEndCode !== undefined && fn === paintFormXObjectEndCode) {
+      const prev = stateStack.pop();
+      if (prev) {
+        ctm = prev.ctm;
+        lineWidth = prev.lineWidth;
+        clipRect = prev.clipRect;
+      }
+      continue;
+    }
+    if ((clipCode !== undefined && fn === clipCode) || (eoClipCode !== undefined && fn === eoClipCode)) {
+      const box = computePendingPathBox();
+      if (box) {
+        clipRect = intersectClipBox(clipRect, box);
       }
       continue;
     }
@@ -855,7 +982,10 @@ export async function extractPageGeometry(
       const isTooSmall = w < localViewport.width * 0.03 || h < localViewport.height * 0.02;
       const isFullPageBg = w > localViewport.width * 0.94 && h > localViewport.height * 0.94;
       if (Number.isFinite(w) && Number.isFinite(h) && !isTooSmall && !isFullPageBg) {
-        rawImageRects.push({ x: minX, y: minY, width: w, height: h });
+        const clippedImg = clipRectToActive({ x: minX, y: minY, width: w, height: h });
+        if (clippedImg && clippedImg.width >= localViewport.width * 0.03 && clippedImg.height >= localViewport.height * 0.02) {
+          rawImageRects.push(clippedImg);
+        }
       }
       continue;
     }

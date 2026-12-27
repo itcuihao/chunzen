@@ -352,7 +352,12 @@ export function resolveFigureRegions(input: ResolveFigureRegionsInput): ImageRec
     }
 
     // Step C: pure-vector figure fallback.
-    if (cluster.vectors < 6) continue;
+    // pdfRenderer.mergeAdjacentRects may already collapse a multi-bar/multi-panel vector
+    // chart into a single large vector rect, so accept either >= 6 primitives or a large
+    // merged chart box anchored by a nearby Figure caption.
+    const isLargeMergedVectorChart =
+      cluster.vectors >= 1 && rect.width >= pageWidth * 0.28 && rect.height >= pageHeight * 0.14;
+    if (cluster.vectors < 6 && !isLargeMergedVectorChart) continue;
     if (rect.width < pageWidth * 0.24 || rect.height < pageHeight * 0.08) continue;
     if (containsBodyParagraph(cluster.box, bodyBoxes)) continue;
 

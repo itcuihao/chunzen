@@ -79,7 +79,7 @@ export function isOverlayEligible(para: OverlayParagraphLike | null | undefined)
   if (para.lineMarker) return false;
 
   const blockType = (para.blockType || '').toLowerCase();
-  if (blockType === 'authors' || blockType === 'table') return false;
+  if (blockType === 'authors' || blockType === 'table' || blockType === 'formula') return false;
 
   const plain = stripHtml(para.text);
   if (!plain) return false;

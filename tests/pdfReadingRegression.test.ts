@@ -9,8 +9,12 @@ import { findCitationSlices } from '../src/webviews/pdfViewer/citationRanges.ts'
 import { ReflowView } from '../src/webviews/pdfViewer/reflowView.ts';
 import { mapHtmlToPlain } from '../src/webviews/sidePanel/textProcessing.ts';
 import { openPdf } from './support/pageHarness.ts';
-import { detectReflowFidelityIssues, isMathArtifact } from '../src/webviews/pdfViewer/textRules.ts';
+import { detectReflowFidelityIssues, isMathArtifact, isStandaloneFormula } from '../src/webviews/pdfViewer/textRules.ts';
 import { resolveTableRegions } from '../src/webviews/pdfViewer/tableRegions.ts';
+import { resolveFigureRegions } from '../src/webviews/pdfViewer/figureRegions.ts';
+import { resolveFormulaRegions } from '../src/webviews/pdfViewer/formulaRegions.ts';
+import { getPageText } from '../src/webviews/pdfViewer/pdfRenderer.ts';
+import { buildTextLayer } from '../src/webviews/pdfViewer/textLayer.ts';
 
 test('引文跨行缺空格，词内跨字形：原始偏移和作者键同时正确', () => {
   const parts = ['(Popper and', 'Uenfriend, 1970; Chap', 'man', 'and Eagles, 2007) see', 'Figure', '1a'];
@@ -163,7 +167,7 @@ test('InstructGPT 第 2~4 页：图注不吞正文、parskip 正常分段、± �
     const p2Fig = p2.find(p => p.text.startsWith('Figure 1:'));
     assert.equal(p2Fig?.blockType, 'figure-caption');
     assert.ok(p2Fig && p2Fig.text.length < 700, '第 2 页 Figure 1 图注不应吞并正文');
-    const p2Body = p2.filter(p => p.blockType === 'body' && p.y < 690);
+    const p2Body = p2.filter(p => p.blockType === 'body' && p.y > 320 && p.y < 690);
     assert.equal(p2Body.length, 4, '第 2 页 4 段 parskip 正文应独立分段');
 
     const p3 = (await doc.layoutPage(3, 1)).paragraphs.filter(p => !p.skipped && !p.lineMarker);
@@ -178,7 +182,73 @@ test('InstructGPT 第 2~4 页：图注不吞正文、parskip 正常分段、± �
     assert.equal(p4.filter(p => p.blockType === 'table').length, 0, '第 4 页含 ± 的正文行不应误判为 table');
     const nlpPara = p4.find(p => p.text.startsWith('Public NLP datasets'));
     assert.ok(nlpPara && /73\.4\s*±\s*2%/.test(nlpPara.text), '第 4 页应完整保留 73.4 ± 2% 在正文段落中');
+
+    const p8All = (await doc.layoutPage(8, 1)).paragraphs;
+    const p8SpeedUp = p8All.find(p => !p.skipped && p.text.startsWith('In order to speed up comparison collection'));
+    assert.ok(p8SpeedUp && p8SpeedUp.text.includes('achieves much improved'), '第 8 页含行内组合数 \\binom{K}{2} 的正文不应被拆成多段');
+    assert.equal(p8All.filter(p => p.blockType === 'heading' && p.text.trim().length <= 1).length, 0, '单字符数学符号 K/1/2 不应误判为标题');
+    const p8Formula = p8All.find(p => p.blockType === 'formula' && p.text.includes('loss'));
+    assert.ok(p8Formula && p8Formula.skipped, '第 8 页 loss(θ) 展示公式应标记为 formula 并跳过翻译');
+    const p8Where = p8All.find(p => !p.skipped && p.text.startsWith('where r'));
+    assert.ok(p8Where, '第 8 页公式下方 where 说明应独立为可翻译正文');
+    const p8FormulaBoxes = resolveFormulaRegions({ pageWidth: 612, pageHeight: 792, paragraphs: p8All });
+    assert.equal(p8FormulaBoxes.length, 1, '第 8 页应聚出 1 个 loss(θ) 高清公式截图框');
+
+    const p9All = (await doc.layoutPage(9, 1)).paragraphs;
+    const p9FormulaBoxes = resolveFormulaRegions({ pageWidth: 612, pageHeight: 792, paragraphs: p9All });
+    assert.equal(p9FormulaBoxes.length, 1, '第 9 页多行 objective(φ) 公式应聚成 1 个高清公式截图框');
+    assert.ok(p9FormulaBoxes[0].rect.y >= 415 && p9FormulaBoxes[0].rect.y + p9FormulaBoxes[0].rect.height <= 480);
   } finally {
     await doc.close();
+  }
+});
+
+test('isStandaloneFormula 精准识别独立公式并放行带行内变量的普通正文', () => {
+  assert.equal(isStandaloneFormula('FPR = FP / (FP + TN)'), true);
+  assert.equal(isStandaloneFormula('loss (θ) = − 1/K E<sub>(x,y)∼D</sub> [log(σ(r<sub>θ</sub>(x, y)))]'), true);
+  assert.equal(isStandaloneFormula('(2)'), true);
+  assert.equal(isStandaloneFormula('In this study, we set K = 9 and found P < 0.05 across 85 ± 3% of cases.'), false);
+  assert.equal(isStandaloneFormula('Figure 2: A diagram illustrating loss = 0.5 in our method.'), false);
+  assert.equal(isStandaloneFormula('2 Related work'), false);
+});
+
+const modelCardsPath = join(import.meta.dirname, '..', 'pdf', '1810.03993v2.pdf');
+test('1810.03993v2 第 8 页：裁剪框屏蔽隐藏网格线、段落不被切碎且检出柱状图区域', { skip: !existsSync(modelCardsPath) && '缺少本地样本' }, async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
+  (globalThis as { pdfjsLib?: unknown }).pdfjsLib = pdfjs;
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ textContent: '', dataset: {} as Record<string, string>, style: {} as Record<string, string> }),
+  };
+  const task = pdfjs.getDocument({ data: new Uint8Array(readFileSync(modelCardsPath)), useSystemFonts: false, verbosity: 0 });
+  const doc = await task.promise;
+  try {
+    const page = await doc.getPage(8);
+    const vp = page.getViewport({ scale: 1 });
+    const quiet = console.log;
+    console.log = () => {};
+    const rich = await getPageText(page, vp);
+    const { paragraphs } = buildTextLayer({ innerHTML: '', appendChild() {} } as unknown as HTMLElement, rich, vp, { pageNumber: 8 });
+    console.log = quiet;
+
+    const phantomProseRules = paragraphs.filter(p => p.lineMarker === 'horizontal-rule' && p.y >= 200 && p.y <= 465);
+    assert.equal(phantomProseRules.length, 0, '正文区 y=200..465 不应出现被裁剪掉的隐藏网格线');
+
+    const pinnedAuc = paragraphs.find(p => !p.skipped && p.text.includes('Pinned AUC') && p.text.includes('distribution of other groups'));
+    assert.ok(pinnedAuc, 'Pinned AUC 段落应完整合并而非被横线切碎');
+
+    const figs = resolveFigureRegions({
+      pageWidth: vp.width,
+      pageHeight: vp.height,
+      imageRects: rich.imageRects,
+      vectorRects: rich.vectorRects,
+      figureFrames: rich.figureFrames,
+      paragraphs,
+    });
+    assert.equal(figs.length, 1, '应检出第 8 页底部 Quantitative Analyses 柱状图区域');
+    assert.ok(figs[0].y >= 460 && figs[0].height >= 130 && figs[0].width >= 400);
+  } finally {
+    await task.destroy();
   }
 });

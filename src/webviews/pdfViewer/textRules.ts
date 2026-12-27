@@ -70,7 +70,9 @@ export function normalizeText(str: string): string {
   str = str.replace(/[\u249C-\u24B5]/g, (m) => `(${String.fromCharCode(m.charCodeAt(0) - 0x249C + 97)})`);
   str = str.replace(BULLET_REGEX, (m) => BULLET_MAP[m] || m);
   // Strip unmapped Private Use Area icon glyphs (e.g. ORCID U+E840 rendering as □)
-  str = str.replace(/[\uE000-\uF8FF]/g, '');
+  // and stray ASCII control chars (e.g. LaTeX \binom delimiter glyphs \u0000/\u0001).
+  // eslint-disable-next-line no-control-regex
+  str = str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uE000-\uF8FF]/g, '');
   str = str.replace(/^(\s*)[·⋅](\s+)/, '$1•$2');
   return str;
 }
@@ -232,6 +234,58 @@ export function isMathArtifact(str: string): boolean {
   // Filter only if it has no alphanumeric/CJK characters and length > 1 (e.g. math operators like "+-", "<=")
   if (str.length > 1 && !/[a-zA-Z0-9\u4e00-\u9fff]/.test(str)) return true;
 
+  return false;
+}
+
+const FORMULA_KEYWORDS = new Set([
+  'loss', 'objective', 'log', 'exp', 'sin', 'cos', 'tan', 'max', 'min', 'arg', 'argmax', 'argmin',
+  'softmax', 'sigmoid', 'norm', 'mean', 'var', 'std', 'cov', 'det', 'diag', 'trace', 'rank',
+  'prob', 'true', 'false', 'pretrain', 'train', 'test', 'eval', 'model', 'data', 'where',
+  'subject', 'such', 'that', 'with', 'for', 'all', 'and', 'then', 'else', 'sum', 'prod',
+  'clip', 'relu', 'gelu', 'tanh', 'lim', 'inf', 'sup', 'sgn', 'mod', 'div', 'grad',
+  'fpr', 'fnr', 'tpr', 'tnr', 'fdr', 'auc', 'roc', 'mse', 'mae', 'rmse', 'kl', 'ce',
+]);
+
+/**
+ * Identify standalone display equations / formula blocks so they can be
+ * preserved verbatim without being sent to translation engines.
+ * Conservative on prose: any normal sentence with >= 5 ordinary English words
+ * or CJK prose is never classified as a formula.
+ */
+export function isStandaloneFormula(text: string): boolean {
+  const plain = (text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!plain || plain.length > 320) return false;
+
+  // Never classify figure/table captions, numbered section headings, or CJK prose as formulas.
+  if (/^(?:fig(?:ure)?\.?|extended\s+data\s+fig(?:ure)?\.?|supplementary\s+fig(?:ure)?\.?|table|图|表)\s*[sS]?\d+/i.test(plain)) {
+    return false;
+  }
+  if (/^\d+(?:\.\d+)*\s+[A-Z][a-z]+/.test(plain)) return false;
+  if (/[\u4e00-\u9fff]{2,}/.test(plain)) return false;
+
+  // Standalone equation number tag, e.g. "(1)", "(2.3)"
+  if (/^\(\d+(?:\.\d+)?\)$/.test(plain)) return true;
+
+  const words = plain.match(/[a-zA-Z]{4,}/g) || [];
+  let proseWords = 0;
+  for (const w of words) {
+    if (FORMULA_KEYWORDS.has(w.toLowerCase())) continue;
+    if (/^[A-Z]{4}$/.test(w)) continue;
+    proseWords++;
+  }
+  if (proseWords >= 5) return false;
+
+  const hasRelation = /[=≈≠≤≥∼∈∉⊂⊃⊆⊇→←⇒⇐⇔∝≡]/.test(plain);
+  const hasArith = /[+\-−×÷±/|]/.test(plain);
+  const hasGreekOrMath = /[α-ωΑ-ΩθφϕβγσπλμϵεδεηκνξρτψωΓΔΘΛΞΠΣΦΨΩ∑∫∏∂∇∞∀∃∅]/.test(plain);
+  const scriptCount = ((text || '').match(/<(?:sub|sup)>/gi) || []).length;
+
+  if ((hasRelation || hasGreekOrMath) && (hasRelation || scriptCount >= 2 || hasArith)) {
+    return true;
+  }
+  if (scriptCount >= 3 && proseWords <= 2 && plain.length <= 160) {
+    return true;
+  }
   return false;
 }
 

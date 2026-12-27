@@ -187,6 +187,7 @@ export class ReflowView {
       // 保留所有带图片/表格截图的区块（包括 lineMarker: 'figure-image' / 'table-image'）
       if (p.imageDataUrl) return true;
       if (p.lineMarker) return false;
+      if (p.blockType === 'formula' && p.text && p.text.trim()) return true;
       if (p.blockType === 'authors' && p.text && p.text.trim()) return true;
       if (p.skipped) return false;
       if (p.blockType === 'header') return false;

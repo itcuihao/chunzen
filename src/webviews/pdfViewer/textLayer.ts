@@ -1,6 +1,6 @@
 // Text layer: extracts text items, detects columns, filters math, dehyphenates, renders span overlay
 
-import { normalizeText, splitIntoSentences, isMathArtifact, isReferenceStart, extractStandaloneReferenceNumber, computeParagraphMetrics, shouldPreserveHyphen } from './textRules';
+import { normalizeText, splitIntoSentences, isMathArtifact, isStandaloneFormula, isReferenceStart, extractStandaloneReferenceNumber, computeParagraphMetrics, shouldPreserveHyphen } from './textRules';
 import type { TextItem, PdfViewport, RichTextContent, ParagraphBoundary, HorizontalRule } from './pdfRenderer';
 import type { TableCitationHotspot } from './tableRegions';
 import { getLayoutProfileParams, type LayoutProfileParams, type ResolvedLayoutProfileId } from './layoutProfiles';
@@ -50,7 +50,7 @@ export interface Paragraph {
   blockType?: BlockType;
   skipped?: boolean;
   skipReason?: ParagraphSkipReason;
-  lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image';
+  lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image' | 'formula-image';
   ruleX1?: number;
   ruleX2?: number;
   imageDataUrl?: string;
@@ -69,7 +69,9 @@ export type ParagraphSkipReason =
   | 'affiliation-footnote'
   | 'repeated-noise'
   | 'table-image-replaced'
-  | 'figure-image-replaced';
+  | 'figure-image-replaced'
+  | 'formula'
+  | 'formula-image-replaced';
 
 export interface LayoutHints {
   columnsCount?: number;
@@ -108,6 +110,7 @@ export type BlockType =
   | 'table'
   | 'figure'
   | 'figure-caption'
+  | 'formula'
   | 'reference'
   | 'unknown';
 
@@ -1201,6 +1204,52 @@ export function buildTextLayer(
         p.blockType = 'body';
       }
     }
+    if (
+      (p.blockType === 'body' || p.blockType === 'heading') &&
+      isStandaloneFormula(p.text)
+    ) {
+      p.blockType = 'formula';
+    }
+  }
+
+  // 8c. Absorb tiny floating fraction numerators/denominators (e.g. "1" above / "2" below
+  // a display equation) into their adjacent formula block so they don't render as stray lines.
+  const isTinyFormulaFragment = (para: LogicalParagraph): boolean => {
+    if (para.blockType === 'formula' || para.blockType === 'figure-caption' || para.blockType === 'title' || para.blockType === 'authors') {
+      return false;
+    }
+    const clean = para.text.replace(/<[^>]+>/g, '').trim();
+    return clean.length >= 1 && clean.length <= 4 && /^[0-9a-zA-Zθφϕπβγσλμ()+\-−]+$/.test(clean);
+  };
+  const isNearFormula = (frag: LogicalParagraph, formula: LogicalParagraph): boolean => {
+    if (!frag.items.length || !formula.items.length) return false;
+    const fMinX = Math.min(...formula.items.map(it => it.x));
+    const fMaxX = Math.max(...formula.items.map(it => it.x + it.width));
+    const fMinY = Math.min(...formula.items.map(it => it.y));
+    const fMaxY = Math.max(...formula.items.map(it => it.y + it.height));
+    const pMinX = Math.min(...frag.items.map(it => it.x));
+    const pMaxX = Math.max(...frag.items.map(it => it.x + it.width));
+    const pMinY = Math.min(...frag.items.map(it => it.y));
+    const pMaxY = Math.max(...frag.items.map(it => it.y + it.height));
+    const xInside = pMaxX >= fMinX - 24 && pMinX <= fMaxX + 24;
+    const yGap = pMaxY < fMinY ? fMinY - pMaxY : (pMinY > fMaxY ? pMinY - fMaxY : 0);
+    return xInside && yGap <= 18;
+  };
+  const absorbedFormulaFrags = new Set<number>();
+  for (let idx = 0; idx < mergedLogicalParas.length; idx++) {
+    const formula = mergedLogicalParas[idx];
+    if (formula.blockType !== 'formula') continue;
+    if (idx > 0 && !absorbedFormulaFrags.has(idx - 1) && isTinyFormulaFragment(mergedLogicalParas[idx - 1]) && isNearFormula(mergedLogicalParas[idx - 1], formula)) {
+      absorbedFormulaFrags.add(idx - 1);
+      formula.items = [...mergedLogicalParas[idx - 1].items, ...formula.items];
+    }
+    if (idx + 1 < mergedLogicalParas.length && !absorbedFormulaFrags.has(idx + 1) && isTinyFormulaFragment(mergedLogicalParas[idx + 1]) && isNearFormula(mergedLogicalParas[idx + 1], formula)) {
+      absorbedFormulaFrags.add(idx + 1);
+      formula.items = [...formula.items, ...mergedLogicalParas[idx + 1].items];
+    }
+  }
+  if (absorbedFormulaFrags.size > 0) {
+    mergedLogicalParas = mergedLogicalParas.filter((_, idx) => !absorbedFormulaFrags.has(idx));
   }
 
   // 9. Render spans and compute paragraph bounding boxes
@@ -1406,8 +1455,8 @@ function isHeadingSegment(seg: LineSegment): boolean {
   const text = seg.str.replace(/<[^>]+>/g, '').trim();
   if (!text) return false;
 
-  // 长度限制：heading 不应超过 120 字符
-  if (text.length > 120) return false;
+  // 长度限制：单字符/纯数字碎片（如行内分式 K、1、2）绝不是章节标题；heading 不应超过 120 字符
+  if (text.length <= 1 || /^\d+(?:\.\d+)?$/.test(text) || text.length > 120) return false;
 
   // 检测大多数 items 是否使用非正文字体（即 bold/heading 字体）
   // 用字符数加权，避免少量标点干扰
@@ -2778,6 +2827,7 @@ function canMergeBodyParagraph(prev: LogicalParagraph, cur: LogicalParagraph): b
   if ((prev.columnIndex ?? -1) !== (cur.columnIndex ?? -1)) return false;
   if (!prev.text.trim() || !cur.text.trim()) return false;
   if (isLikelyHeadingLikeLine(cur.text)) return false;
+  if (isStandaloneFormula(prev.text) || isStandaloneFormula(cur.text)) return false;
 
   // Never merge paragraphs with a large font-size jump (e.g. 24pt Title + 9pt Authors)
   const prevFont = prev.items.reduce((s, it) => s + it.height, 0) / (prev.items.length || 1);
@@ -2929,6 +2979,15 @@ function shouldStartNewBodyParagraph(
     indentDelta >= Math.max(cur.height * Math.max(0.65, _activeLayoutProfile.firstLineIndentRatio - 0.1), 7);
 
   const spacingBreak = yGap > Math.max(baseGap * 1.12, lineH * 1.35);
+
+  // Exiting a centered / deeply-indented block (e.g. display equation) back to the left margin
+  if (
+    prevIndent >= Math.max(prev.height * 2.5, 24) &&
+    curIndent <= Math.max(cur.height * 0.5, 5) &&
+    yGap > Math.max(baseGap * 1.15, lineH * 1.3)
+  ) {
+    return true;
+  }
 
   // Conservative keep-together: wrapped lines inside the same paragraph should
   // not be split unless there is strong boundary evidence.
@@ -3349,8 +3408,9 @@ function shouldSkipParagraphForTranslation(
   // 1. Sidebar / TOC
   if (hasSidebar && para.columnIndex === 1) return 'sidebar-column';
 
-  // 2. Authors/Headers blockType
+  // 2. Authors/Headers/Formulas blockType
   if (para.blockType === 'authors' || para.blockType === 'header') return 'header-or-authors';
+  if (para.blockType === 'formula') return 'formula';
 
   // 3. Running Headers / Footers metadata
   if (isExtremeTop || isExtremeBottom) {

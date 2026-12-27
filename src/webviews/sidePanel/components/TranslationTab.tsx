@@ -1169,38 +1169,58 @@ export const TranslationTab: FunctionComponent = () => {
     );
   };
 
-  const renderSnapshotFigure = (para: AnnotatedPara, fallbackAlt: string) => (
-    <figure key={para.id} className="mb-4">
-      <div className="relative">
-        <img
-          src={para.imageDataUrl}
-          alt={para.imageAlt || fallbackAlt}
-          className="w-full rounded border border-border/40 shadow-sm block"
-        />
-        {para.citationHotspots?.map((h, idx) => (
-          <button
-            key={`${para.id}-hotspot-${idx}-${h.key}`}
-            type="button"
-            data-jump-citation={h.key}
-            aria-label={h.label}
-            title={h.label}
-            style={{
-              left: `${h.x * 100}%`,
-              top: `${h.y * 100}%`,
-              width: `${h.width * 100}%`,
-              height: `${h.height * 100}%`,
-            }}
-            className="absolute bg-transparent border-0 p-0 rounded-sm cursor-pointer hover:bg-primary/15 hover:ring-1 hover:ring-primary/50 transition-colors"
+  const renderSnapshotFigure = (para: AnnotatedPara, fallbackAlt: string) => {
+    if (para.lineMarker === 'formula-image') {
+      return (
+        <figure key={para.id} className="my-3 flex justify-center">
+          <img
+            src={para.imageDataUrl}
+            alt={para.imageAlt || fallbackAlt}
+            className="max-w-full h-auto rounded bg-white/95 px-2 py-1 border border-border/30 block"
           />
-        ))}
-      </div>
-    </figure>
-  );
+        </figure>
+      );
+    }
+    return (
+      <figure key={para.id} className="mb-4">
+        <div className="relative">
+          <img
+            src={para.imageDataUrl}
+            alt={para.imageAlt || fallbackAlt}
+            className="w-full rounded border border-border/40 shadow-sm block"
+          />
+          {para.citationHotspots?.map((h, idx) => (
+            <button
+              key={`${para.id}-hotspot-${idx}-${h.key}`}
+              type="button"
+              data-jump-citation={h.key}
+              aria-label={h.label}
+              title={h.label}
+              style={{
+                left: `${h.x * 100}%`,
+                top: `${h.y * 100}%`,
+                width: `${h.width * 100}%`,
+                height: `${h.height * 100}%`,
+              }}
+              className="absolute bg-transparent border-0 p-0 rounded-sm cursor-pointer hover:bg-primary/15 hover:ring-1 hover:ring-primary/50 transition-colors"
+            />
+          ))}
+        </div>
+      </figure>
+    );
+  };
 
   const renderOriginalParagraphNode = (para: AnnotatedPara, prevPara?: AnnotatedPara) => {
     if (para.blockType === 'authors' && para.text.trim()) {
       return (
         <p key={para.id} className="font-serif text-[11px] text-center leading-[1.5] text-secondary-foreground/80 mb-3">
+          {renderEnglishParagraph(para)}
+        </p>
+      );
+    }
+    if (para.blockType === 'formula' && para.text.trim()) {
+      return (
+        <p key={para.id} className="font-serif text-[13px] text-center leading-[1.6] text-foreground/90 py-1.5 px-3 my-2 rounded bg-muted/35 select-text">
           {renderEnglishParagraph(para)}
         </p>
       );
@@ -1255,6 +1275,13 @@ export const TranslationTab: FunctionComponent = () => {
     if (para.blockType === 'authors' && para.text.trim()) {
       return (
         <p key={para.id} className="font-serif text-[11px] text-center leading-[1.5] text-secondary-foreground/80 mb-3">
+          {renderEnglishParagraph(para)}
+        </p>
+      );
+    }
+    if (para.blockType === 'formula' && para.text.trim()) {
+      return (
+        <p key={para.id} className="font-serif text-[13px] text-center leading-[1.6] text-foreground/90 py-1.5 px-3 my-2 rounded bg-muted/35 select-text">
           {renderEnglishParagraph(para)}
         </p>
       );
@@ -1346,6 +1373,13 @@ export const TranslationTab: FunctionComponent = () => {
     if (para.blockType === 'authors' && para.text.trim()) {
       return (
         <p key={para.id} className="font-serif text-[11px] text-left leading-[1.5] text-secondary-foreground/80 mb-2">
+          {renderEnglishParagraph(para)}
+        </p>
+      );
+    }
+    if (para.blockType === 'formula' && para.text.trim()) {
+      return (
+        <p key={para.id} className="font-serif text-[13px] text-center leading-[1.6] text-foreground/90 py-1.5 px-3 my-2 rounded bg-muted/35 select-text">
           {renderEnglishParagraph(para)}
         </p>
       );

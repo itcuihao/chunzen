@@ -12,6 +12,7 @@ import { pdfjs } from './pdfjsRuntime';
 import { buildTextLayer, Paragraph, LayoutHints } from './textLayer';
 import { resolveFigureRegions } from './figureRegions';
 import { resolveTableRegions, extractTableCitationHotspots, markTableReplacedHorizontalRules, type TableViewportTextItem } from './tableRegions';
+import { resolveFormulaRegions } from './formulaRegions';
 import {
   detectLayoutProfile,
   normalizeLayoutProfileId,
@@ -486,6 +487,7 @@ async function renderCurrentPage() {
   applyRepeatedNoiseSkips(renderedPage, newParagraphs, viewport.width, viewport.height);
   injectFigureImageSnapshots(newParagraphs, viewport, scaledImageRects, scaledVectorRects, scaledFigureFrames);
   injectTableImageFallback(newParagraphs, viewport, renderedRichContent.horizontalRules, scaledVectorRects, renderedRichContent.items);
+  injectFormulaImageSnapshots(newParagraphs, viewport);
 
   currentParagraphs = newParagraphs;
   currentParagraphsPage = renderedPage;
@@ -2013,8 +2015,16 @@ function injectFigureImageSnapshots(
     if (!dataUrl) continue;
 
     // Suppress stray axis labels / sub-figure markers / journal corner text that sit
-    // inside the figure bitmap, but keep Figure N titles and captions translatable.
+    // inside the figure bitmap, plus chart gridlines recorded as horizontal rules,
+    // while keeping Figure N titles and captions translatable.
     for (const p of paragraphs) {
+      if (p.lineMarker === 'horizontal-rule') {
+        if (p.y >= rect.y - 4 && p.y <= rect.y + rect.height + 4) {
+          p.skipped = true;
+          p.skipReason = 'figure-image-replaced';
+        }
+        continue;
+      }
       if (p.lineMarker) continue;
       if (p.blockType === 'figure-caption') continue;
       const clean = p.text.replace(/<[^>]+>/g, '').trim();
@@ -2135,6 +2145,59 @@ function injectTableImageFallback(
         imageAlt: `Table snapshot page ${currentPage}`,
         ...(citationHotspots.length > 0 ? { citationHotspots } : {}),
       }
+    });
+  }
+
+  pendingInsertions.sort((a, b) => b.insertIdx - a.insertIdx);
+  for (const item of pendingInsertions) {
+    paragraphs.splice(item.insertIdx, 0, item.para);
+  }
+}
+
+function injectFormulaImageSnapshots(
+  paragraphs: Paragraph[],
+  viewport: PdfViewport
+): void {
+  const existingImages: Rect[] = paragraphs
+    .filter(p => p.lineMarker === 'figure-image' || p.lineMarker === 'table-image' || p.lineMarker === 'formula-image')
+    .map(p => ({ x: p.x, y: p.y, width: p.width, height: p.height }));
+
+  const matches = resolveFormulaRegions({
+    pageWidth: viewport.width,
+    pageHeight: viewport.height,
+    paragraphs,
+    existingImageRects: existingImages,
+  });
+  if (matches.length === 0) return;
+
+  const pendingInsertions: Array<{ insertIdx: number; para: Paragraph }> = [];
+  for (let mIdx = 0; mIdx < matches.length; mIdx++) {
+    const match = matches[mIdx];
+    const dataUrl = cropCanvasDataUrl(match.rect);
+    if (!dataUrl) continue;
+
+    for (const idx of match.replaceParagraphIndices) {
+      paragraphs[idx].skipped = true;
+      paragraphs[idx].skipReason = 'formula-image-replaced';
+    }
+
+    pendingInsertions.push({
+      insertIdx: match.insertIndex,
+      para: {
+        id: `formula-image-${currentPage}-${Math.round(match.rect.y)}-${mIdx}`,
+        text: '',
+        x: match.rect.x,
+        y: match.rect.y,
+        width: match.rect.width,
+        height: match.rect.height,
+        fontSize: match.fontSize,
+        section: 'full',
+        blockType: 'formula',
+        skipped: false,
+        lineMarker: 'formula-image',
+        imageDataUrl: dataUrl,
+        imageAlt: `Formula snapshot page ${currentPage}`,
+      },
     });
   }
 
@@ -2859,14 +2922,15 @@ async function extractBibliography(extended = false) {
 
   const startScanPage = extended ? 1 : Math.max(1, totalPages - 14);
   let refStartPage = -1;
+  const refHeadingRe = /^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes|参考文献)\b/i;
 
-  // Scan backwards from totalPages down to Math.max(1, totalPages - 14) to find references start page
+  // Scan backwards from totalPages down to startScanPage to find references start page
   for (let pageNum = totalPages; pageNum >= startScanPage; pageNum--) {
     let items = pageRichContentCache.get(pageNum);
     if (!items) {
       try {
         const page = await pdfDoc.getPage(pageNum);
-        items = await getPageText(page);
+        items = await getPageText(page, undefined, { skipRules: true });
         pageRichContentCache.set(pageNum, items);
       } catch (err) {
         console.warn(`[PDF Viewer] Failed to parse page ${pageNum} during bibliography start search:`, err);
@@ -2886,7 +2950,7 @@ async function extractBibliography(extended = false) {
       const cleanText = p.text.replace(/<[^>]+>/g, '').trim();
       if (!cleanText) continue;
 
-      if (/^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes|参考文献)\b/i.test(cleanText) && cleanText.length < 50) {
+      if (refHeadingRe.test(cleanText) && cleanText.length < 50) {
         hasHeading = true;
         break;
       }
@@ -2896,6 +2960,29 @@ async function extractBibliography(extended = false) {
       refStartPage = pageNum;
       console.log(`[PDF Viewer] Detected references start page at ${pageNum}`);
       break;
+    }
+  }
+
+  // Long papers with extensive appendices (e.g. 68-page arXiv/NeurIPS papers) often place
+  // References in the middle of the PDF. If the tail scan missed it, do a lightweight
+  // text-only scan backwards to locate the References heading automatically.
+  if (refStartPage === -1 && startScanPage > 2) {
+    for (let pageNum = startScanPage - 1; pageNum >= 2; pageNum--) {
+      try {
+        const page = await pdfDoc.getPage(pageNum);
+        const textContent = await page.getTextContent();
+        const hasRefLine = textContent.items.some((item: any) => {
+          const s = typeof item?.str === 'string' ? item.str.trim() : '';
+          return s.length > 0 && s.length < 50 && refHeadingRe.test(s);
+        });
+        if (hasRefLine) {
+          refStartPage = pageNum;
+          console.log(`[PDF Viewer] Detected mid-document references start page at ${pageNum}`);
+          break;
+        }
+      } catch {
+        continue;
+      }
     }
   }
 
@@ -2913,7 +3000,7 @@ async function extractBibliography(extended = false) {
     if (!items) {
       try {
         const page = await pdfDoc.getPage(pageNum);
-        items = await getPageText(page);
+        items = await getPageText(page, undefined, { skipRules: true });
         pageRichContentCache.set(pageNum, items);
       } catch (err) {
         console.warn(`[PDF Viewer] Failed to parse page ${pageNum} for references:`, err);

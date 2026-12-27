@@ -88,7 +88,7 @@ export interface PageTextLoadedMessage {
     blockType?: string;
     skipped?: boolean;
     skipReason?: string;
-    lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image';
+    lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image' | 'formula-image';
     ruleX1?: number;
     ruleX2?: number;
     imageDataUrl?: string;
@@ -414,7 +414,7 @@ export interface SyncPageTextMessage {
     blockType?: string;
     skipped?: boolean;
     skipReason?: string;
-    lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image';
+    lineMarker?: 'horizontal-rule' | 'table-image' | 'figure-image' | 'formula-image';
     ruleX1?: number;
     ruleX2?: number;
     imageDataUrl?: string;
