@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, BookOpen, CheckCircle2, FileDown, FileText, Loader2, PenLine, X } from 'lucide-react';
+import { Copy, Download, Upload, Library, Plug, AlertTriangle, BookOpen, CheckCircle2, FileDown, FileText, Loader2, PenLine, X } from 'lucide-react';
 import type { ExportDocMessage } from '../../../types/messages';
 import { parseExportRange } from '../../../services/exportPageRange';
 import { useStore } from '../store';
 import { postMessage } from '../vscode';
 import { useI18n } from '../i18n';
 
-const field = 'w-full rounded-md border border-border bg-background px-2.5 py-2 focus:border-accent outline-none';
-const defaults = { includeOriginal: true, includeMetadataAndSkim: true, includeHighlights: true, includeGlossary: false };
+const action = 'inline-flex items-center justify-center gap-1 rounded-md border border-border bg-editor-bg px-2 py-1 text-editor-fg hover:bg-secondary/20';
+const field = 'w-full rounded-md border border-border bg-editor-bg px-2.5 py-2 focus:border-accent outline-none';
+const defaults = { includeBacklinks: true, includeOriginal: true, includeMetadataAndSkim: true, includeHighlights: true, includeGlossary: false };
 
 function Segments<T extends string>({ label, hint, options, value, change }: {
   label: string;
@@ -28,7 +29,7 @@ function Segments<T extends string>({ label, hint, options, value, change }: {
         {options.map(([id, title]) => (
           <button type="button" key={id} aria-pressed={value === id} onClick={() => change(id)}
             className={`rounded-md py-1 px-1 text-[11.5px] transition-colors ${value === id
-              ? 'bg-background text-accent shadow-sm font-semibold' : 'hover:bg-secondary-hover'}`}>
+              ? 'bg-editor-bg text-accent shadow-sm font-semibold' : 'hover:bg-secondary-hover'}`}>
             {title}
           </button>
         ))}
@@ -50,6 +51,8 @@ export function ExportButton() {
   const documentName = pdf ? pdfName : markdownName;
   const setDocumentName = pdf ? setPdfName : setMarkdownName;
   const [options, setOptions] = useState(defaults);
+  const pdfUri = useStore(s => s.activePdfUri);
+  const local = !!pdfUri && /^file:\/\/\//i.test(pdfUri);
   const progress = useStore(s => s.exportProgress);
   const count = useStore(s => s.highlights.length);
   const page = useStore(s => s.currentPageText);
@@ -67,6 +70,7 @@ export function ExportButton() {
     ['includeOriginal', t('export.original')],
     ['includeMetadataAndSkim', t('export.metadata')],
     ['includeHighlights', t('export.highlights')],
+    ['includeBacklinks', t('export.backlinks')],
     ['includeGlossary', t('export.glossary')]
   ] as const;
 
@@ -84,7 +88,7 @@ export function ExportButton() {
     postMessage({
       type: 'export-doc', format, scope: pdf ? 'all' : scope, customRange: !pdf && scope === 'custom' ? customRange : undefined,
       documentName: documentName.trim() || undefined, untranslatedPolicy: notes ? 'english' : policy,
-      ...options, includeHighlights: notes || options.includeHighlights
+      ...options, includeBacklinks: !pdf && local && options.includeBacklinks, includeHighlights: notes || options.includeHighlights
     });
   }
 
@@ -125,8 +129,8 @@ export function ExportButton() {
                       onClick={() => setFormat(id)}
                       className={`flex flex-col gap-1.5 rounded-lg border p-2.5 text-left transition-colors
                         ${format === id
-                          ? 'border-primary bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--accent)_25%,transparent)] text-foreground'
-                          : 'border-[color-mix(in_srgb,var(--border)_80%,transparent)] bg-background'}
+                          ? 'border-primary bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--accent)_25%,transparent)] text-editor-fg'
+                          : 'border-[color-mix(in_srgb,var(--border)_80%,transparent)] bg-editor-bg'}
                         ${format !== id ? 'hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)]' : ''}`}>
                       <span className="flex items-center justify-between gap-1">
                         <Icon size={14} className={format === id ? 'shrink-0 text-primary' : 'shrink-0'} />
@@ -162,6 +166,7 @@ export function ExportButton() {
                 <fieldset className="flex flex-col gap-1.5 min-w-0">
                   <legend className="font-semibold mb-1.5">{t('export.extras')}</legend>
                   {checks.map(([key, label]) => {
+                    if (!local && key === 'includeBacklinks') return null;
                     if (notes && key === 'includeOriginal') return null;
                     const required = notes && key === 'includeHighlights';
                     return <label key={key} className="flex items-center gap-2">
@@ -175,17 +180,45 @@ export function ExportButton() {
               </>}
               <label className="space-y-1.5">
                 <span className="font-semibold">{t('export.documentName')}</span>
-                <span className="flex items-stretch bg-background border border-border rounded-md overflow-hidden focus-within:border-primary">
+                <span className="flex items-stretch bg-editor-bg border border-border rounded-md overflow-hidden focus-within:border-primary">
                   <input className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-[12px] outline-none" value={documentName}
                     onChange={e => setDocumentName(e.target.value)} placeholder={t(pdf ? 'export.pdf.placeholder' : 'export.documentNamePlaceholder')} />
                   <span aria-hidden="true" className="flex items-center border-l border-border bg-secondary px-2.5 text-[11px] text-secondary-foreground">{pdf ? '.pdf' : '.md'}</span>
                 </span>
               </label>
+              {pdfUri && <section className="space-y-2 rounded-lg border border-border bg-secondary/20 p-2.5 text-[11px]">
+                <h3 className="font-semibold">{t('handoff.title')}</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  <button className={action} onClick={() => postMessage({ type: 'ai-handoff-copy', pdfUri })}>
+                    <Copy size={13} />{t('handoff.copy')}
+                  </button>
+                  <button className={action} onClick={() => {
+                    postMessage({ type: 'ai-handoff-open', pdfUri });
+                    dialog.current?.close();
+                  }}><FileText size={13} />{t('handoff.open')}</button>
+                </div>
+                {local && <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2">
+                  <span className="mr-auto text-secondary-foreground/75">{t('sidecar.title')} (.chunzen/)</span>
+                  <button className={action} onClick={() => postMessage({ type: 'sidecar-export', pdfUri })}>
+                    <Download size={13} />{t('sidecar.export')}
+                  </button>
+                  <button className={action} onClick={() => postMessage({ type: 'sidecar-import', pdfUri })}>
+                    <Upload size={13} />{t('sidecar.import')}
+                  </button>
+                </div>}
+                <div className="flex gap-1.5">
+                  <button className={action} onClick={() => postMessage({ type: 'zotero-save-current', pdfUri })}>
+                    <Library size={13} />{t('zotero.save')}
+                  </button>
+                  <button className={action} aria-label={t('zotero.ping')} title={t('zotero.ping')}
+                    onClick={() => postMessage({ type: 'zotero-ping' })}><Plug size={13} /></button>
+                </div>
+              </section>}
             </>}
           </div>
           {!progress && <footer className="flex-shrink-0 bg-[color-mix(in_srgb,var(--bg-section)_35%,transparent)] border-t border-[color-mix(in_srgb,var(--border)_80%,transparent)] px-4 py-2.5 flex items-center justify-end gap-2">
             <button className="rounded-md px-3 py-1.5 hover:bg-secondary" onClick={() => dialog.current?.close()}>{t('common.cancel')}</button>
-            <button className="rounded-md px-4 py-1.5 font-semibold bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
+            <button className="rounded-md px-4 py-1.5 font-semibold bg-accent text-white hover:opacity-90 disabled:opacity-50"
               disabled={invalid} onClick={start}>{t('export.start')}</button>
           </footer>}
         </div>

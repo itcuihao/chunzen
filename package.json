@@ -55,6 +55,7 @@
     "url": "https://github.com/itcuihao/chunzen/issues"
   },
   "activationEvents": [
+    "onUri",
     "onStartupFinished"
   ],
   "main": "./dist/extension.js",
@@ -70,6 +71,12 @@
           }
         ],
         "priority": "default"
+      },
+      {
+        "viewType": "chunzen.pdfEditor",
+        "displayName": "ChunZen · Obsidian",
+        "selector": [{ "filenamePattern": "*.pdf" }],
+        "priority": "option"
       }
     ],
     "commands": [
@@ -118,7 +125,7 @@
         },
         {
           "command": "chunzen.captureFigureScreenshot",
-          "when": "activeCustomEditorId == 'chunzen.pdfViewer'",
+          "when": "activeCustomEditorId == 'chunzen.pdfViewer' || activeCustomEditorId == 'chunzen.pdfEditor'",
           "group": "navigation@2"
         }
       ],

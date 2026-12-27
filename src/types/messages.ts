@@ -604,6 +604,7 @@ export type ExtToPanelMessage =
   | SyncPageTranslationMessage
   | PdfHoverMessage
   | DismissPagePreviewMessage
+  | { type: 'ollama-detect-result'; ok: boolean; models: string[]; openaiBaseUrl: string }
   | ExportProgressMessage
   | SyncBibliographyMessage
   | SyncCitationsMessage
@@ -764,8 +765,11 @@ export interface PanelHoverMessage {
   sentenceIndex?: number;
 }
 
+export type PaperActionMessage = { type: 'sidecar-export' | 'sidecar-import' | 'ai-handoff-copy' | 'ai-handoff-open' | 'zotero-save-current'; pdfUri: string };
+
 export interface ExportDocMessage {
   type: 'export-doc';
+  includeBacklinks?: boolean;
   scope: 'read' | 'all' | 'custom';
   customRange?: string;
   untranslatedPolicy: 'english' | 'skip' | 'translate';
@@ -898,6 +902,8 @@ export type PanelToExtMessage =
   | TranslateParagraphMessage
   | TranslatePageMessage
   | PanelHoverMessage
+  | { type: 'ollama-detect' | 'zotero-ping' }
+  | PaperActionMessage
   | ExportDocMessage
   | AddHighlightMessage
   | DeleteHighlightMessage

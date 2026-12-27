@@ -37,6 +37,7 @@ import {
 } from '../../../services/engines/openaiProfiles';
 
 interface OpenAiProfilesFormProps {
+  OllamaPicker: FunctionComponent<{ select: (model: string, baseUrl: string) => void }>;
   config: EngineConfigFields;
   onSave: (config: Record<string, string>) => void;
   onTest: (config: Record<string, string>) => void;
@@ -50,6 +51,7 @@ function createProfileId(): string {
 
 export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
   config,
+  OllamaPicker,
   onSave,
   onTest,
   onListModels,
@@ -151,7 +153,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
   const firstActiveId = profiles.find(isOpenAiProfileConfigured)?.id;
 
   return (
-    <div className="p-4 border-t border-border bg-card/5 flex flex-col gap-3.5 animate-in slide-in-from-top-1 duration-150">
+    <div className="p-4 border-t border-border bg-editor-bg/5 flex flex-col gap-3.5 animate-in slide-in-from-top-1 duration-150">
       {/* Quick-add preset bar */}
       <div className="text-[10px] text-secondary-foreground/80 bg-secondary/20 p-2.5 rounded border border-border/40 leading-relaxed flex flex-col gap-2 font-sans">
         <div className="font-bold text-accent">
@@ -163,7 +165,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
               key={preset.id}
               type="button"
               onClick={() => addProfileFromPreset(preset)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[9.5px] rounded border border-border bg-card/60 text-secondary-foreground hover:bg-secondary-hover/50 hover:text-foreground transition-all"
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[9.5px] rounded border border-border bg-editor-bg/60 text-secondary-foreground hover:bg-secondary-hover/50 hover:text-foreground transition-all"
             >
               <Plus className="w-2.5 h-2.5 text-accent" />
               <span>{preset.label}</span>
@@ -171,6 +173,18 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
           ))}
         </div>
       </div>
+
+      <OllamaPicker select={(model, baseUrl) => {
+        const existing = profiles.find(p => p.baseUrl === baseUrl && p.model === model && p.apiKey === 'ollama');
+        if (existing) {
+          setExpandedId(existing.id);
+          return;
+        }
+        const id = createProfileId();
+        setProfiles(prev => [...prev, { id, name: 'Ollama · ' + model, model, baseUrl, apiKey: 'ollama', enabled: true }]);
+        setExpandedId(id);
+        markDirty();
+      }} />
 
       {/* Empty state */}
       {profiles.length === 0 && (
@@ -222,7 +236,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
               key={profile.id}
               className={`rounded-md border transition-colors ${
                 profile.enabled
-                  ? 'border-border bg-background/60'
+                  ? 'border-border bg-editor-bg/60'
                   : 'border-border/50 bg-secondary/10 opacity-70'
               }`}
             >
@@ -325,7 +339,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                     </label>
                     <input
                       type="text"
-                      className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent"
+                      className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent"
                       placeholder={t('openai.namePlaceholder')}
                       value={profile.name}
                       onChange={(e) => updateProfile(profile.id, { name: e.target.value })}
@@ -339,7 +353,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                     </label>
                     <input
                       type="text"
-                      className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
+                      className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-editor-bg placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
                       placeholder={t('openai.baseUrlPlaceholder')}
                       value={profile.baseUrl}
                       onChange={(e) => updateProfile(profile.id, { baseUrl: e.target.value })}
@@ -369,7 +383,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                     <div className="relative flex items-center">
                       <input
                         type={showPasswords[profile.id] ? 'text' : 'password'}
-                        className="w-full pl-2.5 pr-8 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
+                        className="w-full pl-2.5 pr-8 py-1.5 text-xs rounded border border-border bg-editor-bg placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
                         placeholder="sk-..."
                         value={profile.apiKey}
                         onChange={(e) => updateProfile(profile.id, { apiKey: e.target.value })}
@@ -427,7 +441,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                                 onClick={() =>
                                   setShowQr((prev) => ({ ...prev, [profile.id]: !prev[profile.id] }))
                                 }
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border bg-background text-foreground hover:bg-secondary"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border bg-editor-bg text-foreground hover:bg-secondary"
                               >
                                 <QrCode className="w-2.5 h-2.5 text-accent" />
                                 <span>{showQr[profile.id] ? t('openai.promo.qrHide') : t('openai.promo.qrShow')}</span>
@@ -453,7 +467,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                               )}
                             </div>
                             {showQr[profile.id] && (
-                              <div className="mt-1 p-2 rounded border border-border bg-background flex flex-col items-center gap-1">
+                              <div className="mt-1 p-2 rounded border border-border bg-editor-bg flex flex-col items-center gap-1">
                                 <div className="w-28 h-28 bg-white rounded border border-border p-1.5 flex items-center justify-center">
                                   <QrCodeSvg type={promo.qrType} className="w-full h-full" />
                                 </div>
@@ -479,7 +493,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                     <div className="flex gap-1.5 items-center">
                       <input
                         type="text"
-                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded border border-border bg-editor-bg placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
                         placeholder={t('openai.model.placeholder')}
                         value={profile.model}
                         onChange={(e) => updateProfile(profile.id, { model: e.target.value })}
@@ -522,7 +536,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                             )}
                           </div>
                         ) : (
-                          <div className="flex flex-col gap-1.5 p-2 rounded border border-border bg-background/80">
+                          <div className="flex flex-col gap-1.5 p-2 rounded border border-border bg-editor-bg/80">
                             <div className="relative flex items-center">
                               <Search className="w-3 h-3 text-secondary-foreground/50 absolute left-2 pointer-events-none" />
                               <input
@@ -588,7 +602,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                           </label>
                           <input
                             type="text"
-                            className="w-full px-2.5 py-1 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent font-mono"
+                            className="w-full px-2.5 py-1 text-xs rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent font-mono"
                             placeholder="60000"
                             value={profile.timeoutMs ? String(profile.timeoutMs) : ''}
                             onChange={(e) => {
@@ -606,7 +620,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                           </label>
                           <textarea
                             rows={2}
-                            className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent font-mono resize-y"
+                            className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent font-mono resize-y"
                             placeholder={t('openai.advanced.systemPromptPlaceholder')}
                             value={profile.systemPrompt ?? ''}
                             onChange={(e) =>
@@ -674,7 +688,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
                                   key={id}
                                   type="button"
                                   onClick={() => updateProfile(profile.id, { model: id })}
-                                  className="px-1.5 py-0.5 rounded text-[9px] font-mono border border-border bg-background text-foreground hover:border-accent"
+                                  className="px-1.5 py-0.5 rounded text-[9px] font-mono border border-border bg-editor-bg text-foreground hover:border-accent"
                                 >
                                   {id}
                                 </button>
@@ -703,7 +717,7 @@ export const OpenAiProfilesForm: FunctionComponent<OpenAiProfilesFormProps> = ({
             setExplainProfileId(e.target.value);
             markDirty();
           }}
-          className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent"
+          className="w-full px-2.5 py-1.5 text-xs rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent"
         >
           <option value="">{t('openai.explain.follow')}</option>
           {profiles.map((p, idx) => (

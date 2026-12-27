@@ -74,6 +74,33 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     this.sidePanel.onTranslateParagraphRequested = msg => this.translateParagraph(msg);
   }
 
+  private readonly readyPanels = new WeakSet<vscode.WebviewPanel>();
+  private pendingBacklink?: { key: string; page: number };
+
+  public revealOpenPdf(uri: vscode.Uri): boolean {
+    const panel = this.webviews.get(uri.toString());
+    if (!panel) return false;
+    panel.reveal(panel.viewColumn);
+    return true;
+  }
+
+  public jumpWhenReady(uri: vscode.Uri, page: number) {
+    const pending = { key: uri.toString(), page };
+    this.pendingBacklink = pending;
+    this.flushBacklink();
+    if (this.pendingBacklink) setTimeout(() => {
+      if (this.pendingBacklink === pending) this.pendingBacklink = undefined;
+    }, 30000);
+  }
+
+  private flushBacklink() {
+    const panel = this.resolveActivePanel();
+    const pending = this.pendingBacklink;
+    if (!panel || !pending || !this.readyPanels.has(panel) || this.panelUris.get(panel)?.toString() !== pending.key) return;
+    this.pendingBacklink = undefined;
+    this.jumpToActivePage(pending.page);
+  }
+
   async openCustomDocument(
     uri: vscode.Uri,
     _openContext: vscode.CustomDocumentOpenContext,
@@ -107,6 +134,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         this.activeWebviewPanel = webviewPanel;
         this.sidePanel.setActivePdf(uri);
         this.onActivePdfChanged?.();
+        this.flushBacklink();
       }
     });
 
@@ -143,6 +171,8 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
             break;
 
           case 'ready':
+            this.readyPanels.add(webviewPanel);
+            this.flushBacklink();
             // WebView 就绪，仅当前活跃文档按用户设置决定是否自动弹出右侧面板
             if (this.sessionStore.isActive(key) && this.configService.getSidePanelConfig().autoOpen) {
               this.sidePanel.show();
@@ -321,6 +351,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         return;
       }
       this.webviews.delete(key);
+      if (this.pendingBacklink?.key === key) this.pendingBacklink = undefined;
       const wasActive = this.activeWebviewPanel === webviewPanel || this.sessionStore.isActive(key);
       if (wasActive) {
         this.activeWebviewPanel = undefined;

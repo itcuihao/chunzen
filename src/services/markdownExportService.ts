@@ -1,8 +1,12 @@
+import { buildPaperBacklinkUrl, isLocalPdfUri } from './obsidianBacklinkService';
 import type { GlossaryEntry, PaperSkim, SelectionHighlight } from '../types/models';
 import type { ExportDocMessage } from '../types/messages';
 
-type Annotation = Pick<SelectionHighlight, 'pageNumber' | 'text' | 'color' | 'note'>;
+type Annotation = Pick<SelectionHighlight, 'pageNumber' | 'text' | 'color' | 'note'> & { paragraphId?: string };
 interface Extras {
+  pdfUri?: string;
+  includeBacklinks?: boolean;
+  backlinkScheme?: string;
   includeMetadataAndSkim?: boolean;
   metadata?: {
     title?: string;
@@ -28,7 +32,14 @@ export interface PaperExportInput extends Extras {
   quoteOriginal?: boolean;
 }
 
-function annotationsByPage(records: readonly Annotation[] = []) {
+function backlink(input: Extras, pageNumber: number, paragraphId?: string) {
+  const { pdfUri } = input;
+  if (!input.includeBacklinks || !pdfUri || !isLocalPdfUri(pdfUri)) return '';
+  return ` [↩ 第 ${pageNumber} 页](${buildPaperBacklinkUrl({ pdfUri, pageNumber, paragraphId, scheme: input.backlinkScheme })})`;
+}
+
+function annotationsByPage(input: Extras) {
+  const records = input.highlights ?? [];
   const groups = new Map<number, string[]>();
   let count = 0;
   for (const record of records) {
@@ -38,6 +49,7 @@ function annotationsByPage(records: readonly Annotation[] = []) {
     const lines = groups.get(record.pageNumber) ?? [];
     if (text) lines.push(record.color === 'none' ? text : `==${text}==`);
     if (note) lines.push(`> 想法：${note.replace(/\r?\n/g, '\n> ')}`);
+    lines[lines.length - 1] += backlink(input, record.pageNumber, record.paragraphId);
     groups.set(record.pageNumber, lines);
     count++;
   }
@@ -61,7 +73,7 @@ function render(input: Extras, pages: Map<number, string[]>) {
     }
   }
   for (const [page, lines] of [...pages].sort(([a], [b]) => a - b)) {
-    blocks.push(`## 第 ${page} 页`, lines.join('\n\n'));
+    blocks.push(`## 第 ${page} 页` + backlink(input, page), lines.join('\n\n'));
   }
   if (input.includeGlossary && input.matchedGlossary?.length) {
     blocks.push('## 学术术语表', input.matchedGlossary.map(term => `- **${term.source}**：${term.target}`).join('\n'));
@@ -93,7 +105,7 @@ export function compilePaperMarkdown(input: PaperExportInput) {
     exportedParagraphCount++;
   }
   if (input.includeHighlights) {
-    for (const [page, notes] of annotationsByPage(input.highlights).pages) {
+    for (const [page, notes] of annotationsByPage(input).pages) {
       pages.get(page)?.push('### 划线与想法', ...notes);
     }
   }
@@ -104,7 +116,7 @@ export function compilePaperMarkdown(input: PaperExportInput) {
 }
 
 export function compileHighlightsOnlyMarkdown(input: Extras) {
-  const { pages, count } = annotationsByPage(input.highlights);
+  const { pages, count } = annotationsByPage(input);
   return { markdown: render(input, pages), count, isEmpty: count === 0 };
 }
 

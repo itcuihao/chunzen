@@ -1,6 +1,7 @@
 import { FunctionComponent, useEffect, useRef, useState } from 'react';
 import { useStore, EngineConfigFields, EngineTestResult } from '../store';
-import { postMessage } from '../vscode';
+import type { ExtToPanelMessage } from '../../../types/messages';
+import { onMessage, postMessage } from '../vscode';
 import {
   ArrowDown,
   ArrowUp,
@@ -17,6 +18,7 @@ import {
   Info,
   Languages,
   Network,
+  Loader2,
   Palette,
   Play,
   Settings,
@@ -47,6 +49,36 @@ export const SettingsTab: FunctionComponent = () => {
     </div>
   );
 };
+
+function OllamaPicker({ select }: { select: (model: string, baseUrl: string) => void }) {
+  const { t } = useI18n();
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<Extract<ExtToPanelMessage, { type: 'ollama-detect-result' }>>();
+  useEffect(() => onMessage(msg => {
+    if (msg.type === 'ollama-detect-result') {
+      setPending(false);
+      setResult(msg);
+    }
+  }), []);
+  return <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-secondary/20 p-2 text-[11px]">
+    <button type="button" disabled={pending} className="inline-flex items-center gap-1 text-editor-fg" onClick={() => {
+      setPending(true);
+      setResult(undefined);
+      postMessage({ type: 'ollama-detect' });
+    }}>
+      {pending ? <Loader2 size={13} className="animate-spin" /> : <Network size={13} />}{t('ollama.detect')}
+    </button>
+    {result && <>
+      <span role="status" className="text-secondary-foreground/75">
+        {t(!result.ok ? 'ollama.failed' : result.models.length ? 'ollama.choose' : 'ollama.empty')}
+      </span>
+      {result.models.map(model => <button type="button" key={model} onClick={() => select(model, result.openaiBaseUrl)}
+        className="rounded-md border border-border bg-editor-bg px-2 py-1 text-editor-fg break-all hover:bg-accent hover:text-white">
+        {model}
+      </button>)}
+    </>}
+  </div>;
+}
 
 // ── Engine config field definitions (non-OpenAI engines; OpenAI uses OpenAiProfilesForm) ──
 
@@ -131,7 +163,7 @@ const LanguageSettings: FunctionComponent = () => {
 
   return (
     <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
-      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-card">
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-editor-bg">
         <div className="flex items-center gap-2">
           <Languages className="w-4 h-4 text-accent" />
           <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
@@ -154,7 +186,7 @@ const LanguageSettings: FunctionComponent = () => {
             value={uiLanguage}
             disabled={!!pendingUiLanguageRequestId}
             onChange={(e) => requestUiLanguageSwitch(e.target.value)}
-            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {UI_LANGUAGE_OPTIONS.map((code) => (
               <option key={code} value={code}>
@@ -189,7 +221,7 @@ const LanguageSettings: FunctionComponent = () => {
             value={pendingTargetLanguage ?? targetLanguage}
             disabled={!!pendingLanguageRequestId}
             onChange={(e) => requestTargetLanguageSwitch(e.target.value)}
-            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {TARGET_LANGUAGES.map((def) => (
               <option key={def.code} value={def.code}>{def.label}</option>
@@ -300,7 +332,7 @@ const EngineSettings: FunctionComponent = () => {
 
   return (
     <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
-      <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-card">
+      <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-editor-bg">
         <Sparkles className="w-4 h-4 text-accent animate-pulse" />
         <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
           {t('settings.engines.section')}
@@ -345,7 +377,7 @@ const EngineSettings: FunctionComponent = () => {
                 onDragOver={(e) => handleDragOver(e, i)}
                 onDrop={() => handleDrop(i)}
                 onDragEnd={handleDragEnd}
-                className={`rounded-lg border bg-card/10 overflow-hidden transition-all duration-200 ${
+                className={`rounded-lg border bg-editor-bg/10 overflow-hidden transition-all duration-200 ${
                   isExpanded
                     ? 'border-accent/40 shadow-sm ring-1 ring-accent/10'
                     : 'border-border hover:border-border/80'
@@ -430,6 +462,7 @@ const EngineSettings: FunctionComponent = () => {
                 {isExpanded &&
                   (name === 'openai' ? (
                     <OpenAiProfilesForm
+                      OllamaPicker={OllamaPicker}
                       config={engineConfigs[name] || {}}
                       onSave={(config) => handleSave(name, config)}
                       onTest={(config) => handleTest(name, config)}
@@ -540,7 +573,7 @@ const EngineConfigForm: FunctionComponent<EngineConfigFormProps> = ({
   };
 
   return (
-    <div className="p-4 border-t border-border bg-card/5 flex flex-col gap-3.5 animate-in slide-in-from-top-1 duration-150">
+    <div className="p-4 border-t border-border bg-editor-bg/5 flex flex-col gap-3.5 animate-in slide-in-from-top-1 duration-150">
       {engineName === 'custom' && (
         <div className="text-[10px] text-secondary-foreground/75 bg-secondary/20 p-2.5 rounded border border-border/40 leading-relaxed flex flex-col gap-1 font-sans">
           <div className="font-bold text-accent">{t('settings.customExample.title')}</div>
@@ -584,7 +617,7 @@ const EngineConfigForm: FunctionComponent<EngineConfigFormProps> = ({
             />
           ) : field.type === 'textarea' ? (
             <textarea
-              className="w-full px-3 py-2 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono resize-y min-h-[50px] leading-relaxed"
+              className="w-full px-3 py-2 text-xs rounded border border-border bg-editor-bg placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono resize-y min-h-[50px] leading-relaxed"
               placeholder={fieldPlaceholder(field, t)}
               value={String(valueOf(field.key) ?? '')}
               onChange={(e) => handleChange(field.key, e.target.value)}
@@ -594,7 +627,7 @@ const EngineConfigForm: FunctionComponent<EngineConfigFormProps> = ({
             <div className="relative flex items-center">
               <input
                 type={showPasswords[field.key] ? 'text' : 'password'}
-                className="w-full pl-3 pr-9 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
+                className="w-full pl-3 pr-9 py-1.5 text-xs rounded border border-border bg-editor-bg placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
                 placeholder={fieldPlaceholder(field, t)}
                 value={String(valueOf(field.key) ?? '')}
                 onChange={(e) => handleChange(field.key, e.target.value)}
@@ -616,7 +649,7 @@ const EngineConfigForm: FunctionComponent<EngineConfigFormProps> = ({
           ) : (
             <input
               type="text"
-              className="w-full px-3 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
+              className="w-full px-3 py-1.5 text-xs rounded border border-border bg-editor-bg placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
               placeholder={fieldPlaceholder(field, t)}
               value={String(valueOf(field.key) ?? '')}
               onChange={(e) => handleChange(field.key, e.target.value)}
@@ -729,7 +762,7 @@ const AppearanceSettings: FunctionComponent = () => {
 
   return (
     <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
-      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-card">
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-editor-bg">
         <div className="flex items-center gap-2">
           <Palette className="w-4 h-4 text-accent" />
           <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
@@ -755,7 +788,7 @@ const AppearanceSettings: FunctionComponent = () => {
             {t('settings.appearance.defaultTab')}
           </label>
           <select
-            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent"
+            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent"
             value={sidePanelDefaultTab}
             onChange={(e) => handleDefaultTabChange(e.target.value as 'journal' | 'translation')}
           >
@@ -769,7 +802,7 @@ const AppearanceSettings: FunctionComponent = () => {
             {t('settings.appearance.theme')}
           </label>
           <select
-            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent"
+            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent"
             value={layoutConfig?.theme ?? 'auto'}
             onChange={(e) => updateLayoutField('theme', e.target.value as 'auto' | 'dark' | 'light')}
           >
@@ -784,7 +817,7 @@ const AppearanceSettings: FunctionComponent = () => {
             {t('settings.appearance.renderScale')}
           </label>
           <select
-            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent"
+            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent"
             value={layoutConfig?.renderScale ?? 'auto'}
             onChange={(e) =>
               updateLayoutField('renderScale', e.target.value as 'auto' | 'balanced' | 'high')
@@ -801,7 +834,7 @@ const AppearanceSettings: FunctionComponent = () => {
             {t('settings.appearance.hoverStyle')}
           </label>
           <select
-            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-background text-foreground outline-none focus:border-accent"
+            className="w-full px-3 py-1.5 text-xs rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent"
             value={layoutConfig?.hoverHighlightStyle ?? 'overlay'}
             onChange={(e) =>
               updateLayoutField('hoverHighlightStyle', e.target.value as 'overlay' | 'bar')
@@ -857,7 +890,7 @@ const JournalSourceSettings: FunctionComponent = () => {
 
   return (
     <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
-      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-card">
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-editor-bg">
         <div className="flex items-center gap-2">
           <Network className="w-4 h-4 text-purple-400" />
           <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
@@ -884,7 +917,7 @@ const JournalSourceSettings: FunctionComponent = () => {
             </label>
             <div className="relative">
               <select
-                className="w-full px-3 py-2 text-xs rounded-md border border-border bg-background text-foreground outline-none focus:border-accent/60 appearance-none cursor-pointer pr-9"
+                className="w-full px-3 py-2 text-xs rounded-md border border-border bg-editor-bg text-foreground outline-none focus:border-accent/60 appearance-none cursor-pointer pr-9"
                 value={journalSource?.type || 'ablesci'}
                 onChange={handleSourceChange}
               >
@@ -939,7 +972,7 @@ const AcademicDataSettings: FunctionComponent = () => {
 
   return (
     <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
-      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-card">
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-editor-bg">
         <div className="flex items-center gap-2">
           <Database className="w-4 h-4 text-accent" />
           <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
@@ -961,7 +994,7 @@ const AcademicDataSettings: FunctionComponent = () => {
           <div className="relative flex items-center">
             <input
               type={showOpenalex ? 'text' : 'password'}
-              className="w-full pl-3 pr-9 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
+              className="w-full pl-3 pr-9 py-1.5 text-xs rounded border border-border bg-editor-bg placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
               placeholder={t('settings.academic.openalex.placeholder')}
               value={openalexKey}
               onChange={(e) => { setOpenalexKey(e.target.value); setDirty(true); setSaved(false); }}
@@ -998,7 +1031,7 @@ const AcademicDataSettings: FunctionComponent = () => {
           <div className="relative flex items-center">
             <input
               type={showSemanticScholar ? 'text' : 'password'}
-              className="w-full pl-3 pr-9 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
+              className="w-full pl-3 pr-9 py-1.5 text-xs rounded border border-border bg-editor-bg placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
               placeholder={t('settings.academic.semanticScholar.placeholder')}
               value={semanticScholarKey}
               onChange={(e) => { setSemanticScholarKey(e.target.value); setDirty(true); setSaved(false); }}
@@ -1114,7 +1147,7 @@ const AdvancedLayoutModelSettings: FunctionComponent = () => {
 
   return (
     <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
-      <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-card">
+      <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-editor-bg">
         <Bot className="w-4 h-4 text-accent" />
         <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
           {t('settings.layoutModel.section')}
@@ -1139,7 +1172,7 @@ const AdvancedLayoutModelSettings: FunctionComponent = () => {
               </label>
               <input
                 type="text"
-                className="w-full px-3 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
+                className="w-full px-3 py-1.5 text-xs rounded border border-border bg-editor-bg placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
                 placeholder={defaultEndpoint}
                 value={modelEndpoint}
                 onChange={(e) => {
@@ -1159,7 +1192,7 @@ const AdvancedLayoutModelSettings: FunctionComponent = () => {
                 min={500}
                 max={20000}
                 step={100}
-                className="w-full px-3 py-1.5 text-xs rounded border border-border bg-background placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
+                className="w-full px-3 py-1.5 text-xs rounded border border-border bg-editor-bg placeholder-secondary-foreground/40 text-foreground outline-none focus:border-accent font-mono"
                 value={timeoutMs}
                 onChange={(e) => {
                   setTimeoutMs(e.target.value);
@@ -1225,7 +1258,7 @@ const GeneralSettings: FunctionComponent = () => {
 
   return (
     <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
-      <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-card">
+      <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-editor-bg">
         <Settings className="w-4 h-4 text-secondary-foreground/80" />
         <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
           {t('settings.maintenance.section')}
@@ -1265,7 +1298,7 @@ const GeneralSettings: FunctionComponent = () => {
                 (e.target as HTMLInputElement).blur();
               }
             }}
-            className="w-24 px-2.5 py-1 text-right text-xs font-mono font-bold rounded border border-border bg-background text-foreground outline-none focus:border-accent"
+            className="w-24 px-2.5 py-1 text-right text-xs font-mono font-bold rounded border border-border bg-editor-bg text-foreground outline-none focus:border-accent"
           />
         </div>
 
@@ -1306,7 +1339,7 @@ const BuildInfo: FunctionComponent = () => {
   const { t } = useI18n();
   return (
     <section className="glass-panel rounded-lg overflow-hidden border border-border shadow-sm">
-      <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-card">
+      <div className="flex items-center gap-2 px-3.5 py-2 border-b border-border bg-editor-bg">
         <Info className="w-4 h-4 text-secondary-foreground/80" />
         <span className="text-[11px] font-semibold tracking-wider text-secondary-foreground uppercase">
           {t('settings.buildInfo.section')}

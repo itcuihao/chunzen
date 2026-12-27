@@ -1,3 +1,5 @@
+import { parsePaperBacklinkQuery } from './services/obsidianBacklinkService';
+import { createTranslator } from './webviews/sidePanel/i18n/dictionary';
 import { initTelemetry, track, disposeTelemetry } from './telemetry';
 import * as vscode from 'vscode';
 import * as path from 'path';
@@ -128,18 +130,13 @@ export async function activate(context: vscode.ExtensionContext) {
     pdfProvider.syncHighlightsToViewer(uri, highlights);
   };
 
-  context.subscriptions.push(
-    vscode.window.registerCustomEditorProvider(
-      PdfEditorProvider.viewType,
-      pdfProvider,
-      {
-        webviewOptions: {
-          retainContextWhenHidden: true
-        },
-        supportsMultipleEditorsPerDocument: false
-      }
-    )
-  );
+  // Keep existing PDF associations while sharing one provider with backlink opens.
+  for (const viewType of [PdfEditorProvider.viewType, 'chunzen.pdfEditor']) {
+    context.subscriptions.push(vscode.window.registerCustomEditorProvider(viewType, pdfProvider, {
+      webviewOptions: { retainContextWhenHidden: true },
+      supportsMultipleEditorsPerDocument: false
+    }));
+  }
 
   // 配置变更时，双向热同步到已打开的 PDF webview 与右侧设置面板
   context.subscriptions.push(
@@ -194,6 +191,22 @@ export async function activate(context: vscode.ExtensionContext) {
       statusBarItem.tooltip = '点击打开春蝉译文面板（或选择 PDF 阅读）';
     }
   };
+  context.subscriptions.push(vscode.window.registerUriHandler({
+    async handleUri(link) {
+      if (link.path !== '/open') return;
+      const target = parsePaperBacklinkQuery(link.query);
+      if (!target) return;
+      try {
+        const uri = vscode.Uri.parse(target.pdfUri, true);
+        if (!pdfProvider.revealOpenPdf(uri)) {
+          await vscode.commands.executeCommand('vscode.openWith', uri, 'chunzen.pdfEditor');
+        }
+        pdfProvider.jumpWhenReady(uri, target.pageNumber);
+      } catch {
+        vscode.window.showWarningMessage(createTranslator(configService.getResolvedUiLanguage())('backlink.failed'));
+      }
+    }
+  }));
   pdfProvider.onActivePdfChanged = updateStatusBar;
   updateStatusBar();
   statusBarItem.show();

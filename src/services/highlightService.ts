@@ -1,5 +1,6 @@
-import * as vscode from 'vscode';
-import { SelectionHighlight } from '../types/models';
+import type * as vscode from 'vscode';
+import { mergeHighlights } from './sidecarService';
+import type { SelectionHighlight } from '../types/models';
 import {
   backfillFingerprint,
   deleteHighlight,
@@ -19,7 +20,11 @@ export class HighlightService {
   private cache: SelectionHighlight[] | null = null;
   private saveQueue: Promise<void> = Promise.resolve();
 
-  constructor(private context: vscode.ExtensionContext) {}
+  private readonly context: vscode.ExtensionContext;
+
+  constructor(context: vscode.ExtensionContext) {
+    this.context = context;
+  }
 
   private ensureLoaded(): SelectionHighlight[] {
     if (this.cache === null) {
@@ -59,6 +64,17 @@ export class HighlightService {
     return result.saved;
   }
 
+  async importForPdf(pdfUri: string, pdfFingerprint: string | undefined, incoming: SelectionHighlight[]) {
+    const all = this.ensureLoaded();
+    const others = filterOutHighlightsForPdf(all, pdfFingerprint, pdfUri);
+    if (others.length === all.length && matchHighlights(all, pdfFingerprint, pdfUri).length) {
+      throw new Error('Ambiguous PDF identity');
+    }
+    const merged = mergeHighlights(matchHighlights(all, pdfFingerprint, pdfUri), incoming)
+      .map(h => ({ ...h, pdfUri, pdfFingerprint: pdfFingerprint ?? h.pdfFingerprint }));
+    await this.save([...others, ...merged]);
+  }
+
   updateNote(id: string, note: string, pdfUri?: string, pdfFingerprint?: string): void {
     const { items, changed } = updateHighlightNote(this.ensureLoaded(), id, note, pdfUri, pdfFingerprint);
     if (!changed) return;
@@ -84,17 +100,14 @@ export class HighlightService {
     this.save(filtered);
   }
 
-  private save(highlights: SelectionHighlight[]): void {
+  private save(highlights: SelectionHighlight[]): Promise<void> {
     const snapshot = [...highlights];
     this.cache = snapshot;
-    const toPersist = [...snapshot];
-    const run = async () => {
-      try {
-        await this.context.globalState.update(HIGHLIGHTS_KEY, toPersist);
-      } catch (err) {
-        console.warn('[ChunZen] 保存高亮失败:', err);
-      }
-    };
-    this.saveQueue = this.saveQueue.then(run, run);
+    const saved = this.saveQueue.then(() => this.context.globalState.update(HIGHLIGHTS_KEY, snapshot));
+    this.saveQueue = saved.catch(err => {
+      if (this.cache === snapshot) this.cache = null;
+      console.warn('[ChunZen] 保存高亮失败:', err);
+    });
+    return saved;
   }
 }

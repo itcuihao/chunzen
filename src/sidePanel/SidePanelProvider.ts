@@ -1,4 +1,9 @@
-import { stat, readFile, writeFile, mkdir, rename } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
+import { buildAiHandoffPrompt } from '../services/aiHandoffService';
+import { detectLocalOllama } from '../services/ollamaService';
+import { buildSidecarPath, parseSidecar, serializeSidecar } from '../services/sidecarService';
+import { pingZoteroLocal, saveItemToZotero } from '../services/zoteroBridgeService';
+import { open, lstat, unlink, stat, readFile, writeFile, mkdir, rename } from 'fs/promises';
 import * as path from 'path';
 import { MAX_RETRACTION_CSV_BYTES, RetractionWatchService, buildRetractionWatchIndexFromCsv, type RetractionIndexSnapshot } from '../services/retractionWatchService';
 import { TopicTrackerService } from '../services/topicTrackerService';
@@ -13,6 +18,7 @@ import {
   hasTriageState,
   type ExtToPanelMessage,
   type PanelToExtMessage,
+  type PaperActionMessage,
   type TopicSearchResultMessage,
   type TranslateParagraphMessage,
   type SyncPageTranslationMessage
@@ -1276,6 +1282,94 @@ export class SidePanelProvider {
     });
   }
 
+  private async syncSidecar(uri: string, session: DocumentSession, exporting: boolean) {
+    const pdf = vscode.Uri.parse(uri);
+    if (pdf.scheme !== 'file' || pdf.authority || !session.triageIdentityResolved) throw new Error('Invalid PDF');
+    const pdfFingerprint = session.fingerprint;
+    const pdfName = path.basename(pdf.fsPath);
+    const file = buildSidecarPath(pdf.fsPath, pdfFingerprint);
+    const dir = path.dirname(file);
+    if (exporting) await mkdir(dir, { recursive: true, mode: 0o700 });
+    if (!(await lstat(dir)).isDirectory()) throw new Error('Invalid sidecar directory');
+    const limit = 16 * 1024 * 1024;
+    if (exporting) {
+      const raw = serializeSidecar({
+        version: 1, pdfName, pdfFingerprint, updatedAt: Date.now(),
+        highlights: this.highlightService.getForPdf(uri, pdfFingerprint),
+        triage: session.triageRecord ?? undefined
+      });
+      if (Buffer.byteLength(raw) > limit) throw new Error('Sidecar too large');
+      const tmp = file + '.' + randomUUID() + '.tmp';
+      const handle = await open(tmp, 'wx', 0o600);
+      try {
+        try {
+          await handle.writeFile(raw);
+        } finally {
+          await handle.close();
+        }
+        await rename(tmp, file);
+      } catch (error) {
+        await unlink(tmp).catch(() => undefined);
+        throw error;
+      }
+      return;
+    }
+    const info = await lstat(file);
+    if (!info.isFile() || info.size > limit) throw new Error('Invalid sidecar file');
+    const data = parseSidecar(await readFile(file, 'utf8'));
+    if (data.pdfFingerprint !== pdfFingerprint || (!pdfFingerprint && data.pdfName !== pdfName)
+      || this.sessionStore.get(uri) !== session || session.fingerprint !== pdfFingerprint) throw new Error('PDF mismatch');
+    await this.highlightService.importForPdf(uri, pdfFingerprint, data.highlights);
+    this.syncHighlights(uri);
+  }
+
+  private async handlePaperAction(msg: PaperActionMessage) {
+    const t = createTranslator(this.configService.getResolvedUiLanguage());
+    const uri = this.sessionStore.getActivePdf();
+    const session = uri && this.sessionStore.get(uri);
+    if (!uri || uri !== msg.pdfUri || !session) {
+      vscode.window.showWarningMessage(t('export.noPdf'));
+      return;
+    }
+    const sidecar = msg.type === 'sidecar-export' || msg.type === 'sidecar-import';
+    try {
+      if (sidecar) {
+        await this.syncSidecar(uri, session, msg.type === 'sidecar-export');
+        vscode.window.showInformationMessage(t(msg.type === 'sidecar-export' ? 'sidecar.exported' : 'sidecar.imported'));
+        return;
+      }
+      const pdf = vscode.Uri.parse(uri);
+      const paper = session.lastCitationState?.paper;
+      const journal = session.lastJournalInfo;
+      const title = paper?.title || session.citationQuery?.title || path.basename(pdf.path).replace(/\.pdf$/i, '');
+      const doi = paper?.doi ?? journal?.doi ?? session.citationQuery?.doi;
+      if (msg.type === 'zotero-save-current') {
+        const result = await saveItemToZotero({
+          title, doi, authors: paper?.authors ?? [...new Set([journal?.firstAuthor, journal?.lastAuthor].filter((a): a is string => !!a))],
+          year: paper?.year ?? journal?.publishYear, journal: journal?.name ?? paper?.venue,
+          abstract: paper?.abstract, url: paper?.landingUrl
+        });
+        if (result.ok) vscode.window.showInformationMessage(t('zotero.saved'));
+        else vscode.window.showWarningMessage(t(result.status ? 'zotero.failed' : 'zotero.offline'));
+        return;
+      }
+      const content = buildAiHandoffPrompt({
+        title, doi, pdfPath: pdf.scheme === 'file' && !pdf.authority ? pdf.fsPath : undefined,
+        pageNumber: session.lastPageText?.pageNumber,
+        highlights: this.highlightService.getForPdf(uri, session.fingerprint),
+        skimSummary: session.triageRecord?.skims[this.targetLanguage]
+      });
+      if (msg.type === 'ai-handoff-copy') {
+        await vscode.env.clipboard.writeText(content);
+        vscode.window.showInformationMessage(t('handoff.copied'));
+      } else {
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: 'markdown', content }));
+      }
+    } catch {
+      vscode.window.showWarningMessage(t(sidecar ? 'sidecar.failed' : msg.type === 'zotero-save-current' ? 'zotero.failed' : 'handoff.failed'));
+    }
+  }
+
   private async handleMessage(msg: PanelToExtMessage): Promise<void> {
     switch (msg.type) {
       case 'toggle-panel-fullscreen':
@@ -1523,6 +1617,22 @@ export class SidePanelProvider {
         this.glossaryService.restoreDefaults();
         this.syncGlossary();
         vscode.window.showInformationMessage('已成功恢复默认学术常用术语库');
+        break;
+      case 'ollama-detect':
+        this.postMessage({ type: 'ollama-detect-result', ...await detectLocalOllama() });
+        break;
+      case 'zotero-ping': {
+        const t = createTranslator(this.configService.getResolvedUiLanguage());
+        if ((await pingZoteroLocal()).ok) vscode.window.showInformationMessage(t('zotero.online'));
+        else vscode.window.showWarningMessage(t('zotero.offline'));
+        break;
+      }
+      case 'sidecar-export':
+      case 'sidecar-import':
+      case 'ai-handoff-copy':
+      case 'ai-handoff-open':
+      case 'zotero-save-current':
+        await this.handlePaperAction(msg);
         break;
       case 'export-translations':
         track('feature_use', { feature: 'export' });
@@ -2489,7 +2599,7 @@ export class SidePanelProvider {
       const source = notesOnly ? highlights.map(h => h.text).join('\n')
         : compiled.filter(p => p.translated || untranslatedPolicy !== 'skip').map(p => p.original).join('\n');
       const extras = {
-        ...config, highlights,
+        ...config, pdfUri: uri, backlinkScheme: vscode.env.uriScheme, highlights,
         metadata: {
           title, authors: paper?.authors ?? [journal?.firstAuthor, journal?.lastAuthor].filter((a): a is string => !!a),
           journal: journal?.name ?? paper?.venue, doi: paper?.doi ?? journal?.doi ?? session.citationQuery?.doi,
