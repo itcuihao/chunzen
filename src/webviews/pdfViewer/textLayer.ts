@@ -527,13 +527,16 @@ export function buildTextLayer(
   }));
 
   // 5b. Sidebar detection
-  // Pattern: left column = wide main text, right column = narrow sidebar (e.g. Sections TOC box).
+  // Pattern A (right): left column = wide main text, right column = narrow sidebar (e.g. Sections TOC box).
+  // Pattern B (left): left column = narrow metadata sidebar (e.g. PLOS ONE / eLife / PeerJ), right column = wide main text.
   // This can appear in both single-column and double-column pages.
   let hasSidebar = false;
+  let sidebarSide: 'none' | 'right' | 'left' = 'none';
   let sidebarGutterX = 0;
   {
     // Find items that cluster on the right side (x-center > 60% of page) and are narrow.
-    const flatItems = filteredRawLines.filter(line => line[0].y >= firstBodyY - 5).flat();
+    const bodyRawLines = filteredRawLines.filter(line => line[0].y >= firstBodyY - 5);
+    const flatItems = bodyRawLines.flat();
     const narrowRight = flatItems.filter(it => {
       const center = it.x + it.width / 2;
       return center > minX + pageWidth * 0.55 && it.width < pageWidth * 0.45;
@@ -542,8 +545,7 @@ export function buildTextLayer(
       const center = it.x + it.width / 2;
       return center < minX + pageWidth * 0.55 && it.width < pageWidth * 0.7;
     });
-    const hasSidebarHeading = filteredRawLines
-      .filter(line => line[0].y >= firstBodyY - 5)
+    const hasSidebarHeading = bodyRawLines
       .some(line => /^(sections?|contents?)$/i.test(composeLineText(line)));
 
     // In strong dual-column pages, sparse right-column lines can look like a sidebar.
@@ -557,8 +559,75 @@ export function buildTextLayer(
       const rightMinX = Math.min(...narrowRight.map(it => it.x));
       if (rightMinX - leftMaxX > GUTTER_MIN_WIDTH && (hasSidebarHeading || narrowRight.length <= narrowLeft.length * 0.55)) {
         hasSidebar = true;
+        sidebarSide = 'right';
         sidebarGutterX = (leftMaxX + rightMinX) / 2;
-        console.log('[ChunZen] Sidebar detected, gutterX:', sidebarGutterX, 'isDoubleColumn=', isDoubleColumn);
+        console.log('[ChunZen] Sidebar detected (right), gutterX:', sidebarGutterX, 'isDoubleColumn=', isDoubleColumn);
+      }
+    }
+
+    // Symmetric left-rail metadata sidebar detection (PLOS ONE, eLife, PeerJ, etc.)
+    // Scan [20%, 42%] of content width for the widest vertical gutter with ~0 crossing items.
+    if (!hasSidebar && !isDoubleColumn && _activeLayoutProfile.columnMode !== 'single' && flatItems.length >= 12) {
+      const scanItems = flatItems.filter(it => it.y < viewport.height * 0.92);
+      const scanStart = Math.floor(minX + pageWidth * 0.20);
+      const scanEnd = Math.ceil(minX + pageWidth * 0.42);
+      const maxCrossingAllowed = Math.max(0, Math.floor(scanItems.length * 0.015));
+      let bestRunStart = -1;
+      let bestRunEnd = -1;
+      let curRunStart = -1;
+      for (let gx = scanStart; gx <= scanEnd; gx += 2) {
+        let crossing = 0;
+        for (const it of scanItems) {
+          if (it.x < gx && it.x + it.width > gx) {
+            crossing++;
+            if (crossing > maxCrossingAllowed) break;
+          }
+        }
+        if (crossing <= maxCrossingAllowed) {
+          if (curRunStart < 0) curRunStart = gx;
+          if (gx - curRunStart > bestRunEnd - bestRunStart) {
+            bestRunStart = curRunStart;
+            bestRunEnd = gx;
+          }
+        } else {
+          curRunStart = -1;
+        }
+      }
+
+      if (bestRunStart >= 0 && bestRunEnd - bestRunStart >= GUTTER_MIN_WIDTH) {
+        const candidateGutter = (bestRunStart + bestRunEnd) / 2;
+        const leftRailItems = scanItems.filter(it => it.x + it.width <= candidateGutter + 1);
+        const rightMainItems = scanItems.filter(it => it.x >= candidateGutter - 1);
+        const leftChars = leftRailItems.reduce((sum, it) => sum + it.str.trim().length, 0);
+        const rightChars = rightMainItems.reduce((sum, it) => sum + it.str.trim().length, 0);
+        if (leftRailItems.length >= 4 && rightMainItems.length >= 6 && rightChars > leftChars) {
+          const leftLineYs: number[] = [];
+          const rightLineYs: number[] = [];
+          let maxRightLineWidth = 0;
+          for (const line of bodyRawLines) {
+            if (line[0].y >= viewport.height * 0.92) continue;
+            const lItems = line.filter(it => it.x + it.width <= candidateGutter + 1);
+            const rItems = line.filter(it => it.x >= candidateGutter - 1);
+            if (lItems.length > 0) leftLineYs.push(line[0].y);
+            if (rItems.length > 0) {
+              rightLineYs.push(line[0].y);
+              const rW = (rItems[rItems.length - 1].x + rItems[rItems.length - 1].width) - rItems[0].x;
+              if (rW > maxRightLineWidth) maxRightLineWidth = rW;
+            }
+          }
+          const overlappingLeftLines = leftLineYs.filter(ly => rightLineYs.some(ry => Math.abs(ly - ry) < 24)).length;
+          if (
+            leftLineYs.length >= 4 &&
+            rightLineYs.length >= 8 &&
+            maxRightLineWidth >= pageWidth * 0.45 &&
+            overlappingLeftLines >= 3
+          ) {
+            hasSidebar = true;
+            sidebarSide = 'left';
+            sidebarGutterX = candidateGutter;
+            console.log('[ChunZen] Sidebar detected (left), gutterX:', sidebarGutterX);
+          }
+        }
       }
     }
   }
@@ -568,6 +637,7 @@ export function buildTextLayer(
     : (effectiveIsDoubleColumn ? [midX] : []);
   let detectedColumnsCount = (hasSidebar || effectiveIsDoubleColumn) ? 2 : 1;
   const baselineHasSidebar = hasSidebar;
+  const baselineSidebarSide = sidebarSide;
   const baselineSidebarGutterX = sidebarGutterX;
   const baselineEffectiveGutters = [...effectiveGutters];
   const baselineDetectedColumnsCount = detectedColumnsCount;
@@ -578,6 +648,7 @@ export function buildTextLayer(
     modelHintsApplied = true;
     if (typeof hints.sidebarGutterX === 'number' && Number.isFinite(hints.sidebarGutterX)) {
       hasSidebar = true;
+      sidebarSide = hints.sidebarGutterX < minX + pageWidth * 0.42 ? 'left' : 'right';
       sidebarGutterX = hints.sidebarGutterX;
       effectiveGutters = [sidebarGutterX];
       detectedColumnsCount = Math.max(detectedColumnsCount, 2);
@@ -608,6 +679,7 @@ export function buildTextLayer(
       : computeColumnEvidenceByLines(filteredRawLines, effectiveGutters[0], pageWidth);
     if (bestSupport < minSupport || columnEvidence < 0.18) {
       hasSidebar = baselineHasSidebar;
+      sidebarSide = baselineSidebarSide;
       sidebarGutterX = baselineSidebarGutterX;
       effectiveGutters = [...baselineEffectiveGutters];
       detectedColumnsCount = baselineDetectedColumnsCount;
@@ -640,9 +712,10 @@ export function buildTextLayer(
       expandedZones.length === 0 ||
       expandedZones.some(zone => lineY >= zone.minY && lineY <= zone.maxY);
 
-    // Only allow splits and column assignments below body separator (firstBodyY - 5)
-    // and inside a validated multi-column zone when the page is mixed single/double-column.
-    if (lineY >= firstBodyY - 5 && effectiveGutters.length > 0 && inLineDoubleColumnZone && (!hasSidebar || rawLineWidth < pageWidth * 0.72)) {
+    // Only allow splits and column assignments below body separator (firstBodyY - 5),
+    // or below the top running header for asymmetric left-rail layouts (PLOS ONE / eLife).
+    const splitStartY = sidebarSide === 'left' ? Math.min(firstBodyY - 5, viewport.height * 0.12) : firstBodyY - 5;
+    if (lineY >= splitStartY && effectiveGutters.length > 0 && inLineDoubleColumnZone && (!hasSidebar || sidebarSide === 'left' || rawLineWidth < pageWidth * 0.72)) {
       // Prefer splitting around detected gutters so same-Y multi-column content doesn't get merged.
       for (let j = 0; j < line.length - 1; j++) {
         const item1 = line[j];
@@ -683,14 +756,14 @@ export function buildTextLayer(
       for (const splitIndex of sortedSplitIndices) {
         const part = line.slice(start, splitIndex + 1);
         if (part.length > 0) {
-          const partSeg = createSegment(part, lineY >= firstBodyY - 5 ? estimateColumnIndex(part, effectiveGutters, pageWidth) : 0, styles, commonObjs);
+          const partSeg = createSegment(part, lineY >= splitStartY ? estimateColumnIndex(part, effectiveGutters, pageWidth) : 0, styles, commonObjs);
           segments.push(partSeg);
         }
         start = splitIndex + 1;
       }
       const tail = line.slice(start);
       if (tail.length > 0) {
-        const tailSeg = createSegment(tail, lineY >= firstBodyY - 5 ? estimateColumnIndex(tail, effectiveGutters, pageWidth) : 0, styles, commonObjs);
+        const tailSeg = createSegment(tail, lineY >= splitStartY ? estimateColumnIndex(tail, effectiveGutters, pageWidth) : 0, styles, commonObjs);
         segments.push(tailSeg);
       }
     } else {
@@ -703,14 +776,22 @@ export function buildTextLayer(
       const lineCenter = (lineLeft + lineRight) / 2;
 
       let colIndex = -1;
-      if (lineY >= firstBodyY - 5) {
+      if (lineY >= splitStartY) {
         if (hasSidebar) {
-          // Sidebar layout: assign by x-position relative to detected gutter.
-          // Only assign to col 1 if the line is to the right of the gutter and narrow.
-          if (lineLeft >= sidebarGutterX - 5 && lineWidth < pageWidth * 0.45) {
-            colIndex = 1; // Sidebar (right)
-          } else if (lineRight <= sidebarGutterX + 5 || lineWidth >= pageWidth * 0.65) {
-            colIndex = 0; // Main text (left) or full-width
+          if (sidebarSide === 'left') {
+            if (lineRight <= sidebarGutterX + 5 && lineWidth < pageWidth * 0.42) {
+              colIndex = 0; // Sidebar (left)
+            } else if (lineLeft >= sidebarGutterX - 5) {
+              colIndex = 1; // Main text (right)
+            }
+          } else {
+            // Sidebar layout (right): assign by x-position relative to detected gutter.
+            // Only assign to col 1 if the line is to the right of the gutter and narrow.
+            if (lineLeft >= sidebarGutterX - 5 && lineWidth < pageWidth * 0.45) {
+              colIndex = 1; // Sidebar (right)
+            } else if (lineRight <= sidebarGutterX + 5 || lineWidth >= pageWidth * 0.65) {
+              colIndex = 0; // Main text (left) or full-width
+            }
           }
           // lineWidth between 0.45 and 0.65 of pageWidth stays colIndex = -1 (full-width)
         } else if (effectiveIsDoubleColumn) {
@@ -749,14 +830,17 @@ export function buildTextLayer(
     segments,
     effectiveRules,
     hasSidebar,
-    detectedColumnsCount
+    detectedColumnsCount,
+    sidebarSide
   );
 
   // 7. Dehyphenate segments in-place
   for (let i = 0; i < orderedSegments.length - 1; i++) {
     const current = orderedSegments[i];
     const next = orderedSegments[i + 1];
-    if (current.columnIndex === next.columnIndex && current.str.endsWith('-') && current.str.length > 1) {
+    // 表格末列的独立 "-" 不是断词，不能把下一行的 Table 移进单元格。
+    if (current.columnIndex === next.columnIndex && current.flowBand === next.flowBand &&
+        /[\p{L}\d]-$/u.test(current.str) && !isFigureCaptionSegment(next)) {
       const firstWordMatch = next.str.match(/^([a-zA-Z0-9]+)/);
       if (firstWordMatch) {
         const firstWord = firstWordMatch[1];
@@ -997,7 +1081,8 @@ export function buildTextLayer(
             hasSidebar,
             sidebarGutterX,
             effectiveGutters,
-            firstBodyY
+            firstBodyY,
+            sidebarSide
           );
           mergedLogicalParas.push(para);
         }
@@ -1027,7 +1112,8 @@ export function buildTextLayer(
               hasSidebar,
               sidebarGutterX,
               effectiveGutters,
-              firstBodyY
+              firstBodyY,
+              sidebarSide
             );
             mergedLogicalParas.push(para);
           }
@@ -1310,7 +1396,7 @@ export function buildTextLayer(
     if (!para.items.length) continue;
 
     const { x, y, width, height, fontSize } = computeParagraphMetrics(para.items);
-    const skipReason = shouldSkipParagraphForTranslation(para, viewport.width, viewport.height, firstBodyY, hasSidebar);
+    const skipReason = shouldSkipParagraphForTranslation(para, viewport.width, viewport.height, firstBodyY, hasSidebar, sidebarSide);
     const shouldSkip = skipReason !== null;
 
     const isBold = isParagraphBold(para, styles, commonObjs);
@@ -2390,11 +2476,12 @@ function orderSegmentsWithHorizontalBarriers(
   segments: LineSegment[],
   rules: HorizontalRule[],
   hasSidebar: boolean,
-  detectedColumnsCount: number
+  detectedColumnsCount: number,
+  sidebarSide: 'none' | 'right' | 'left' = 'right'
 ): LineSegment[] {
   if (segments.length === 0) return [];
   if (rules.length === 0) {
-    const orderedSingleBand = orderSegmentBand(segments, hasSidebar, detectedColumnsCount);
+    const orderedSingleBand = orderSegmentBand(segments, hasSidebar, detectedColumnsCount, sidebarSide);
     for (const seg of orderedSingleBand) seg.flowBand = 0;
     return orderedSingleBand;
   }
@@ -2419,7 +2506,7 @@ function orderSegmentsWithHorizontalBarriers(
   const ordered: LineSegment[] = [];
   for (let bandIndex = 0; bandIndex < bands.length; bandIndex++) {
     const band = bands[bandIndex];
-    const bandOrdered = orderSegmentBand(band, hasSidebar, detectedColumnsCount);
+    const bandOrdered = orderSegmentBand(band, hasSidebar, detectedColumnsCount, sidebarSide);
     for (const seg of bandOrdered) {
       seg.flowBand = bandIndex;
       ordered.push(seg);
@@ -2431,10 +2518,11 @@ function orderSegmentsWithHorizontalBarriers(
 function orderSegmentBand(
   segments: LineSegment[],
   hasSidebar: boolean,
-  detectedColumnsCount: number
+  detectedColumnsCount: number,
+  sidebarSide: 'none' | 'right' | 'left' = 'right'
 ): LineSegment[] {
   if (hasSidebar) {
-    // Sidebar layout: full-width items in Y-order, then left col in Y-order, then right sidebar in Y-order.
+    // Sidebar layout: full-width items in Y-order, then main narrative column in Y-order, then sidebar in Y-order.
     // This keeps the main narrative in one column and avoids TOC/sidebar text mixing into body paragraphs.
     const fullSegs: LineSegment[] = [];
     const leftSegs: LineSegment[] = [];
@@ -2447,10 +2535,12 @@ function orderSegmentBand(
     fullSegs.sort((a, b) => a.y - b.y);
     leftSegs.sort((a, b) => a.y - b.y);
     rightSegs.sort((a, b) => a.y - b.y);
-    const firstLeftY = leftSegs.length > 0 ? leftSegs[0].y : Infinity;
-    const headerFullSegs = fullSegs.filter(s => s.y < firstLeftY);
-    const footerFullSegs = fullSegs.filter(s => s.y >= firstLeftY);
-    return [...headerFullSegs, ...leftSegs, ...footerFullSegs, ...rightSegs];
+    const mainSegs = sidebarSide === 'left' ? rightSegs : leftSegs;
+    const sideSegs = sidebarSide === 'left' ? leftSegs : rightSegs;
+    const firstMainY = mainSegs.length > 0 ? mainSegs[0].y : Infinity;
+    const headerFullSegs = fullSegs.filter(s => s.y < firstMainY);
+    const footerFullSegs = fullSegs.filter(s => s.y >= firstMainY);
+    return [...headerFullSegs, ...mainSegs, ...footerFullSegs, ...sideSegs];
   }
 
   if (detectedColumnsCount <= 1) {
@@ -3361,7 +3451,8 @@ function assignLayoutToParagraph(
   hasSidebar: boolean,
   sidebarGutterX: number,
   effectiveGutters: number[],
-  firstBodyY: number
+  firstBodyY: number,
+  sidebarSide: 'none' | 'right' | 'left' = 'right'
 ) {
   if (para.items.length === 0) return;
 
@@ -3378,10 +3469,18 @@ function assignLayoutToParagraph(
   // Only assign columns below body separator
   if (avgY >= firstBodyY - 5) {
     if (hasSidebar) {
-      if (minParaX >= sidebarGutterX - 5 && paraWidth < pageWidth * 0.45) {
-        colIndex = 1;
-      } else if (maxParaX <= sidebarGutterX + 5 || paraWidth >= pageWidth * 0.65) {
-        colIndex = 0;
+      if (sidebarSide === 'left') {
+        if (maxParaX <= sidebarGutterX + 5 && paraWidth < pageWidth * 0.42) {
+          colIndex = 0;
+        } else if (minParaX >= sidebarGutterX - 5) {
+          colIndex = 1;
+        }
+      } else {
+        if (minParaX >= sidebarGutterX - 5 && paraWidth < pageWidth * 0.45) {
+          colIndex = 1;
+        } else if (maxParaX <= sidebarGutterX + 5 || paraWidth >= pageWidth * 0.65) {
+          colIndex = 0;
+        }
       }
     } else if (isDoubleColumn) {
       const inDoubleColumnZone = expandedZones.some(zone => avgY >= zone.minY && avgY <= zone.maxY);
@@ -3402,12 +3501,17 @@ function shouldSkipParagraphForTranslation(
   viewportWidth: number,
   viewportHeight: number,
   firstBodyY: number,
-  hasSidebar: boolean
+  hasSidebar: boolean,
+  sidebarSide: 'none' | 'right' | 'left' = 'right'
 ): ParagraphSkipReason | null {
   const text = para.text.trim();
   if (!text) return 'empty';
 
-  // 0. DOI/ISSN Exception: If it contains a DOI or ISSN, KEEP it (never skip).
+  // 0a. Left/Right metadata sidebar column (skipped even if Citation block contains a DOI)
+  const sidebarColIndex = sidebarSide === 'left' ? 0 : 1;
+  if (hasSidebar && para.columnIndex === sidebarColIndex) return 'sidebar-column';
+
+  // 0b. DOI/ISSN Exception: If it contains a DOI or ISSN, KEEP it (never skip).
   if (/\b10\.\d{4,9}\//.test(text) || /\b\d{4}-\d{3}[\dX]\b/.test(text)) {
     return null;
   }
@@ -3432,8 +3536,7 @@ function shouldSkipParagraphForTranslation(
     !lowerText.includes('downloaded from');
   if (nearTopBodyProse) return null;
 
-  // 1. Sidebar / TOC
-  if (hasSidebar && para.columnIndex === 1) return 'sidebar-column';
+  // 1. Sidebar / TOC (handled above at step 0a with sidebarSide awareness)
 
   // 2. Authors/Headers/Formulas blockType
   if (para.blockType === 'authors' || para.blockType === 'header') return 'header-or-authors';
