@@ -788,6 +788,7 @@ html body.theme-white {
 }
 
 #toolbar .view-mode-switch button {
+  position: relative;
   width: auto;
   height: 22px;
   padding: 0 8px;
@@ -798,6 +799,31 @@ html body.theme-white {
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+#toolbar .view-mode-switch button[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--text);
+  color: var(--toolbar-bg);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 1200;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  transition: opacity 75ms ease-out;
+}
+
+#toolbar .view-mode-switch button[data-tooltip]:hover::after,
+#toolbar .view-mode-switch button[data-tooltip]:focus-visible::after {
+  opacity: 1;
 }
 
 #toolbar .view-mode-switch button:hover {
@@ -896,6 +922,39 @@ html body.theme-white .reflow-sheet {
   background: #ffffff;
   border-color: #e5e7eb;
   color: var(--text);
+}
+
+.reflow-fidelity-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: -6px 0 14px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(180, 83, 9, 0.28);
+  background: rgba(180, 83, 9, 0.08);
+  color: var(--text);
+  font-family: 'Inter', -apple-system, sans-serif;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.reflow-fidelity-switch {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(180, 83, 9, 0.4);
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.reflow-fidelity-switch:hover {
+  background: rgba(180, 83, 9, 0.14);
 }
 
 .reflow-block-single {

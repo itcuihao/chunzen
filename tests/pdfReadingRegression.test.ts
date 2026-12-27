@@ -9,6 +9,7 @@ import { findCitationSlices } from '../src/webviews/pdfViewer/citationRanges.ts'
 import { ReflowView } from '../src/webviews/pdfViewer/reflowView.ts';
 import { mapHtmlToPlain } from '../src/webviews/sidePanel/textProcessing.ts';
 import { openPdf } from './support/pageHarness.ts';
+import { detectReflowFidelityIssues, isMathArtifact } from '../src/webviews/pdfViewer/textRules.ts';
 
 test('引文跨行缺空格，词内跨字形：原始偏移和作者键同时正确', () => {
   const parts = ['(Popper and', 'Uenfriend, 1970; Chap', 'man', 'and Eagles, 2007) see', 'Figure', '1a'];
@@ -84,9 +85,43 @@ for (const [file, page] of [['test_1page.pdf', 1], ['jem_20232123.pdf', 2]] as c
           assert.equal(original[i]?.blockType, 'heading');
           assert.match(original[i + 1].text, /^We (aimed|performed)/);
         }
+        const sox9Para = original.find(p => p.text.includes('Sox9'));
+        assert.ok(sox9Para, '第 2 页应包含 Sox9 段落');
+        assert.match(sox9Para.text, /\(Sox9<sup>\+<\/sup>\)\.$/);
       }
     } finally {
       await doc.close();
     }
   });
 }
+
+test('isMathArtifact 保留常规标点组合，detectReflowFidelityIssues 识别乱码与未闭合括号', () => {
+  assert.equal(isMathArtifact(').'), false);
+  assert.equal(isMathArtifact('],'), false);
+  assert.equal(isMathArtifact('—'), false);
+  assert.equal(isMathArtifact('...'), false);
+  assert.equal(isMathArtifact('\\alpha'), true);
+  assert.equal(isMathArtifact('∑'), true);
+  assert.equal(isMathArtifact('<='), true);
+
+  const clean = detectReflowFidelityIssues([
+    { text: 'First boundary paragraph without closing (paren' },
+    { text: 'Complete middle paragraph (with balanced parens) and [1, 2].' },
+    { text: 'Last boundary paragraph without opening paren).' }
+  ]);
+  assert.equal(clean.hasIssues, false);
+
+  const broken = detectReflowFidelityIssues([
+    { text: 'Normal lead paragraph.' },
+    { text: 'Middle paragraph with missing closing (Sox9+ Among known markers.' },
+    { text: 'Tail paragraph.' }
+  ]);
+  assert.equal(broken.hasIssues, true);
+  assert.deepEqual(broken.reasons, ['unbalanced-brackets']);
+
+  const garbled = detectReflowFidelityIssues([
+    { text: 'Paragraph with missing glyph \uFFFD in formula.' }
+  ]);
+  assert.equal(garbled.hasIssues, true);
+  assert.deepEqual(garbled.reasons, ['garbled']);
+});

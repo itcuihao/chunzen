@@ -217,17 +217,82 @@ export function shouldPreserveHyphen(left: string, right: string): boolean {
   return true;
 }
 
+const ORDINARY_PUNCT_RE = /^[\s.,;:!?'"“”‘’()[\]{}—–\-…·•/]+$/;
+
 export function isMathArtifact(str: string): boolean {
   // LaTeX commands
   if (/^\\[a-zA-Z]+/.test(str)) return true;
 
+  // Never discard ordinary prose punctuation combinations (e.g. ").", "],", "—", "...")
+  if (ORDINARY_PUNCT_RE.test(str)) return false;
+
   // Pure math symbols (single char)
   if (str.length === 1 && /[∫∑∏∞∂√∇×±≤≥→←↑↓↔⇒⇐⇔ℕℝℂℤ]/.test(str)) return true;
 
-  // Filter only if it has no alphanumeric characters and length > 1 (e.g. operators like "+-", "<=")
-  if (str.length > 1 && !/[a-zA-Z0-9]/.test(str)) return true;
+  // Filter only if it has no alphanumeric/CJK characters and length > 1 (e.g. math operators like "+-", "<=")
+  if (str.length > 1 && !/[a-zA-Z0-9\u4e00-\u9fff]/.test(str)) return true;
 
   return false;
+}
+
+export type ReflowFidelityReason = 'garbled' | 'unbalanced-brackets';
+
+export interface ReflowFidelityReport {
+  hasIssues: boolean;
+  reasons: ReflowFidelityReason[];
+  affectedCount: number;
+}
+
+/**
+ * Lightweight fidelity audit for reflowed text paragraphs.
+ * Flags genuine PDF extraction anomalies (garbled ToUnicode glyphs or unmatched brackets)
+ * without producing false positives on normal cross-page continuation paragraphs.
+ */
+export function detectReflowFidelityIssues(
+  paragraphs: ReadonlyArray<{ text?: string; imageDataUrl?: string; skipped?: boolean; blockType?: string }>
+): ReflowFidelityReport {
+  const reasons = new Set<ReflowFidelityReason>();
+  let affectedCount = 0;
+
+  const textParas = paragraphs.filter(
+    (p) => !p.skipped && !p.imageDataUrl && p.blockType !== 'table' && (p.text || '').trim().length > 0
+  );
+
+  for (let i = 0; i < textParas.length; i++) {
+    const clean = (textParas[i].text || '').replace(/<\/?(?:i|b|sup|sub)>/gi, '').trim();
+    if (!clean) continue;
+
+    let flagged = false;
+    // 1. Missing ToUnicode CMap / garbled glyphs (replacement char or >=2 PUA chars)
+    const puaCount = (clean.match(/[\uE000-\uF8FF]/g) || []).length;
+    if (clean.includes('\uFFFD') || puaCount >= 2) {
+      reasons.add('garbled');
+      flagged = true;
+    }
+
+    // 2. Unbalanced parentheses/brackets inside complete non-boundary paragraphs
+    const isBoundary = i === 0 || i === textParas.length - 1;
+    if (!isBoundary && clean.length >= 24) {
+      const openParen = (clean.match(/\(/g) || []).length;
+      const closeParen = (clean.match(/\)/g) || []).length;
+      const openSq = (clean.match(/\[/g) || []).length;
+      const closeSq = (clean.match(/\]/g) || []).length;
+      // Ignore simple list markers like "1)" or "a)" when openParen === 0 && closeParen === 1
+      const isSimpleListMarker = openParen === 0 && closeParen === 1 && /^\s*[a-z0-9]{1,2}\)/i.test(clean);
+      if ((openParen !== closeParen && !isSimpleListMarker) || openSq !== closeSq) {
+        reasons.add('unbalanced-brackets');
+        flagged = true;
+      }
+    }
+
+    if (flagged) affectedCount++;
+  }
+
+  return {
+    hasIssues: reasons.size > 0,
+    reasons: [...reasons],
+    affectedCount
+  };
 }
 
 /**

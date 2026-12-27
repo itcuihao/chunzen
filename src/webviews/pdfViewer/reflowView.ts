@@ -6,6 +6,7 @@
  * Extension Host HighlightService.
  */
 import { captionReference } from '../captionLinks';
+import { detectReflowFidelityIssues } from './textRules';
 import { scrollToReadingAnchor } from '../readingScroll';
 import { parseCitationKeys } from '../../utils/academicHelper';
 import { findCitationRanges } from './citationRanges';
@@ -30,6 +31,7 @@ export interface ReflowViewCallbacks {
   onCitationHover?: (key: string, rect: DOMRect) => void;
   onCitationLeave?: () => void;
   onCitationClick?: (key: string, rect: DOMRect) => void;
+  onSwitchToPdf?: () => void;
   postMessage: (msg: unknown) => void;
   onParagraphHover: (paragraphId: string | null, scroll: boolean, sentenceIndex?: number, anchorY?: number) => void;
   getTranslate: () => (key: MessageKey, params?: MessageParams) => string;
@@ -222,6 +224,28 @@ export class ReflowView {
     meta.className = 'reflow-page-meta';
     meta.textContent = this.cb.getTranslate()('triage.caption.page', { page: this.pageNumber });
     sheet.appendChild(meta);
+
+    const fidelity = detectReflowFidelityIssues(visibleParas);
+    if (fidelity.hasIssues) {
+      const t = this.cb.getTranslate();
+      const banner = document.createElement('div');
+      banner.className = 'reflow-fidelity-banner';
+      banner.setAttribute('role', 'status');
+      const msg = document.createElement('span');
+      msg.textContent = fidelity.reasons.includes('garbled')
+        ? t('pdf.reflow.fidelityGarbled')
+        : t('pdf.reflow.fidelityBrackets');
+      banner.appendChild(msg);
+      if (this.cb.onSwitchToPdf) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'reflow-fidelity-switch';
+        btn.textContent = t('pdf.reflow.switchToPdf');
+        btn.addEventListener('click', () => this.cb.onSwitchToPdf?.());
+        banner.appendChild(btn);
+      }
+      sheet.appendChild(banner);
+    }
 
     if (visibleParas.length === 0) {
       const empty = document.createElement('div');

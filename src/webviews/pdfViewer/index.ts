@@ -111,6 +111,8 @@ function applyToolbarLabels(): void {
   if (modePdfBtn) modePdfBtn.textContent = translate('pdf.toolbar.modePdf');
   const modeReflowBtn = document.getElementById('btn-mode-reflow');
   if (modeReflowBtn) modeReflowBtn.textContent = translate('pdf.toolbar.modeReflow');
+  setTooltip('btn-mode-pdf', 'pdf.toolbar.modePdfTip');
+  setTooltip('btn-mode-reflow', 'pdf.toolbar.modeReflowTip');
 }
 
 function applyLoadingText(): void {
@@ -173,6 +175,7 @@ const reflowView = reflowContainer
       onCitationLeave: leavePdfCitation,
       onCitationClick: pinPdfCitation,
       onCaptionClick: findAndJumpToCaption,
+      onSwitchToPdf: () => setLeftViewMode('pdf'),
       postMessage: (msg) => vscode.postMessage(msg),
       onParagraphHover: (paragraphId, scroll, sentenceIndex, anchorY) => {
         vscode.postMessage({
@@ -197,6 +200,8 @@ function setLeftViewMode(mode: 'pdf' | 'reflow'): void {
   const reflowBtn = document.getElementById('btn-mode-reflow');
   pdfBtn?.classList.toggle('active', mode === 'pdf');
   reflowBtn?.classList.toggle('active', mode === 'reflow');
+  pdfBtn?.setAttribute('aria-pressed', String(mode === 'pdf'));
+  reflowBtn?.setAttribute('aria-pressed', String(mode === 'reflow'));
   container.classList.toggle('hidden', mode === 'reflow');
   reflowContainer?.classList.toggle('hidden', mode !== 'reflow');
   if (mode === 'reflow' && reflowView) {

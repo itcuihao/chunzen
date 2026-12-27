@@ -1038,8 +1038,8 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-menu"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
       </button>
       <div class="view-mode-switch" role="group" aria-label="View mode">
-        <button id="btn-mode-pdf" class="active" type="button">${dict['pdf.toolbar.modePdf']}</button>
-        <button id="btn-mode-reflow" type="button">${dict['pdf.toolbar.modeReflow']}</button>
+        <button id="btn-mode-pdf" class="active" type="button" aria-pressed="true" data-tooltip="${dict['pdf.toolbar.modePdfTip']}" aria-label="${dict['pdf.toolbar.modePdfTip']}">${dict['pdf.toolbar.modePdf']}</button>
+        <button id="btn-mode-reflow" type="button" aria-pressed="false" data-tooltip="${dict['pdf.toolbar.modeReflowTip']}" aria-label="${dict['pdf.toolbar.modeReflowTip']}">${dict['pdf.toolbar.modeReflow']}</button>
       </div>
       <div style="width: 1px; height: 16px; background: var(--toolbar-border); margin: 0 4px;"></div>
       <button id="btn-prev" title="${dict['pdf.toolbar.prev']}">‹</button>
