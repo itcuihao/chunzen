@@ -613,7 +613,7 @@ export interface CloudState {
   enabled: boolean;
   hasKey: boolean;
   loading: boolean;
-  status?: Pick<CloudStatus, 'active' | 'expired' | 'exhausted' | 'remaining_percent' | 'expires_at'>;
+  status?: Pick<CloudStatus, 'active' | 'expired' | 'exhausted' | 'remaining_percent' | 'activated_at' | 'expires_at'>;
   error?: string;
 }
 

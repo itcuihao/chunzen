@@ -124,6 +124,20 @@ export class CloudService {
     return data.result;
   }
 
+  async translateText(key: string, target_lang: string, text: string, glossary?: { src: string; dst: string }[]) {
+    const data = await this.request<{ task: string; text: string }>('translate', key, {
+      task: 'translate',
+      target_lang,
+      text,
+      ...(glossary?.length ? { glossary: glossary.slice(0, 50) } : {}),
+      stream: false
+    });
+    if (data.task !== 'translate' || typeof data.text !== 'string' || !data.text.trim()) {
+      throw new CloudError(cloudErrorMessage(502, '', this.language));
+    }
+    return data.text;
+  }
+
   figureAnalyze(key: string, lang: string, { caption, refs, image }: FigureInput) {
     return this.translate<FigureAnalysis>(key, 'figure_analyze', lang, { caption, refs, image }, r =>
       strings([r.kind, r.summary, r.conclusion]) && strings(r.findings) && strings(r.limitations) &&

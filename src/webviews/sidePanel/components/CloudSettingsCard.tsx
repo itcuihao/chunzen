@@ -42,7 +42,9 @@ export function CloudSettingsCard() {
         placeholder={placeholder} value={code} onChange={e => setCode(e.target.value)} />
       <button disabled={loading || !value}>{en ? 'Activate' : '激活'}</button>
     </form> : <div className="cloud-row flex-wrap" role="status">
-      {status && <span>{status.expires_at ? t('cloud.expires', { date: status.expires_at.slice(0, 10) }) : t('cloud.permanent')}</span>}
+      {status && <span>{status.expires_at
+        ? t('cloud.expires', { date: status.expires_at.slice(0, 10) })
+        : (!status.activated_at ? (en ? 'Starts on first use' : '首次使用后起算') : t('cloud.permanent'))}</span>}
       {pill && <span className="cloud-pill">{pill}</span>}
       <button type="button" disabled={loading || !enabled} onClick={refresh} title={t('cloud.refresh')} aria-label={t('cloud.refresh')}>
         <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />

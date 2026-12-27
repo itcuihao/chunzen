@@ -3,7 +3,10 @@ import { classifyTranslateError, errorType } from '../telemetry/errors';
 import * as vscode from 'vscode';
 import type { TranslationEngine, TranslationResult, GlossaryEntry } from '../types';
 import { CacheService } from './cacheService';
+import { CloudService } from './cloudService';
+import { ConfigService } from './configService';
 import { GlossaryService } from './glossaryService';
+import { secretStore, SECRET_KEYS } from './secretStore';
 import { getActiveTranslationPriority, getDisabledEngineSet, getEngines } from './engines/registry';
 import { applyGlossary } from './glossaryPostProcess';
 import { encodeCacheEntry, decodeCacheEntry } from './translationCacheEntry';
@@ -78,6 +81,32 @@ export class TranslationService {
     // 术语表始终按当前目标语言过滤；无匹配术语时不注入，避免混译
     const matchingTerms = this.glossaryService.getMatchingTerms(text, targetLanguage);
     const errors: string[] = [];
+
+    // 若用户启用了「春蝉云端翻译」且存在订阅码，优先走云端；失败时自动降级到下一个 BYOK 引擎
+    const config = new ConfigService();
+    const cloudKey = config.cloudEnabled() ? secretStore.getCached(SECRET_KEYS.CLOUD_KEY) : undefined;
+    if (cloudKey) {
+      const startedAt = Date.now();
+      logInfo(`[Translate] 发起请求 engine=chunzen_cloud len=${text.length}`);
+      try {
+        const cloud = new CloudService(config.getCloudBaseUrl(), fetch, config.getResolvedUiLanguage());
+        const glossary = matchingTerms.slice(0, 50).map(term => ({ src: term.source, dst: term.target }));
+        const result = await cloud.translateText(cloudKey, targetLanguage, text, glossary);
+        const elapsedMs = Date.now() - startedAt;
+        if (result) {
+          logInfo(`[Translate] 请求成功 engine=chunzen_cloud elapsed=${elapsedMs}ms`);
+          this.cache.set(text, encodeCacheEntry('chunzen_cloud', result), targetLanguage);
+          return { text: result, engine: '春蝉云端翻译', cached: false };
+        }
+      } catch (err) {
+        const elapsedMs = Date.now() - startedAt;
+        const { category, status } = classifyTranslateError(err);
+        track('translate_error', { errorType: errorType(category, status) });
+        logWarn(`[Translate] 请求失败 engine=chunzen_cloud elapsed=${elapsedMs}ms category=${category} status=${status ?? 'none'}`);
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`[春蝉云端翻译] ${msg}`);
+      }
+    }
 
     for (const engineName of getActiveTranslationPriority()) {
       const engine = this.engines.get(engineName);

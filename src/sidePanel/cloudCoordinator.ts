@@ -74,8 +74,8 @@ export class CloudCoordinator {
       }
       this.status = undefined;
       if (this.config.cloudEnabled() && this.key) {
-        const { active, expired, exhausted, remaining_percent, expires_at } = await this.client().getStatus(this.key);
-        this.status = { active, expired, exhausted, remaining_percent, expires_at };
+        const { active, expired, exhausted, remaining_percent, activated_at, expires_at } = await this.client().getStatus(this.key);
+        this.status = { active, expired, exhausted, remaining_percent, activated_at, expires_at };
       }
     } catch (err) {
       error = this.message(err);
