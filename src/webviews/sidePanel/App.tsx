@@ -235,6 +235,8 @@ export const App: FunctionComponent = () => {
           prevState.pageTranslateStreaming.pageNumber === msg.pageNumber &&
           prevParagraphs?.length === msg.paragraphs.length &&
           prevParagraphs.every((p, i) => p.id === msg.paragraphs[i].id && p.text === msg.paragraphs[i].text);
+        const prevPageNumber = prevState.currentPageText?.pageNumber;
+        const pageChanged = prevPageNumber !== undefined && prevPageNumber !== msg.pageNumber;
         setCurrentPageText({
           pageNumber: msg.pageNumber,
           paragraphs: msg.paragraphs,
@@ -246,8 +248,13 @@ export const App: FunctionComponent = () => {
         });
         useStore.setState({
           activeParagraphId: null,
+          activeSentence: null,
+          ...(pageChanged ? { paragraphScrollRequest: null } : {}),
           ...(preserveStreaming ? {} : { pageTranslateStreaming: null })
         });
+        if (pageChanged) {
+          document.querySelector('.tab-content')?.scrollTo({ top: 0, behavior: 'auto' });
+        }
         if (!preserveStreaming) {
           setIsTranslating(false);
           setTranslationError('');

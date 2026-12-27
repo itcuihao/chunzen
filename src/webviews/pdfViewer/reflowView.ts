@@ -115,6 +115,8 @@ export class ReflowView {
     this.paragraphs = paragraphs;
     this.columnsCount = Math.max(1, columnsCount);
     if (pageChanged) {
+      this.activeParagraphId = null;
+      this.activeSentenceIndex = null;
       this.closeTransientUi();
     }
     this.invalidate();
