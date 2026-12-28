@@ -9,7 +9,7 @@ export interface CitationRange {
 }
 
 /** Half-open UTF-16 offsets into the original text, in reading order. */
-export function findCitationRanges(fullText: string): CitationRange[] {
+export function findCitationRanges(fullText: string, letterKeys?: ReadonlySet<string>): CitationRange[] {
   const ranges: CitationRange[] = [];
   const tokens = /\[\s*\d+(?:\s*[-–—,]\s*\d+)*\s*\]|\b([A-Z][a-zA-Z\u00C0-\u017F-]+?)(?:\s*et\s*al\.|\s+等|\s+(?:and|&)\s+[A-Z][a-zA-Z\u00C0-\u017F-]+)?\s*\(((?:18|19|20)\d{2}[a-z]?)\)|\(([^()]*)\)/g;
   for (const match of fullText.matchAll(tokens)) {
@@ -48,11 +48,28 @@ export function findCitationRanges(fullText: string): CitationRange[] {
       }
     }
   }
+  // [A] can be a matrix. Activate letter labels only if this PDF actually defines them.
+  if (letterKeys?.size) {
+    for (const group of fullText.matchAll(/\[([A-Z][^[\]\n]{0,80})\]/g)) {
+      let prefix = '';
+      for (const part of group[1].matchAll(/[^,;]+/g)) {
+        const raw = part[0].trim();
+        if (!raw || raw.startsWith('§')) break;
+        const key = /^\d+$/.test(raw) ? prefix + raw : raw.replace(/\s+/g, ' ');
+        if (!letterKeys.has(key)) break;
+        const start = group.index + 1 + part.index + part[0].indexOf(raw);
+        const end = start + raw.length;
+        if (!ranges.some(r => r.start < end && r.end > start)) ranges.push({ start, end, key });
+        prefix = key.match(/^(.+ )\d+$/)?.[1] ?? '';
+      }
+    }
+    ranges.sort((a, b) => a.start - b.start);
+  }
   return ranges;
 }
 
 /** Project paragraph matches onto the original, individually positioned PDF text runs. */
-export function findCitationSlices(parts: string[], paragraphText?: string): CitationRange[][] {
+export function findCitationSlices(parts: string[], paragraphText?: string, letterKeys?: ReadonlySet<string>): CitationRange[][] {
   // PDF.js 的独立字形项不带行末空格。只补回排版已确认的词间距，保留词内断点。
   const plain = paragraphText?.replace(/<\/?(?:i|b|sub|sup)>/gi, '');
   const starts: number[] = [];
@@ -69,7 +86,7 @@ export function findCitationSlices(parts: string[], paragraphText?: string): Cit
     starts.push(text.length);
     text += part;
   }
-  const ranges = findCitationRanges(text);
+  const ranges = findCitationRanges(text, letterKeys);
   for (const match of text.matchAll(captionReference)) {
     const start = match.index!;
     const end = start + match[0].length;

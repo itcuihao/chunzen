@@ -1,15 +1,15 @@
 import type { TriageCaption } from '../types/models';
 
-export const captionReference = /(?:\b(?:Figure|Fig\.?|Table)|图|表)\s*S?\d+(?:\s*[a-z]\b)?/gi;
+export const captionReference = /\b(?:Figure|Fig\.?|Table)\s*S?\d+(?:\s*[a-z]\b)?|[图圖表]\s*(?:S?\d+(?:\s*[a-z]\b)?|[一二三四五六七八九十百]+)/gi;
 
 /** Prefer a specific panel (Fig. 2b), then its parent caption (Figure 2). */
 export function captionPatterns(query: string): RegExp[] {
-  const match = /^(fig(?:ure)?\.?|插?图|table|表格?)\s*(s?\d+)\s*([a-z]?)$/i.exec(query.trim());
+  const match = /^(fig(?:ure)?\.?|插?[图圖]|table|表格?)\s*(s?\d+|[一二三四五六七八九十百]+)\s*([a-z]?)$/i.exec(query.trim());
   if (!match) return [];
   const [, kind, number, panel] = match;
-  const label = /^(table|表)/i.test(kind) ? '(?:table|表格?)' : '(?:fig(?:ure)?\\.?|插?图)';
+  const label = /^(table|表)/i.test(kind) ? '(?:table|表格?)' : '(?:fig(?:ure)?\\.?|插?[图圖])';
   const prefix = `^\\s*(?:\\d+(?:\\.\\d+)*\\s+)?${label}\\s*${number}`;
-  const base = new RegExp(prefix + '(?![a-z0-9])', 'i');
+  const base = new RegExp(prefix + '(?![a-z0-9一二三四五六七八九十百])', 'i');
   return panel ? [new RegExp(prefix + '\\s*' + panel + '\\b', 'i'), base] : [base];
 }
 
@@ -39,7 +39,7 @@ export function matchesCaption(text: string, pattern: RegExp): boolean {
   if (!label) return false;
   const tail = clean.slice(label[0].length);
   if (/^\s*(?:shows?|reveals?|illustrates?|demonstrates?|summari[sz]es?|presents?)\b/i.test(tail)) return false;
-  return !tail || /^(?:\s*[.:：。|—–-]|\s+[A-Z0-9(]|\s*[\u3400-\u9fff])/.test(tail);
+  return !tail || /^(?:\s*[.:：。、|—–-]|\s+[A-Z0-9(]|\s*[\u3400-\u9fff])/.test(tail);
 }
 
 export function scrollToLocalCaption(article: Element, source: Element, query: string): boolean {

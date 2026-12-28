@@ -26,10 +26,10 @@ const CAPTION_START_RE =
   /^((?:(?:supplementary|supplemental|supporting)\s+)?(?:(?:extended\s+data)\s+)?)(fig(?:ure)?\.?|tab(?:le)?\.?)\s*(S?\d+[A-Za-z]?)(?=$|[\s.:|—–-])([\s.:|—–-]*)(.*)$/i;
 
 const REFERENCES_HEADING_RE =
-  /^(?:\d+(?:\.\d+)*\.?\s+)?(references|bibliography|works?\s+cited|literature\s+cited|references\s+and\s+notes|参考文献)\b[\s:：]*$/i;
+  /^(?:\d+(?:\.\d+)*\.?\s+)?(references|bibliography|works?\s+cited|literature\s+cited|references\s+and\s+(?:notes|recommended\s+reading)|[参參]考文[献獻])[\s:：]*$/i;
 
 const POST_REFERENCES_HEADING_RE =
-  /^(?:\d+(?:\.\d+)*\.?\s+)?(supplemental\s+material|supplemental\s+information|supplementary\s+material|supplementary\s+information|supplementary\s+data|supplementary\s+figures?|supplementary\s+tables?|supporting\s+information|extended\s+data|appendix|appendices|补充材料|附录)\b[\s:：]*$/i;
+  /^(?:\d+(?:\.\d+)*\.?\s+)?(supplemental\s+material|supplemental\s+information|supplementary\s+material|supplementary\s+information|supplementary\s+data|supplementary\s+figures?|supplementary\s+tables?|supporting\s+information|extended\s+data|appendix|appendices|补充材料|附[录錄])[\s:：]*$/i;
 
 const ABSTRACT_INLINE_RE = /^abstract\s*[:：.\-–—]\s*(.+)$/i;
 const ABSTRACT_HEADING_RE = /^(?:\d+(?:\.\d+)*\.?\s+)?(abstract|summary)\b[\s:：]*$/i;
@@ -120,16 +120,16 @@ function isShortHeadingText(text: string): boolean {
   return false;
 }
 
-function isReferencesHeading(text: string): boolean {
+export function isReferencesHeading(text: string): boolean {
   const clean = cleanText(text);
   return clean.length > 0 && clean.length <= 70 && REFERENCES_HEADING_RE.test(clean);
 }
 
-function isPostReferencesHeading(text: string): boolean {
+export function isPostReferencesHeading(text: string, blockType?: string): boolean {
   const clean = cleanText(text);
   if (!clean || clean.length > 80) return false;
   if (parseCaptionStart(clean)) return false;
-  return POST_REFERENCES_HEADING_RE.test(clean);
+  return POST_REFERENCES_HEADING_RE.test(clean) || (blockType === 'heading' && /^A\.?\s+[A-Z][a-z]/.test(clean));
 }
 
 interface ParsedCaptionStart {
@@ -141,6 +141,10 @@ interface ParsedCaptionStart {
 function parseCaptionStart(rawText: string, blockType?: string): ParsedCaptionStart | null {
   const text = cleanText(rawText);
   if (!text) return null;
+  const chinese = text.match(/^([图圖表])\s*(S?\d+[a-z]?|[一二三四五六七八九十百]+)\s*[、：:。.]\s*(.+)$/i);
+  if (chinese) {
+    return { kind: chinese[1] === '表' ? 'table' : 'figure', label: chinese[1] + chinese[2], rest: chinese[3] };
+  }
   const match = text.match(CAPTION_START_RE);
   if (!match) return null;
   const prefix = (match[1] || '').trim();
@@ -278,7 +282,7 @@ export function extractPaperTriage(
     }
 
     if (state === 'references') {
-      if (isPostReferencesHeading(text)) {
+      if (isPostReferencesHeading(text, para.blockType)) {
         state = 'post-references';
         currentSection = 'other';
       }
@@ -351,6 +355,7 @@ export function extractPaperTriage(
         const prevEndsSentence = endsWithSentencePunctuation(prevText);
         const nextCaptionBlock = isCaptionBlockType(next.blockType);
 
+        if (/^[图圖表]/.test(captionStart.label) && !nextCaptionBlock) break;
         let canContinue = false;
         if (samePage) {
           if (nextCaptionBlock) {

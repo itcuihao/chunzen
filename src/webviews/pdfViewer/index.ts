@@ -26,7 +26,8 @@ import { findCitationSlices } from './citationRanges';
 import { generateBibTeX, sanitizeHttpsPdfUrl, safeDoiUrl } from '../../services/citationHelpers';
 import { extractStandaloneReferenceNumber } from './textRules';
 import type { CitationDocumentState, CitationWork, LocalBibliographyEntry, SelectionHighlight, TriageCaption, TriageParagraph } from '../../types/models';
-import { extractPaperTriage, normalizeCaptionMatchText } from '../../services/paperTriageExtractor';
+import * as bibliography from './bibliography';
+import { extractPaperTriage, isReferencesHeading, isPostReferencesHeading, normalizeCaptionMatchText } from '../../services/paperTriageExtractor';
 import { ReflowView, type ReflowAiResult } from './reflowView';
 
 
@@ -51,6 +52,7 @@ let renderEpoch = 0;
 let layoutConfig: LayoutConfig = { ...defaultLayoutConfig };
 let citationState: CitationDocumentState | null = null;
 let localBibliographyEntries: LocalBibliographyEntry[] = [];
+let letterKeys = new Set<string>();
 let layoutProfileSelection: LayoutProfileId = 'auto';
 let resolvedLayoutProfile: ResolvedLayoutProfileId = 'biomed-2col';
 let layoutProfileDetectedBy: 'doi' | 'journal' | 'cjk' | 'geometry' | 'default' | 'manual' = 'default';
@@ -1447,10 +1449,11 @@ function showPdfCitationPopover(
 function annotateCitationSpans(spans: HTMLSpanElement[], paragraphText: string): void {
   if (!spans.length) return;
   const parts = spans.map(span => span.textContent ?? '');
-  const slices = findCitationSlices(parts, paragraphText);
+  const slices = findCitationSlices(parts, paragraphText, letterKeys);
   spans.forEach((span, index) => {
-    // buildTextLayer creates one text node per run. Leave existing markup intact on rerender.
-    if (!slices[index].length || span.childElementCount) return;
+    // Only replace our own hotspots when a late bibliography scan resolves new keys.
+    if (!slices[index].length && !span.childElementCount) return;
+    if (span.childElementCount && !Array.from(span.children).every(child => child.classList.contains('pdf-citation-hit'))) return;
     const text = parts[index];
     const fragment = document.createDocumentFragment();
     let cursor = 0;
@@ -2713,6 +2716,16 @@ window.addEventListener('message', event => {
     case 'sync-citations': {
       citationState = message.state ?? null;
       localBibliographyEntries = citationState?.localBibliography ?? [];
+      const nextKeys = new Set(localBibliographyEntries.map(e => e.key).filter(key => /^[A-Z]/.test(key)));
+      if (nextKeys.size !== letterKeys.size || Array.from(nextKeys).some(k => !letterKeys.has(k))) {
+        letterKeys = nextKeys;
+        reflowView?.setLetterCitationKeys(letterKeys);
+        for (const p of currentParagraphs) {
+          if (!/\[[A-Z]/.test(p.text)) continue;
+          const spans = textLayer.querySelectorAll<HTMLSpanElement>('span[data-paragraph-id="' + CSS.escape(p.id) + '"]');
+          annotateCitationSpans(Array.from(spans), p.text);
+        }
+      }
       if (pdfCitationPopoverState) renderPdfCitationPopover();
       break;
     }
@@ -2997,7 +3010,8 @@ async function extractBibliography(extended = false) {
 
   const startScanPage = extended ? 1 : Math.max(1, totalPages - 14);
   let refStartPage = -1;
-  const refHeadingRe = /^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes|参考文献)\b/i;
+  let numberedStart = -1;
+  let bracketMode: 'numeric' | 'alpha' | undefined;
 
   // Scan backwards from totalPages down to startScanPage to find references start page
   for (let pageNum = totalPages; pageNum >= startScanPage; pageNum--) {
@@ -3019,18 +3033,8 @@ async function extractBibliography(extended = false) {
       pageNumber: pageNum
     });
 
-    let hasHeading = false;
-    for (const p of paragraphs) {
-      if (p.skipped) continue;
-      const cleanText = p.text.replace(/<[^>]+>/g, '').trim();
-      if (!cleanText) continue;
-
-      if (refHeadingRe.test(cleanText) && cleanText.length < 50) {
-        hasHeading = true;
-        break;
-      }
-    }
-
+    if (numberedStart === -1 && bibliography.startsNumberedList(items.items ?? [])) numberedStart = pageNum;
+    const hasHeading = paragraphs.some(p => isReferencesHeading(p.text));
     if (hasHeading) {
       refStartPage = pageNum;
       console.log(`[PDF Viewer] Detected references start page at ${pageNum}`);
@@ -3046,9 +3050,12 @@ async function extractBibliography(extended = false) {
       try {
         const page = await pdfDoc.getPage(pageNum);
         const textContent = await page.getTextContent();
+        if (numberedStart === -1 && bibliography.startsNumberedList(textContent.items.filter((i): i is TextItem => 'str' in i))) {
+          numberedStart = pageNum;
+        }
         const hasRefLine = textContent.items.some((item: any) => {
           const s = typeof item?.str === 'string' ? item.str.trim() : '';
-          return s.length > 0 && s.length < 50 && refHeadingRe.test(s);
+          return s.length > 0 && s.length < 50 && isReferencesHeading(s);
         });
         if (hasRefLine) {
           refStartPage = pageNum;
@@ -3066,7 +3073,8 @@ async function extractBibliography(extended = false) {
   let foundReferencesHeading = false;
   let pendingRefPrefix = '';
 
-  const actualStartPage = refStartPage !== -1 ? refStartPage : Math.max(1, totalPages - 4);
+  if (numberedStart !== -1 && (refStartPage === -1 || numberedStart === refStartPage)) bracketMode = 'numeric';
+  const actualStartPage = refStartPage !== -1 ? refStartPage : numberedStart !== -1 ? numberedStart : Math.max(1, totalPages - 4);
   console.log(`[PDF Viewer] Extracting bibliography starting from page ${actualStartPage}`);
 
   let reachedPostRefSection = false;
@@ -3083,13 +3091,28 @@ async function extractBibliography(extended = false) {
       }
     }
 
+    if (bracketMode || pageNum === refStartPage) {
+      const fragments = items.items ?? [];
+      const heading = fragments.findIndex(item => isReferencesHeading(item.str));
+      const entries = bibliography.bracketEntries(
+        fragments.slice(heading + 1), pageNum, bracketMode === 'numeric' ? bibEntries.length + 1 : undefined
+      );
+      if (bracketMode || (heading >= 0 && entries.length >= 3)) {
+        if (!entries.length) break;
+        bracketMode ??= 'alpha';
+        bibEntries.push(...entries);
+        continue;
+      }
+    }
+
     const dummyDiv = document.createElement('div');
     const pageViewport = await pdfDoc.getPage(pageNum).then(p => p.getViewport({ scale: 1.0 }));
     const { paragraphs } = buildTextLayer(dummyDiv, items, pageViewport, {
       pageNumber: pageNum
     });
 
-    for (const p of paragraphs) {
+    for (let i = 0; i < paragraphs.length; i++) {
+      const p = paragraphs[i];
       const cleanText = p.text
         .replace(/<\/?(?:i|b|sup|sub)>/gi, '')
         .replace(/(https?:\/\/[^\s]*?)\s+(\.[a-z0-9/._-]+)/gi, '$1$2')
@@ -3101,22 +3124,38 @@ async function extractBibliography(extended = false) {
         foundReferencesHeading &&
         bibEntries.length > 0 &&
         cleanText.length < 60 &&
-        /^(?:supplemental\s+material|supplementary\s+(?:material|information|data|figures?|tables?)|supporting\s+information|appendix\b|extended\s+data\b|acknowledg(?:e)?ments?\b|附录|致谢)/i.test(cleanText)
+        (isPostReferencesHeading(cleanText, p.blockType) ||
+          /^(?:supplemental\s+material|supplementary\s+(?:material|information|data|figures?|tables?)|supporting\s+information|appendix\b|extended\s+data\b|acknowledg(?:e)?ments?\b|附录|致谢)/i.test(cleanText))
       ) {
         reachedPostRefSection = true;
         break;
       }
 
       // 补充材料标题常被归入页眉，检查完章节边界后再跳过。
-      if (p.skipped) continue;
-      // Check if this is references section heading
-      if (/^(\d+(\.\d+)*\s+)?(references|bibliography|works?\s+cited|references\s+and\s+notes|参考文献)\b/i.test(cleanText) && cleanText.length < 50) {
+      if (isReferencesHeading(cleanText)) {
         foundReferencesHeading = true;
         continue;
       }
 
+      if (p.skipped) continue;
       if (refStartPage !== -1 && !foundReferencesHeading && pageNum === refStartPage) {
         continue;
+      }
+
+      if (foundReferencesHeading && !pendingRefPrefix) {
+        if (p.blockType === 'heading' && /(?:^\d+\s+|\s+\d+$)/.test(cleanText)) continue;
+        // A hanging second line can contain the year, or even the end of the author list.
+        const next = paragraphs[i + 1];
+        const wrapped = next && !next.skipped && next.x > p.x + 4 && next.x < p.x + 20 &&
+          Math.abs(next.y - p.y - p.height) < 5 && next.blockType !== 'heading';
+        const text = wrapped ? cleanText + ' ' + next.text.replace(/<\/?(?:i|b|sup|sub)>/gi, '').trim() : cleanText;
+        const dated = bibliography.authorDateEntries(text, pageNum);
+        if (dated.length) {
+          if (wrapped) i++;
+          bibEntries.push(...dated);
+          activeEntry = dated[dated.length - 1];
+          continue;
+        }
       }
 
       // A standalone hanging-indent number (e.g. "23.", "[23]", "23") must be

@@ -1037,7 +1037,7 @@ export function buildTextLayer(
         if (curLine.length === 0 || nxtLine.length === 0) continue;
         const lastItem = curLine[curLine.length - 1];
         const firstItem = nxtLine[0];
-        if (lastItem.str.endsWith('-') && lastItem.str.length > 1) {
+        if (/[\p{L}\d]-$/u.test(lastItem.str)) {
           const firstWordMatch = firstItem.str.match(/^([a-zA-Z0-9]+)/);
           if (firstWordMatch) {
             const firstWord = firstWordMatch[1];
@@ -1611,8 +1611,11 @@ function isHeadingSegment(seg: LineSegment): boolean {
   return startsWithEnum || upperRatio > 0.55 || looksShortTitle;
 }
 
-function isFigureCaptionSegment(seg: LineSegment): boolean {
+function isFigureCaptionSegment(seg: LineSegment, prev?: LineSegment): boolean {
   const text = seg.str.replace(/<[^>]+>/g, '').trim();
+  if (/^[图圖表]\s*(?:S?\d+[a-z]?|[一二三四五六七八九十百]+)\s*[、：:。.]/i.test(text)) return true;
+  if (prev && prev.columnIndex === seg.columnIndex && /\b(?:in|see|of|to|from)\s*$/i.test(prev.str) &&
+      /^(?:Figure|Fig\.?|Table)\s+S?\d+[A-Za-z]?\.$/i.test(text)) return false;
   // 真正的图/表注编号后接 . / : / | / — 或独立成行，绝不匹配句中续行如 "Fig. 3, demonstrates..."
   if (/^(?:Figure|Fig\.?|Table)\s+[sS]?\d+[A-Za-z]?\s*,/i.test(text)) return false;
   return /^(?:Figure|Fig\.?|Table)\s+[sS]?\d+[A-Za-z]?(?:\s*[.:|—–-]|\s*$)/i.test(text);
@@ -1830,6 +1833,7 @@ function detectStructuralBlocks(
         const prev = captionSegs[captionSegs.length - 1];
         const yGap = next.y - prev.y;
         const lineH = Math.max(prev.height, next.height, 1);
+        if (/^[图圖表]/.test(text) && Math.abs(next.x - seg.x) > lineH * 2) break;
         if (yGap > lineH * 1.85 || yGap < -lineH * 0.5) break;
         const prevClean = prev.str.replace(/<[^>]+>/g, '').trim();
         if (/[.!?。！？]$/.test(prevClean) && yGap > lineH * 1.55) break;
@@ -1913,6 +1917,7 @@ function detectStructuralBlocks(
         if (cur.flowBand !== seg.flowBand) break;
         if (cur.columnIndex !== seg.columnIndex) break;
 
+        if (isFigureCaptionSegment(cur)) break;
         const prev = tableSegs[tableSegs.length - 1];
         const yClose = Math.abs(cur.y - prev.y) <= Math.max(prev.height, cur.height) * 2.2;
         const rowLike = isTableSegmentRow(segments, i, colWidth) || isLikelyTableLine(cur, colWidth);
@@ -1946,7 +1951,7 @@ function detectStructuralBlocks(
       if (!next.str.trim()) { i++; continue; }
       if (next.flowBand !== seg.flowBand) break;
       if (abstractLines.has(next) !== abstractLines.has(seg) || startsHeading(i)) break;
-      if (isFigureCaptionSegment(next)) break;
+      if (isFigureCaptionSegment(next, bodySegs.at(-1))) break;
       if (isSidebarTocHeading(next, columnMargins, pageWidth)) break;
       const nextColWidth = columnMargins.get(next.columnIndex)?.width ?? pageWidth;
       if (isTableSegmentRow(segments, i, nextColWidth)) break;

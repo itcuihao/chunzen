@@ -4,7 +4,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { runInNewContext } from 'node:vm';
-import { extractPaperTriage } from '../src/services/paperTriageExtractor.ts';
+import * as bibliography from '../src/webviews/pdfViewer/bibliography.ts';
+import { extractPaperTriage, isReferencesHeading, isPostReferencesHeading } from '../src/services/paperTriageExtractor.ts';
+import { findTriageCaption } from '../src/webviews/captionLinks.ts';
 import { findCitationSlices } from '../src/webviews/pdfViewer/citationRanges.ts';
 import { ReflowView } from '../src/webviews/pdfViewer/reflowView.ts';
 import { mapHtmlToPlain } from '../src/webviews/sidePanel/textProcessing.ts';
@@ -49,6 +51,77 @@ test('图注在句号后跨页，保留 P 值和分图，拒绝续接独立正�
   }
 });
 
+test('无标题书目按连续编号定位，跨栏保留条目，隔离单位编号和页脚', () => {
+  const item = (str: string, y: number) => ({ str, height: 10, transform: [10, 0, 0, 10, 65, y] });
+  const lines = [item('[1] First', 700), item('[2] Second', 690), item('[3] Third', 680),
+    item('[4] Fourth', 740), item('part two.', 729), item('1 Department', 610), item('2 Institute', 600)];
+  assert.equal(bibliography.startsNumberedList(lines), true);
+  assert.equal(bibliography.startsNumberedList([item('See [1] and [2]', 710), ...lines.slice(1)]), false);
+  const entries = bibliography.bracketEntries(lines, 9, 1);
+  assert.deepEqual(entries.map(e => e.key), ['1', '2', '3', '4']);
+  assert.equal(entries.at(-1)?.text, '[4] Fourth part two.');
+  assert.deepEqual(bibliography.bracketEntries([item('[5] Next', 700)], 10, 5).map(e => e.key), ['5']);
+  const math = bibliography.bracketEntries([item('[C-Chu 1] Title', 720), item('[H 10] Another', 705),
+    item('30 (1997), 49-82.', 690), item('39', 90)], 39);
+  assert.deepEqual(math.map(e => e.key), ['C-Chu 1', 'H 10']);
+  assert.equal(math[1].text, '[H 10] Another 30 (1997), 49-82.');
+});
+
+test('字母编号仅在本地书目存在时生成热点，PDF 与精读支持省略编号及章节定位', () => {
+  const text = 'See [H 1,10], [C-Chu 1,2] and [D,§6]. Matrix [A].';
+  const keys = ['H 1', 'H 10', 'C-Chu 1', 'C-Chu 2', 'D'];
+  const letterKeys = new Set(keys);
+  assert.deepEqual(findCitationSlices([text])[0], []);
+  assert.deepEqual(findCitationSlices([text], text, letterKeys)[0].map(h => h.key), keys);
+  const reflow = Object.assign(Object.create(ReflowView.prototype), { letterKeys });
+  const html = reflow.buildHighlightedHtml(text, 'p', []);
+  assert.deepEqual([...html.matchAll(/data-citation-key="([^"]+)"/g)].map(m => m[1]), keys);
+});
+
+test('参考文献支持全名和无点缩写，期刊与出版地不抢占下一条作者', () => {
+  const keys = (text: string) => bibliography.authorDateEntries(text, 1).map(e => e.key);
+  assert.deepEqual(keys('Samuel R. Bowman, Jane Doe, and John Doe. 2015. Title.'), ['bowman-2015']);
+  assert.deepEqual(keys('Davis T (2006). Title. SIAM, Philadelphia, PA. Davis TA, et al. (2015). Title.'),
+    ['davis-2006', 'davis-2015']);
+  assert.deepEqual(keys('Lei, L., H. El Mourabit, J. Smith. 2022. Title.'), []);
+});
+
+test('中英文书目终止于附录标题，图表索引恢复，中文图注不吞正文', () => {
+  for (const heading of ['References', '参考文献', '參考文獻']) {
+    for (const appendix of ['A. Modularization examples', 'A Additional prompt data details', '附录']) {
+      const texts = [heading, 'Table 4. In bibliography.', appendix, '圖一、模型架構', '新段落。', '表二、實驗結果'];
+      const { captions } = extractPaperTriage(texts.map((text, i) => ({
+        text, pageNumber: 1, id: String(i), blockType: i === 2 ? 'heading' : 'body'
+      })));
+      assert.deepEqual(captions.map(c => c.text), [texts[3], texts[5]]);
+      assert.equal(findTriageCaption(captions, '图一')?.kind, 'figure');
+      assert.equal(findTriageCaption(captions, '表二')?.kind, 'table');
+      assert.equal(findTriageCaption(captions, '表十二'), undefined);
+    }
+  }
+  assert.equal(isPostReferencesHeading('A. Smith and B. Doe', 'reference'), false);
+});
+
+const sbertPath = join(import.meta.dirname, '..', 'pdf', 'nlp-sbert.pdf');
+test('SBERT 表格末列短横线保留，Table 6 标题不并入末行，图号句尾不重复建卡', {
+  skip: !existsSync(sbertPath) && '缺少本地样本'
+}, async () => {
+  const doc = await openPdf(sbertPath);
+  try {
+    for (const n of [3, 7]) {
+      const { paragraphs } = await doc.layoutPage(n, 1);
+      const { captions } = extractPaperTriage(paragraphs.map(p => ({ ...p, pageNumber: n })));
+      assert.deepEqual(captions.map(c => c.label), n === 3 ? ['Figure 1', 'Figure 2'] : ['Table 5', 'Table 6']);
+      if (n === 7) {
+        assert.match(captions[1].text, /^Table 6: SBERT/);
+        assert.ok(paragraphs.some(p => p.blockType === 'table' && /80\.44\s+-$/.test(p.text)));
+      }
+    }
+  } finally {
+    await doc.close();
+  }
+});
+
 test('复姓共同作者不截断首作者，过滤的补充材料标题仍终止书目', async () => {
   const src = readFileSync(new URL('../src/webviews/pdfViewer/index.ts', import.meta.url), 'utf8');
   const fn = src.match(/async function extractBibliography\([\s\S]*?\n}/)?.[0];
@@ -63,6 +136,7 @@ test('复姓共同作者不截断首作者，过滤的补充材料标题仍终�
   let result: Array<{ key: string; text: string }> = [];
   const code = ts.transpile(fn, { target: ts.ScriptTarget.ES2022 });
   const scan = runInNewContext(code + '\nextractBibliography', {
+    bibliography, isReferencesHeading, isPostReferencesHeading,
     totalPages: 1, pdfDoc: { getPage: async () => ({ getViewport: () => ({}) }) },
     pageRichContentCache: new Map([[1, {}]]), document: { createElement() {} },
     buildTextLayer: () => ({ paragraphs }), extractStandaloneReferenceNumber: () => undefined,

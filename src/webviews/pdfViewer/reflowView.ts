@@ -59,10 +59,10 @@ function citationSpan(key: string, label: string): string {
 }
 
 /** PDF 与精读共用作者年份解析，数字区间仍按精读模式展开。 */
-function sanitizeInlineAcademicHtml(raw: string): string {
+function sanitizeInlineAcademicHtml(raw: string, letterKeys?: ReadonlySet<string>): string {
   let html = '';
   let cursor = 0;
-  for (const { start, end, key } of findCitationRanges(raw)) {
+  for (const { start, end, key } of findCitationRanges(raw, letterKeys)) {
     if (/^\d+$/.test(key)) continue;
     html += escapeHtml(raw.slice(cursor, start)) + citationSpan(key, raw.slice(start, end));
     cursor = end;
@@ -80,6 +80,7 @@ export class ReflowView {
   private container: HTMLElement;
   private cb: ReflowViewCallbacks;
   private dirty = false;
+  private letterKeys?: ReadonlySet<string>;
   private pageNumber = 1;
   private paragraphs: Paragraph[] = [];
   private columnsCount = 1;
@@ -121,6 +122,11 @@ export class ReflowView {
       this.activeSentenceIndex = null;
       this.closeTransientUi();
     }
+    this.invalidate();
+  }
+
+  public setLetterCitationKeys(keys: ReadonlySet<string>): void {
+    this.letterKeys = keys;
     this.invalidate();
   }
 
@@ -512,7 +518,7 @@ export class ReflowView {
   ): string {
     const paraHls = pageHighlights.filter((h) => h.paragraphId === paragraphId);
     if (paraHls.length === 0) {
-      return sanitizeInlineAcademicHtml(rawText);
+      return sanitizeInlineAcademicHtml(rawText, this.letterKeys);
     }
 
     const matchedLayers: Array<{ id: string; matchText: string; hasNote: boolean }> = [];
@@ -527,7 +533,7 @@ export class ReflowView {
       }
     }
     if (matchedLayers.length === 0) {
-      return sanitizeInlineAcademicHtml(rawText);
+      return sanitizeInlineAcademicHtml(rawText, this.letterKeys);
     }
 
     const slices = splitTextByHighlightLayers(rawText, matchedLayers);
@@ -535,7 +541,7 @@ export class ReflowView {
     const hlById = new Map(paraHls.map((h) => [h.id, h]));
     return slices
       .map((slice) => {
-        const content = sanitizeInlineAcademicHtml(slice.text);
+        const content = sanitizeInlineAcademicHtml(slice.text, this.letterKeys);
         if (!slice.highlightId) return content;
         const hl = hlById.get(slice.highlightId);
         if (!hl) return content;
