@@ -24,6 +24,7 @@ import type {
   HomeTabId,
   LocalPaperEntry,
   TopicAutoCheckInterval,
+  TopicFeedEntry,
   TopicSearchFilters,
   TopicPaper,
   TopicPaperSource,
@@ -1002,6 +1003,9 @@ export type HomeToExtMessage =
   | { type: 'home-watch-update'; id: string; patch: Partial<Pick<TopicWatchQuery, 'query' | 'label' | 'kind' | 'keywords' | 'excludeTerms' | 'issns' | 'authors' | 'sort' | 'autoCheck' | 'pinned'>> }
   | { type: 'home-watch-remove' | 'home-watch-toggle-pin' | 'home-watch-mark-read'; id: string }
   | { type: 'home-watch-refresh-all' }
+  | { type: 'home-feed-request' }
+  | { type: 'home-feed-mark-paper-read'; entryId: string }
+  | { type: 'home-feed-mark-all-read'; throughRevision?: number }
   | { type: 'home-download-paper'; paper: TopicPaper; topic?: string; openAfterDownload?: boolean }
   | { type: 'home-download-cancel' | 'home-open-auth-url'; paperId: string }
   | { type: 'home-save-download-settings'; settings: DownloadSettings; secretHeaders?: Record<string, Record<string, string> | null> }
@@ -1025,7 +1029,8 @@ export type ExtToHomeMessage =
       settings: DownloadSettings; defaultCheckInterval: TopicAutoCheckInterval; downloads: DownloadTaskState[] }
   | { type: 'home-theme-changed'; theme: LayoutConfig['theme'] }
   | ({ type: 'home-topic-search-result'; errorMessage?: string } & Omit<TopicSearchResultMessage, 'type'>)
-  | { type: 'home-watch-state'; queries: TopicWatchQuery[]; totalUnreadCount: number }
+  | { type: 'home-watch-state'; queries: TopicWatchQuery[]; totalUnreadCount: number; todayCount?: number; revision?: number }
+  | { type: 'home-feed-state'; revision: number; entries: TopicFeedEntry[]; totalUnreadCount: number; todayCount: number }
   | { type: 'home-download-state'; task: DownloadTaskState }
   | { type: 'home-download-source-test-result'; sourceId: string; ok: boolean; errorMessage?: string }
   | { type: 'home-download-settings-saved'; settings: DownloadSettings; errorMessage?: string }

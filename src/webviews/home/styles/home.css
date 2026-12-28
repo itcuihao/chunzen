@@ -948,3 +948,82 @@ dialog select {
   background: transparent;
   color: var(--muted);
 }
+
+.discover-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.feed-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+.feed-tabs button {
+  padding: 4px 12px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.feed-tabs button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+}
+.tab-count {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--ink);
+}
+.tab-count.unread {
+  background: var(--button);
+  color: var(--on);
+}
+.feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.feed-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.feed-item-meta {
+  font-size: 12px;
+  color: var(--muted);
+  gap: 6px;
+  padding: 0 4px;
+}
+.feed-time {
+  font-variant-numeric: tabular-nums;
+}
+.feed-hit-tag {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  color: var(--accent);
+  font-weight: 500;
+}
+.mark-read-btn {
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.mark-read-btn:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.feed-item.unread-item article {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}

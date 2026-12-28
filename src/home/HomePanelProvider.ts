@@ -160,10 +160,20 @@ export class HomePanelProvider implements vscode.Disposable {
     });
   }
   syncWatches() {
+    const feed = this.watches.getFeedState();
     this.post({
       type: 'home-watch-state',
       queries: this.watches.list(),
-      totalUnreadCount: this.watches.getTotalUnreadCount(),
+      totalUnreadCount: feed.totalUnreadCount,
+      todayCount: feed.todayCount,
+      revision: feed.revision,
+    });
+    this.post({
+      type: 'home-feed-state',
+      revision: feed.revision,
+      entries: feed.entries,
+      totalUnreadCount: feed.totalUnreadCount,
+      todayCount: feed.todayCount,
     });
     this.onUnreadCountChanged?.();
   }
@@ -217,13 +227,11 @@ export class HomePanelProvider implements vscode.Disposable {
                   getTopicRuleKey(q) === expectedKey
               )
           ) {
-            await this.watches.recordSearchResults(
-              current,
-              current.sort,
-              result.papers.map((p) => p.id),
-              false,
-              expectedRevision
-            );
+            await this.watches.recordCheckResult({
+              watchId: current.id,
+              ruleRevision: expectedRevision,
+              papers: result.papers,
+            });
           }
         } catch {
           failed++;
@@ -372,7 +380,15 @@ export class HomePanelProvider implements vscode.Disposable {
         this.ready = true;
         this.navigate();
         this.post({ type: 'home-refresh-state', refreshing: this.refreshing, failed: 0 });
+        this.post({ type: 'home-feed-state', ...this.watches.getFeedState() });
         return this.scan();
+      case 'home-feed-request':
+        this.post({ type: 'home-feed-state', ...this.watches.getFeedState() });
+        return;
+      case 'home-feed-mark-paper-read':
+        return this.watches.markPaperRead(m.entryId);
+      case 'home-feed-mark-all-read':
+        return this.watches.markAllRead(m.throughRevision);
       case 'home-topic-search': {
         const { requestId, query, sort, filters, kind, keywords, excludeTerms, issns, authors } = m;
         const spec = { query, kind, keywords, excludeTerms, issns, authors };
@@ -385,24 +401,6 @@ export class HomePanelProvider implements vscode.Disposable {
         this.lastResult = { requestId, papers: result.papers };
         this.post({ type: 'home-topic-search-result', requestId, ...result });
         this.matchLocal();
-        const specKey = getTopicRuleKey(spec);
-        const watch = this.watches.list().find((w) => getTopicRuleKey(w) === specKey);
-        if (
-          watch &&
-          result.sources.some((s) => s.status === 'ok') &&
-          !filters?.hideRetracted &&
-          !filters?.onlyOaPdf &&
-          (!filters?.yearRange || filters.yearRange === 'all') &&
-          !filters?.sources
-        ) {
-          await this.watches.recordSearchResults(
-            watch,
-            sort,
-            result.papers.map((p) => p.id),
-            true,
-            watch.ruleRevision ?? 0
-          );
-        }
         return;
       }
       case 'home-watch-add':

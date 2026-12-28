@@ -23,7 +23,11 @@ export function Directory() {
 }
 
 function useTotalUnread() {
-  return useHome(s => s.config?.queries.reduce((sum, w) => sum + (w.unreadCount ?? 0), 0) ?? 0);
+  return useHome(s =>
+    s.feedEntries.length > 0
+      ? s.totalUnreadCount
+      : s.config?.queries.reduce((sum, w) => sum + (w.unreadCount ?? 0), 0) ?? 0
+  );
 }
 
 function TopicPreview({ watch }: { watch: TopicWatchQuery }) {

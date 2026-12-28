@@ -1,16 +1,50 @@
-import { BookOpen, RefreshCw, Search, X } from 'lucide-react';
+import { BookOpen, Inbox, LayoutGrid, RefreshCw, Search, X } from 'lucide-react';
 import { clearSearch, useHome, patch, search } from './store';
 import { HomeTopBar } from './components/HomeTopBar';
 import { SearchHero } from './components/SearchHero';
 import { FilterBar } from './components/FilterBar';
 import { TopicLibraryRail, TopicOverview } from './components/TopicLibraryRail';
+import { TopicFeed } from './components/TopicFeed';
 import { PaperResultCard } from './components/PaperResultCard';
 import { LocalLibraryTab } from './components/LocalLibraryTab';
 import { DownloadSettingsModal } from './components/DownloadSettingsModal';
 
 function Results() {
-  const { t, result, loading, config } = useHome();
-  if (!result && !loading && config?.queries.length) return <TopicOverview />;
+  const { t, result, loading, config, feedView, todayCount, totalUnreadCount } = useHome();
+  if (!result && !loading && config?.queries.length) {
+    return (
+      <section className="discover-hub">
+        <nav className="feed-tabs" aria-label={t('home.allUpdates')}>
+          <button
+            type="button"
+            aria-pressed={feedView === 'today'}
+            onClick={() => patch({ feedView: 'today' })}
+          >
+            <Inbox />
+            {t('home.feedToday')}
+            {todayCount > 0 && <span className="tab-count">{todayCount}</span>}
+          </button>
+          <button
+            type="button"
+            aria-pressed={feedView === 'unread'}
+            onClick={() => patch({ feedView: 'unread' })}
+          >
+            {t('home.feedUnread')}
+            {totalUnreadCount > 0 && <span className="tab-count unread">{totalUnreadCount}</span>}
+          </button>
+          <button
+            type="button"
+            aria-pressed={feedView === 'overview'}
+            onClick={() => patch({ feedView: 'overview' })}
+          >
+            <LayoutGrid />
+            {t('home.overviewTitle')}
+          </button>
+        </nav>
+        {feedView === 'overview' ? <TopicOverview /> : <TopicFeed />}
+      </section>
+    );
+  }
   const failed = result && !result.sources.some((s) => s.status === 'ok');
   const partial = result?.sources.some((s) => s.status !== 'ok' && s.status !== 'skipped');
   return (
@@ -62,7 +96,7 @@ function Results() {
 }
 
 export function HomeApp() {
-  const { config, tab, modal, error, t } = useHome();
+  const { config, tab, modal, error, t, result, loading } = useHome();
   return (
     <>
       <HomeTopBar />
@@ -82,7 +116,7 @@ export function HomeApp() {
             <TopicLibraryRail />
             <main>
               <SearchHero />
-              <FilterBar />
+              {(result || loading) && <FilterBar />}
               <Results />
             </main>
           </div>

@@ -3,6 +3,7 @@ import type { ExtToHomeMessage } from '../../types/messages';
 import type {
   DownloadTaskState,
   HomeTabId,
+  TopicFeedEntry,
   TopicSearchFilters,
   TopicSearchSort,
   TopicSearchSpec
@@ -12,11 +13,18 @@ import { createTranslator } from '../sidePanel/i18n/dictionary';
 import { send } from './vscode';
 
 type Message<T extends ExtToHomeMessage['type']> = Extract<ExtToHomeMessage, { type: T }>;
+export type FeedViewMode = 'today' | 'unread' | 'overview';
+
 interface HomeState {
   config?: Message<'home-init-state'>;
   tab: HomeTabId;
   input: string;
   activeWatchId?: string;
+  feedView: FeedViewMode;
+  feedEntries: TopicFeedEntry[];
+  totalUnreadCount: number;
+  todayCount: number;
+  trackingRevision: number;
   filters: TopicSearchFilters;
   sort: TopicSearchSort;
   loading: boolean;
@@ -35,6 +43,11 @@ interface HomeState {
 export const useHome = create<HomeState>(() => ({
   tab: 'discover',
   input: '',
+  feedView: 'overview',
+  feedEntries: [],
+  totalUnreadCount: 0,
+  todayCount: 0,
+  trackingRevision: 0,
   filters: {},
   sort: 'newest',
   loading: false,
@@ -135,6 +148,20 @@ export function receive(m: ExtToHomeMessage) {
       if (state.config) patch({
         config: { ...state.config, queries: m.queries },
         activeWatchId: m.queries.find(w => w.id === state.activeWatchId)?.id,
+        totalUnreadCount: m.totalUnreadCount,
+        ...(m.todayCount !== undefined ? { todayCount: m.todayCount } : {}),
+        ...(m.revision !== undefined ? { trackingRevision: m.revision } : {}),
+      });
+      break;
+    case 'home-feed-state':
+      patch({
+        feedEntries: m.entries,
+        totalUnreadCount: m.totalUnreadCount,
+        todayCount: m.todayCount,
+        trackingRevision: m.revision,
+        ...(state.feedEntries.length === 0 && m.entries.length > 0 && state.feedView === 'overview'
+          ? { feedView: m.todayCount > 0 ? 'today' : m.totalUnreadCount > 0 ? 'unread' : 'overview' }
+          : {}),
       });
       break;
     case 'home-refresh-state':

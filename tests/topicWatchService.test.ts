@@ -5,15 +5,14 @@ import { TopicTrackerService } from '../src/services/topicTrackerService';
 import type { TopicWatchQuery } from '../src/types/models';
 
 function service(items: TopicWatchQuery[] = []) {
+  const store = new Map<string, unknown>([[TOPIC_WATCH_STORAGE_KEY, items]]);
   return new TopicWatchService({
     get(key) {
-      assert.equal(key, 'chunzen.topicWatchQueries.v1');
-      return items;
+      return store.get(key);
     },
     async update(key, next) {
-      assert.equal(key, TOPIC_WATCH_STORAGE_KEY);
       await Promise.resolve();
-      items = next;
+      store.set(key, next);
     }
   });
 }

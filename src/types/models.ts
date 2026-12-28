@@ -408,6 +408,51 @@ export interface TopicWatchQuery extends TopicWatchRules {
   ruleRevision?: number;
 }
 
+export type TopicPaperSnapshot = Pick<
+  TopicPaper,
+  | 'id'
+  | 'sources'
+  | 'title'
+  | 'authors'
+  | 'venue'
+  | 'year'
+  | 'publishedDate'
+  | 'citedByCount'
+  | 'doi'
+  | 'arxivId'
+  | 'pmid'
+  | 'pmcId'
+  | 'url'
+  | 'openAccessPdfUrl'
+  | 'keywords'
+  | 'issns'
+  | 'retractionStatus'
+  | 'pubPeerUrl'
+>;
+
+export interface TopicFeedHit {
+  watchId: string;
+  discoveredAt: number;
+  readAt?: number;
+  createdRevision: number;
+}
+
+export interface TopicFeedEntry {
+  id: string;
+  identityKeys: string[];
+  paper: TopicPaperSnapshot;
+  firstDiscoveredAt: number;
+  paperReadAt?: number;
+  hits: TopicFeedHit[];
+}
+
+export interface TopicTrackingStateV2 {
+  version: 2;
+  revision: number;
+  watches: TopicWatchQuery[];
+  feed: TopicFeedEntry[];
+}
+
 export type HomeTabId = 'discover' | 'library';
 export type DownloadSourceKind = 'arxiv' | 'openalex-oa' | 'europe-pmc' | 'ezproxy' | 'custom-template';
 
