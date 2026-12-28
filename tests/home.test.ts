@@ -98,3 +98,18 @@ test('Home ignores stale search and match results and keeps the active tab on th
   assert.equal(state.matches.id, 'second');
   assert.equal(state.tasks.id.status, 'downloading');
 });
+
+test('selectTopic defaults to relevance search even when saved watch has sort newest', async () => {
+  (globalThis as any).document = { querySelector: () => null };
+  const { useHome, selectTopic } = await import('../src/webviews/home/store');
+  useHome.setState({
+    config: {
+      type: 'home-init-state',
+      queries: [{ id: 'w1', query: 'transformer', kind: 'keyword', sort: 'newest', createdAt: 1 }],
+    } as any,
+  });
+  selectTopic('w1');
+  assert.equal(useHome.getState().input, 'transformer');
+  assert.equal(useHome.getState().loading, true);
+  assert.equal(useHome.getState().sort, 'relevance');
+});

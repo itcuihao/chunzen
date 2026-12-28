@@ -105,6 +105,7 @@ export function selectTopic(watchId: string) {
     ?? watches?.find(w => w.query.toLowerCase() === watchId.trim().toLowerCase());
   patch({ tab: 'discover', activeWatchId: watch?.id });
   if (watch) {
+    // Always default to relevance instead of legacy watch.sort ?? 'relevance'.
     search(
       {
         query: watch.query,
@@ -114,7 +115,7 @@ export function selectTopic(watchId: string) {
         issns: watch.issns,
         authors: watch.authors,
       },
-      watch.sort ?? 'relevance',
+      'relevance',
       {}
     );
   } else {

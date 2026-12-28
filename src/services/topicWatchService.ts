@@ -69,7 +69,7 @@ function normalizeWatch(watch: TopicWatchQuery): TopicWatchQuery {
     issns: rules.issns,
     authors: rules.authors,
     ruleRevision: Number.isInteger(watch.ruleRevision) && (watch.ruleRevision ?? 0) >= 0 ? watch.ruleRevision : 0,
-    sort: watch.sort === 'cited' || watch.sort === 'relevance' ? watch.sort : 'newest',
+    sort: watch.sort === 'cited' || watch.sort === 'newest' ? watch.sort : 'relevance',
     pinned: watch.pinned === true,
     unreadCount: Math.max(0, Math.floor(watch.unreadCount || 0)),
     autoCheck: watch.autoCheck === 'daily' || watch.autoCheck === 'weekly' ? watch.autoCheck : 'manual',
@@ -289,7 +289,7 @@ export class TopicWatchService {
     return task;
   }
 
-  addOrUpdate(query: string, sort: TopicSearchSort = 'newest', options: Omit<WatchPatch, 'query' | 'sort'> = {}, addOnly = false) {
+  addOrUpdate(query: string, sort: TopicSearchSort = 'relevance', options: Omit<WatchPatch, 'query' | 'sort'> = {}, addOnly = false) {
     const candidateRules = normalizeTopicRules({ ...options, query });
     if (!hasPositiveCondition(candidateRules)) return Promise.resolve();
     const targetKey = getTopicRuleKey(candidateRules);
