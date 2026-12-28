@@ -12,6 +12,7 @@
   <a href="https://github.com/itcuihao/chunzen/actions/workflows/ci.yml"><img src="https://github.com/itcuihao/chunzen/actions/workflows/ci.yml/badge.svg" alt="CI workflow status" /></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen"><img src="https://img.shields.io/visual-studio-marketplace/v/HaoC.chunzen" alt="VS Code Marketplace version" /></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen"><img src="https://img.shields.io/visual-studio-marketplace/i/HaoC.chunzen" alt="VS Code Marketplace installs" /></a>
+  <a href="https://open-vsx.org/extension/HaoC/chunzen"><img src="https://img.shields.io/open-vsx/v/HaoC/chunzen" alt="Open VSX version" /></a>
   <img src="https://img.shields.io/badge/VS%20Code-%3E%3D1.85.0-blue" alt="Requires VS Code 1.85.0 or later" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" />
 </p>
@@ -45,6 +46,8 @@
 
    **Alternative: manual VSIX install.** Download the latest `chunzen-*.vsix` from [GitHub Releases](https://github.com/itcuihao/chunzen/releases), then in VS Code open the Extensions view, click the `...` menu in the top-right corner, and choose **Install from VSIX...**.
 
+   **Open VSX.** Cursor, Windsurf, VSCodium, and Trae users can install ChunZen from [Open VSX](https://open-vsx.org/extension/HaoC/chunzen).
+
    <p align="center">
      <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/install.png" alt="Installing the ChunZen VSIX package from the VS Code Extensions view" />
    </p>
@@ -65,11 +68,25 @@
 
 ```json
 "chunzen.translation.openai.profiles": [
-  { "name": "xAI Grok", "baseUrl": "https://api.x.ai/v1", "apiKey": "<your-xai-api-key>", "model": "<selected-grok-model>" }
+  { "name": "xAI Grok", "baseUrl": "https://api.x.ai/v1", "model": "<selected-grok-model>" }
 ]
 ```
 
+Enter API keys in the ChunZen Settings panel. Keys are stored encrypted in VS Code `SecretStorage`; they are never written in plaintext to `settings.json` or synced through Settings Sync.
+
 ChunZen is an independent open-source project and is not affiliated with or endorsed by xAI, OpenAI, OpenRouter or any other model provider.
+
+## How ChunZen Compares
+
+| Tool | Where it fits | Workflow and screening | Signals and handoff | Privacy and models |
+|---|---|---|---|---|
+| **ChunZen** | Academic PDF workspace inside VS Code and compatible editors | Interactive in-editor bilingual reading; figure screening uses no model tokens, with low-token skim summaries available | Journal metrics, topic tracking and retraction signals; exports structured Markdown and an annotated PDF copy without changing the source, with Zotero Connector support | MIT-licensed, local-first BYOK with OpenAI-compatible providers and Ollama |
+| **ParaRead** | VS Code/Open VSX bilingual PDF reader | Strong sentence-level hover translation and Ollama support; no 0-token figure screening or low-token skim | Does not offer ChunZen's journal/retraction alerts, topic tracking, or Obsidian/Zotero dual-channel export | Supports local Ollama; provider options depend on its configuration |
+| **PDFMathTranslate (pdf2zh)** | Batch translation into static bilingual PDFs | Strong equation-preserving dual-language PDF generation; Python/uv setup is required and output is static rather than interactive in-editor reading | Does not provide AI explanations, triage, or journal alerts | Batch workflow; model options depend on selected deployment and provider |
+| **Zotero + Plugins** | Standalone reference library and broad research ecosystem | Excellent reference management; reading and translation workflows depend on selected plugins and separate desktop-app use outside VS Code/Cursor | Plugin setup and version maintenance vary; ChunZen can connect through Zotero Connector and export annotated PDF copies | Broad ecosystem with plugin-specific integrations and model choices |
+| **ReadPaper** | Turnkey Chinese web/cloud reading workspace | Convenient cloud reading outside the editor | Reading and export capabilities follow its hosted platform | Closed cloud platform; does not provide ChunZen's local-first BYOK/Ollama workflow or MIT-licensed codebase |
+
+The tools serve different workflows: ChunZen focuses on interactive in-editor reading and local control, while each alternative has strengths in its own reading, translation, or reference-management setting.
 
 ## Supported Providers
 

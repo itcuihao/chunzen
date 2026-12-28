@@ -51,3 +51,22 @@ jobs:
           files: "*.vsix"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish to Open VSX
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "Skipping Open VSX publish: OVSX_PAT secret is not configured."
+            exit 0
+          fi
+
+          shopt -s nullglob
+          vsix_files=( *.vsix )
+          if [ "${#vsix_files[@]}" -ne 1 ]; then
+            echo "Expected exactly one packaged VSIX file; found ${#vsix_files[@]}." >&2
+            exit 1
+          fi
+
+          npx --yes ovsx publish "${vsix_files[0]}" -p "$OVSX_PAT"

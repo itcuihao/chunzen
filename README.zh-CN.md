@@ -16,6 +16,7 @@
   <a href="https://github.com/itcuihao/chunzen/actions/workflows/ci.yml"><img src="https://github.com/itcuihao/chunzen/actions/workflows/ci.yml/badge.svg" alt="CI 工作流状态" /></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen"><img src="https://img.shields.io/visual-studio-marketplace/v/HaoC.chunzen" alt="VS Code Marketplace 版本" /></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=HaoC.chunzen"><img src="https://img.shields.io/visual-studio-marketplace/i/HaoC.chunzen" alt="VS Code Marketplace 安装量" /></a>
+  <a href="https://open-vsx.org/extension/HaoC/chunzen"><img src="https://img.shields.io/open-vsx/v/HaoC/chunzen" alt="Open VSX 版本" /></a>
   <img src="https://img.shields.io/badge/VSCode-%3E%3D1.85.0-blue" alt="VSCode 1.85.0 及以上" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT 许可证" />
 </p>
@@ -88,6 +89,8 @@
 
    备选离线安装：在项目的 **Releases** 页面下载最新打包的 `chunzen-*.vsix` 插件文件，打开 VS Code，进入扩展视图，点击右上角的 `...` 更多操作菜单，选择 **从 VSIX 安装... (Install from VSIX...)**，导入下载好的 `.vsix` 文件完成安装。
 
+   **Open VSX 安装：** Cursor、Windsurf、VSCodium 和 Trae 用户可从 [Open VSX](https://open-vsx.org/extension/HaoC/chunzen) 安装春蝉。
+
    <p align="center">
      <img src="https://raw.githubusercontent.com/itcuihao/chunzen/main/media/install.png" alt="在 VS Code 扩展视图中从 VSIX 安装春蝉插件" />
    </p>
@@ -106,11 +109,25 @@
 
 ```json
 "chunzen.translation.openai.profiles": [
-  { "name": "xAI Grok", "baseUrl": "https://api.x.ai/v1", "apiKey": "<your-xai-api-key>", "model": "<selected-grok-model>" }
+  { "name": "xAI Grok", "baseUrl": "https://api.x.ai/v1", "model": "<selected-grok-model>" }
 ]
 ```
 
+请在春蝉 **设置** 面板中填写 API Key。密钥通过 VS Code `SecretStorage` 加密保存，不会以明文写入 `settings.json`，也不会通过 Settings Sync 同步。
+
 春蝉是独立开源项目，与 xAI、OpenAI、OpenRouter 等模型服务商没有官方合作或背书关系。
+
+## 竞品对比
+
+| 工具 | 适用场景 | 阅读与初筛 | 信息提示与交接 | 隐私与模型 |
+|---|---|---|---|---|
+| **ChunZen 春蝉** | VS Code 及兼容编辑器内的学术 PDF 工作区 | 编辑器内交互式双语阅读；图表初筛不消耗模型 Token，并提供低 Token 精读速览 | 期刊指标、主题追踪与撤稿提示；可导出结构化 Markdown 和批注 PDF 副本，不改动原文件，并支持 Zotero Connector | MIT 开源、本地优先；支持自备密钥、OpenAI 兼容服务与 Ollama |
+| **ParaRead** | VS Code / Open VSX 双语 PDF 阅读器 | 句级悬停翻译和 Ollama 是其特点；没有 0 Token 图表初筛或低 Token 速览 | 不提供春蝉的期刊/撤稿提示、主题追踪或 Obsidian/Zotero 双通道导出 | 支持本地 Ollama；服务选项取决于其配置 |
+| **PDFMathTranslate (pdf2zh)** | 批量生成静态双语 PDF | 擅长生成保留公式的双语 PDF；需配置 Python/uv，产物是静态文档，不是编辑器内交互阅读 | 不提供 AI 释义、论文初筛或期刊提示 | 批处理工作流；模型选项取决于部署与服务商 |
+| **Zotero + 插件** | 独立文献库与成熟研究生态 | 文献管理能力成熟；阅读和翻译流程取决于所选插件，并需在 VS Code/Cursor 之外使用桌面应用 | 插件安装与版本维护因组合而异；春蝉可通过 Zotero Connector 对接，并导出批注 PDF 副本 | 生态广泛，插件集成和模型选择各异 |
+| **ReadPaper** | 开箱即用的中文网页/云端阅读工作区 | 便捷的云端阅读体验，工作流在编辑器之外 | 阅读和导出能力由其托管平台提供 | 闭源云平台，不具备春蝉的本地优先 BYOK/Ollama 工作流或 MIT 开源代码 |
+
+这些工具面向不同工作流：春蝉侧重编辑器内交互阅读与本地控制，其他产品则在各自的阅读、翻译或文献管理场景中有其优势。
 
 ## 翻译引擎配置
 

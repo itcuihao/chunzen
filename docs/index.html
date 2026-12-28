@@ -749,6 +749,55 @@
       color: var(--muted);
       max-width: 56ch;
     }
+
+    .compare-scroll {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      background: var(--bg-elevated);
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .workflow-compare-table {
+      width: 100%;
+      min-width: 900px;
+      border-collapse: collapse;
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.65;
+    }
+
+    .workflow-compare-table th,
+    .workflow-compare-table td {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    .workflow-compare-table th:last-child,
+    .workflow-compare-table td:last-child { border-right: 0; }
+    .workflow-compare-table tbody tr:last-child td { border-bottom: 0; }
+    .workflow-compare-table thead th {
+      background: var(--card);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+    .workflow-compare-table th:first-child,
+    .workflow-compare-table td:first-child {
+      width: 150px;
+      font-weight: 700;
+    }
+    .workflow-compare-table tbody tr:first-child td:first-child { color: var(--amber); }
+    .workflow-compare-table tbody tr:hover td { background: var(--card-soft); }
+    .compare-hint {
+      margin: 12px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
     .setup-copy code {
       font-family: var(--font-mono);
       font-size: 12.5px;
@@ -1239,6 +1288,7 @@
 
       <nav class="nav" aria-label="Primary">
         <a href="#features" data-en="Features" data-zh="核心能力">Features</a>
+        <a href="#compare" data-en="Compare" data-zh="竞品对比">Compare</a>
         <a href="#setup" data-en="Setup" data-zh="引擎接入">Setup</a>
         <a href="#privacy" data-en="Privacy" data-zh="隐私安全">Privacy</a>
         <a href="https://github.com/itcuihao/chunzen" target="_blank" rel="noopener">GitHub</a>
@@ -1476,6 +1526,76 @@
             </div>
           </article>
         </div>
+      </div>
+    </section>
+
+    <section class="section" id="compare">
+      <div class="container">
+        <div class="section-head-row">
+          <div>
+            <span class="eyebrow" data-en="Workflow Comparison" data-zh="工作流对比">Workflow Comparison</span>
+            <h2 data-en="How ChunZen Compares" data-zh="春蝉与其他工具">How ChunZen Compares</h2>
+          </div>
+          <p class="section-note" data-en="Different tools serve different research workflows. This overview compares their primary strengths and supported workflows." data-zh="不同工具适合不同研究流程。以下概览对比各自的主要优势与支持的工作方式。">Different tools serve different research workflows. This overview compares their primary strengths and supported workflows.</p>
+        </div>
+
+        <div class="compare-scroll" role="region" aria-label="Tool comparison table" data-en-aria="Tool comparison table" data-zh-aria="工具对比表" tabindex="0">
+          <table class="workflow-compare-table">
+            <thead>
+              <tr>
+                <th scope="col" data-en="Tool" data-zh="工具">Tool</th>
+                <th scope="col" data-en="In-Editor Workflow" data-zh="编辑器内工作流">In-Editor Workflow</th>
+                <th scope="col" data-en="Figure Screening & Skim" data-zh="图表初筛与速览">Figure Screening &amp; Skim</th>
+                <th scope="col" data-en="Journal & Retraction Signals" data-zh="期刊与撤稿提示">Journal &amp; Retraction Signals</th>
+                <th scope="col" data-en="Export & Agent Handoff" data-zh="导出与 Agent 交接">Export &amp; Agent Handoff</th>
+                <th scope="col" data-en="Privacy & Model Flexibility" data-zh="隐私与模型灵活性">Privacy &amp; Model Flexibility</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-en="ChunZen" data-zh="ChunZen 春蝉">ChunZen</td>
+                <td data-en="Interactive bilingual PDF reading inside VS Code and compatible editors." data-zh="在 VS Code 及兼容编辑器中交互式双语阅读 PDF。">Interactive bilingual PDF reading inside VS Code and compatible editors.</td>
+                <td data-en="Figure and table previews use 0 model tokens; low-token skim summaries are available." data-zh="图表预览不消耗模型 Token；另提供低 Token 精读速览。">Figure and table previews use 0 model tokens; low-token skim summaries are available.</td>
+                <td data-en="Journal metrics, topic tracking, and retraction signals." data-zh="提供期刊指标、主题追踪与撤稿提示。">Journal metrics, topic tracking, and retraction signals.</td>
+                <td data-en="Exports structured Markdown and an annotated PDF copy without changing the source; supports Zotero Connector." data-zh="导出结构化 Markdown 和批注 PDF 副本，不改动原文件；支持 Zotero Connector。">Exports structured Markdown and an annotated PDF copy without changing the source; supports Zotero Connector.</td>
+                <td data-en="MIT-licensed and local-first, with BYOK, OpenAI-compatible providers, and Ollama." data-zh="MIT 开源、本地优先，支持自备密钥、OpenAI 兼容服务与 Ollama。">MIT-licensed and local-first, with BYOK, OpenAI-compatible providers, and Ollama.</td>
+              </tr>
+              <tr>
+                <td data-en="ParaRead" data-zh="ParaRead">ParaRead</td>
+                <td data-en="A VS Code / Open VSX bilingual PDF reader with sentence-level hover translation." data-zh="VS Code / Open VSX 双语 PDF 阅读器，支持句级悬停翻译。">A VS Code / Open VSX bilingual PDF reader with sentence-level hover translation.</td>
+                <td data-en="Strong sentence-level translation and Ollama support; no 0-token figure screening or low-token skim." data-zh="句级翻译和 Ollama 支持是其特点；没有 0 Token 图表初筛或低 Token 速览。">Strong sentence-level translation and Ollama support; no 0-token figure screening or low-token skim.</td>
+                <td data-en="Does not include ChunZen's journal or retraction alerts and topic tracking." data-zh="不包含春蝉提供的期刊/撤稿提示与主题追踪。">Does not include ChunZen's journal or retraction alerts and topic tracking.</td>
+                <td data-en="Does not provide ChunZen's Obsidian/Zotero dual-channel export." data-zh="不提供春蝉的 Obsidian/Zotero 双通道导出。">Does not provide ChunZen's Obsidian/Zotero dual-channel export.</td>
+                <td data-en="Supports Ollama; provider options depend on its configuration." data-zh="支持 Ollama；服务选项取决于其配置。">Supports Ollama; provider options depend on its configuration.</td>
+              </tr>
+              <tr>
+                <td data-en="PDFMathTranslate (pdf2zh)" data-zh="PDFMathTranslate (pdf2zh)">PDFMathTranslate (pdf2zh)</td>
+                <td data-en="Batch-oriented workflow with Python/uv setup; generates static PDFs rather than interactive in-editor reading." data-zh="面向批处理，需配置 Python/uv；生成静态 PDF，而非编辑器内交互阅读。">Batch-oriented workflow with Python/uv setup; generates static PDFs rather than interactive in-editor reading.</td>
+                <td data-en="Strong equation-preserving static bilingual PDF generation; no interactive figure screening or skim workflow." data-zh="擅长生成保留公式的静态双语 PDF；不提供交互式图表初筛或速览流程。">Strong equation-preserving static bilingual PDF generation; no interactive figure screening or skim workflow.</td>
+                <td data-en="No AI explanations, paper triage, or journal alerts." data-zh="不提供 AI 释义、论文初筛或期刊提示。">No AI explanations, paper triage, or journal alerts.</td>
+                <td data-en="Produces translated PDF documents; handoff depends on the surrounding workflow." data-zh="产出翻译后的 PDF 文档；后续交接取决于周边工作流。">Produces translated PDF documents; handoff depends on the surrounding workflow.</td>
+                <td data-en="Model choices depend on the selected deployment and provider." data-zh="模型选择取决于所用部署方式与服务商。">Model choices depend on the selected deployment and provider.</td>
+              </tr>
+              <tr>
+                <td data-en="Zotero + Plugins" data-zh="Zotero + 插件">Zotero + Plugins</td>
+                <td data-en="A gold-standard standalone reference library and ecosystem; uses a separate desktop app outside VS Code/Cursor." data-zh="成熟的独立文献库与生态；需在 VS Code/Cursor 之外使用桌面应用。">A gold-standard standalone reference library and ecosystem; uses a separate desktop app outside VS Code/Cursor.</td>
+                <td data-en="Reading and screening depend on the selected plugins." data-zh="阅读与初筛能力取决于所选插件。">Reading and screening depend on the selected plugins.</td>
+                <td data-en="Signals depend on configured plugins and sources." data-zh="提示信息取决于配置的插件和数据源。">Signals depend on configured plugins and sources.</td>
+                <td data-en="Plugin setup and version maintenance vary; ChunZen bridges to Zotero Connector and exports annotated PDF copies." data-zh="插件安装和版本维护因组合而异；春蝉可对接 Zotero Connector 并导出批注 PDF 副本。">Plugin setup and version maintenance vary; ChunZen bridges to Zotero Connector and exports annotated PDF copies.</td>
+                <td data-en="A broad ecosystem with integrations and model choices varying by plugin." data-zh="生态广泛，集成与模型选择因插件而异。">A broad ecosystem with integrations and model choices varying by plugin.</td>
+              </tr>
+              <tr>
+                <td data-en="ReadPaper" data-zh="ReadPaper">ReadPaper</td>
+                <td data-en="A turnkey Chinese web and cloud reading workspace outside the editor." data-zh="开箱即用的中文网页与云端阅读工作区，工作流在编辑器之外。">A turnkey Chinese web and cloud reading workspace outside the editor.</td>
+                <td data-en="Convenient hosted reading; features follow its cloud workspace." data-zh="提供便捷的托管阅读体验，具体功能以其云端工作区为准。">Convenient hosted reading; features follow its cloud workspace.</td>
+                <td data-en="Signals and alerts follow its hosted product features." data-zh="提示和预警能力以其托管产品功能为准。">Signals and alerts follow its hosted product features.</td>
+                <td data-en="Export and handoff follow its hosted platform." data-zh="导出和交接能力以其托管平台为准。">Export and handoff follow its hosted platform.</td>
+                <td data-en="A closed cloud platform; it does not offer ChunZen's local-first BYOK/Ollama workflow or MIT open-source codebase." data-zh="闭源云平台；不提供春蝉的本地优先 BYOK/Ollama 工作流或 MIT 开源代码。">A closed cloud platform; it does not offer ChunZen's local-first BYOK/Ollama workflow or MIT open-source codebase.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="compare-hint" data-en="On narrow screens, scroll the table horizontally to see every dimension." data-zh="在窄屏上可横向滚动表格查看全部维度。">On narrow screens, scroll the table horizontally to see every dimension.</p>
       </div>
     </section>
 
