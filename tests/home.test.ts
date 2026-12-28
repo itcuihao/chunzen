@@ -113,3 +113,17 @@ test('selectTopic defaults to relevance search even when saved watch has sort ne
   assert.equal(useHome.getState().loading, true);
   assert.equal(useHome.getState().sort, 'relevance');
 });
+
+test('Home discovery card and rail alignment hooks stay wired', async () => {
+  const { readFileSync } = await import('node:fs');
+  const card = readFileSync('src/webviews/home/components/PaperResultCard.tsx', 'utf8');
+  const rail = readFileSync('src/webviews/home/components/TopicLibraryRail.tsx', 'utf8');
+  const css = readFileSync('src/webviews/home/styles/home.css', 'utf8');
+  assert.ok(card.includes('row wrap card-actions'));
+  assert.ok(card.includes('row wrap link-group'));
+  assert.ok(!card.includes('end link-group'));
+  assert.ok(rail.includes("'watch is-editing'"));
+  assert.ok(rail.includes('className="rail-refresh"'));
+  assert.ok(css.includes('.watch.is-editing select'));
+  assert.ok(css.includes('justify-content: space-between'));
+});

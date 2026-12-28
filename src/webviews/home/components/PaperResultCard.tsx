@@ -78,6 +78,7 @@ export function PaperResultCard({ paper: p }: { paper: TopicPaper }) {
         </details>
       )}
       <footer className="row wrap">
+        <div className="row wrap card-actions">
         {path ? (
           <>
             <Check />
@@ -116,7 +117,8 @@ export function PaperResultCard({ paper: p }: { paper: TopicPaper }) {
             </button>
           </>
         )}
-        <div className="row wrap end link-group">
+        </div>
+        <div className="row wrap link-group">
           {primary && (
             <button
               className="doi-primary"

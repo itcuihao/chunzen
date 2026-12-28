@@ -365,6 +365,8 @@ article footer {
   margin-top: 14px;
   font-size: 13px;
   color: var(--accent);
+  justify-content: space-between;
+  gap: 10px 14px;
 }
 .keyword-row {
   margin-top: 8px;
@@ -494,6 +496,27 @@ aside nav button {
   flex: 1;
   min-height: 110px;
 }
+.discover aside .list {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.discover aside > .resume {
+  margin-top: auto;
+}
+.discover aside > .resume + .dir-hint {
+  margin-top: 0;
+}
+.discover aside .rail-refresh {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.discover aside .rail-refresh:hover:not(:disabled) {
+  background: var(--wash);
+}
 .discover aside {
   border: 0;
   border-right: 1px solid var(--line);
@@ -550,7 +573,8 @@ aside nav button {
 }
 .rename-watch input {
   flex: 1;
-  padding: 3px 5px;
+  height: 26px;
+  padding: 3px 7px;
   font-size: 12px;
 }
 .watch button {
@@ -567,10 +591,26 @@ aside nav button {
 .watch .unread {
   margin-top: 3px;
 }
+.rename-watch button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.rename-watch button:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
 .watch select {
   margin-left: 31px;
   font-size: 12px;
   padding: 2px 4px;
+}
+.watch.is-editing select {
+  margin-left: 0;
 }
 .watch .row + .row {
   margin-top: 5px;

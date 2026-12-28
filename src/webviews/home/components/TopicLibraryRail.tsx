@@ -67,10 +67,10 @@ function CheckedDate({ at }: { at?: number }) {
   );
 }
 
-function RefreshAll() {
+function RefreshAll({ className }: { className?: string }) {
   const { refreshing, t } = useHome();
   return (
-    <button disabled={refreshing} onClick={() => send({ type: 'home-watch-refresh-all' })}>
+    <button className={className} disabled={refreshing} onClick={() => send({ type: 'home-watch-refresh-all' })}>
       <RefreshCw />
       {t(refreshing ? 'home.refreshing' : 'home.refresh')}
     </button>
@@ -186,7 +186,7 @@ export function TopicLibraryRail() {
             {filtered.map((w) => (
               <div
                 key={w.id}
-                className="watch"
+                className={editing?.id === w.id ? 'watch is-editing' : 'watch'}
                 aria-current={(activeWatchId ? activeWatchId === w.id : activeQuery === w.query.toLowerCase()) || undefined}
               >
                 {editing?.id === w.id ? (
@@ -262,7 +262,7 @@ export function TopicLibraryRail() {
               </div>
             ))}
           </div>
-          {!overview && watches.length > 0 && <RefreshAll />}
+          {!overview && watches.length > 0 && <RefreshAll className="rail-refresh" />}
         </>
       ) : (
         <div className="list">
