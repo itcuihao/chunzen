@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
 import type { FigurePreviewRequest, FigurePreviewResult } from '../../../types/messages';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { onMessage, postMessage } from '../vscode';
+import { useInlineCloudTask } from './useInlineCloudTask';
 
 interface PagePreviewProps {
+  figureContext?: { caption: string; label?: string; pageNumber?: number };
   title: string;
   pageNumber?: number;
   text?: string;
@@ -61,13 +63,40 @@ export function usePagePreview() {
   return { openPreview, preview: props };
 }
 
-export function PagePreviewModal({ title, pageNumber, text, translation, dataUrl, loading, errorReason, onClose }: PagePreviewProps) {
+export function PagePreviewModal({ figureContext, title, pageNumber, text, translation, dataUrl, loading, errorReason, onClose }: PagePreviewProps) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const output = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<'entering' | 'open' | 'closing'>('entering');
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const visible = phase === 'open';
+  const { run, busy, response, upsell, notice } = useInlineCloudTask(
+    JSON.stringify([title, pageNumber, figureContext?.caption]), onClose
+  );
+  const analysis = response?.type === 'cloudFigureAnalyzeResult' ? response.result : undefined;
+
+  const showUpsell = Boolean(upsell);
+  useLayoutEffect(() => {
+    const container = body.current;
+    if (!container) return;
+    if (showUpsell) container.scrollTop = 0;
+    else if (response && output.current) {
+      const top = output.current.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      if (top > 12) container.scrollTop += top - 12;
+    }
+  }, [response, showUpsell]);
+
+  function analyze() {
+    if (!figureContext) return;
+    const { caption, label } = figureContext;
+    const paragraphs = useStore.getState().currentPageText?.paragraphs ?? [];
+    const refs = label ? paragraphs.filter(p => p.text !== caption && p.text.includes(label))
+      .slice(0, 6).map(p => p.text) : [];
+    run({ type: 'cloudFigureAnalyze', caption, page: figureContext.pageNumber ?? pageNumber,
+      refs, forceRefresh: Boolean(analysis) });
+  }
 
   useLayoutEffect(() => {
     const node = dialog.current!;
@@ -104,10 +133,19 @@ export function PagePreviewModal({ title, pageNumber, text, translation, dataUrl
           {pageNumber && <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-800 dark:text-amber-200">
             {t('translation.figurePreview.page', { page: pageNumber })}
           </span>}
+          {figureContext && (
+            <button type="button" disabled={busy} onClick={analyze}
+              className="ml-auto flex shrink-0 items-center gap-1 rounded-md bg-amber-500/15 px-2 py-1 hover:bg-amber-500/25 disabled:opacity-60">
+              {busy ? <Loader2 size={13} className="motion-safe:animate-spin" /> :
+                analysis ? <RefreshCw size={13} /> : <Sparkles size={13} />}
+              {t(analysis ? 'cloud.reanalyze' : 'cloud.analyzeFigure')}
+            </button>
+          )}
           <button type="button" aria-label={t('translation.figurePreview.close')} onClick={close}
-            className="ml-auto rounded-md p-1.5 hover:bg-amber-500/15"><X size={16} /></button>
+            className={`${figureContext ? '' : 'ml-auto'} rounded-md p-1.5 hover:bg-amber-500/15`}><X size={16} /></button>
         </header>
-        <div className="cz-thin-scroll min-h-0 overflow-y-auto overscroll-contain p-3">
+        <div ref={body} className="cz-thin-scroll min-h-0 overflow-y-auto overscroll-contain p-3">
+          {upsell}
           {loading ? (
             <div role="status" className="flex justify-center items-center gap-2 py-8">
               <Loader2 size={16} className="motion-safe:animate-spin text-amber-600" />{t('translation.figurePreview.loading')}
@@ -125,6 +163,26 @@ export function PagePreviewModal({ title, pageNumber, text, translation, dataUrl
               {translation && <p className="border-l-2 border-amber-500/60 pl-2">{translation}</p>}
             </div>
           )}
+          <div ref={output}>
+            {notice}
+            {analysis && (
+              <section className="mt-3 space-y-2 rounded-lg bg-amber-500/5 p-3 leading-relaxed break-words">
+                <h3 className="font-semibold">{t('cloud.figure')}</h3>
+                <p>{analysis.summary}</p>
+                {([
+                  ['cloud.x', analysis.x_axis], ['cloud.y', analysis.y_axis],
+                  ['cloud.findings', analysis.findings], ['cloud.conclusion', analysis.conclusion],
+                  ['cloud.limits', analysis.limitations]
+                ] as const).map(([key, value]) => value?.length ? (
+                  <div key={key}>
+                    <strong>{t(key)}</strong>
+                    {typeof value === 'string' ? <p>{value}</p> :
+                      <ul className="list-disc pl-4">{value.map((item, i) => <li key={i}>{item}</li>)}</ul>}
+                  </div>
+                ) : null)}
+              </section>
+            )}
+          </div>
         </div>
       </div>
     </dialog>

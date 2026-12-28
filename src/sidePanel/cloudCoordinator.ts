@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { CloudError, CloudService, cloudErrorMessage, retrieveChunks, type FigureAnalysis, type PageBlock } from '../services/cloudService';
 import type { ConfigService } from '../services/configService';
 import type { DocumentSession, DocumentSessionStore } from '../services/documentSessionStore';
@@ -130,7 +131,13 @@ export class CloudCoordinator {
       const client = this.client();
       if (msg.type === 'cloudPaperQA') {
         const paperKey = session.fingerprint || pdfUri;
-        const cacheKey = buildCloudCacheKey(paperKey, 'paper_qa', lang, msg.question);
+        const local = msg.localContext;
+        const page = local?.pageNumber ?? session.lastPageText?.pageNumber;
+        const selected = local?.selectedText?.trim();
+        // Cache details are truncated, so distinguish even passages with long shared prefixes.
+        const detail = local ? 'ctx-' + createHash('sha256')
+          .update(JSON.stringify([page, selected, msg.question])).digest('hex') : msg.question;
+        const cacheKey = buildCloudCacheKey(paperKey, 'paper_qa', lang, detail);
         if (!msg.forceRefresh) {
           const hit = this.cache.get<CloudAnswer>(cacheKey);
           if (hit) {
@@ -138,7 +145,32 @@ export class CloudCoordinator {
             return;
           }
         }
-        const chunks = retrieveChunks(msg.question, await this.pages(pdfUri, session));
+        const query = selected ? `${msg.question} ${selected}` : msg.question;
+        const ranked = retrieveChunks(query, await this.pages(pdfUri, session));
+        const chunks: typeof ranked = [];
+        const seen = new Set<string>();
+        const usedIds = new Set(ranked.map(chunk => chunk.id));
+        let remaining = 12000;
+        if (page && Number.isInteger(page) && page > 0 && page <= 99999) {
+          let index = 0;
+          for (const paragraph of local?.surroundingParagraphs ?? []) {
+            const text = paragraph.trim().slice(0, 1000).trimEnd();
+            if (!text || seen.has(text)) continue;
+            seen.add(text);
+            while (usedIds.has(`p${page}-b${index}`)) index++;
+            chunks.push({ id: `p${page}-b${index++}`, text });
+            remaining -= text.length;
+            if (chunks.length === 4) break;
+          }
+        }
+        for (const chunk of ranked) {
+          const text = chunk.text.trim();
+          if (!text || seen.has(text) || chunk.text.length > remaining) continue;
+          seen.add(text);
+          chunks.push(chunk);
+          remaining -= chunk.text.length;
+          if (chunks.length === 12) break;
+        }
         if (!chunks.length) throw new CloudError(this.en ? 'No readable text yet. Try again later.' : '暂未读到论文正文，请稍后重试。');
         check();
         track('feature_use', { feature: 'paper_qa' });
@@ -161,27 +193,37 @@ export class CloudCoordinator {
             return;
           }
         }
-        const refs = msg.refs?.slice() ?? [];
-        if (msg.page && !refs.length) {
+        const candidates = msg.refs?.slice() ?? [];
+        if (msg.page && !candidates.length) {
           const caption = session.triageCaptions.find(c => c.pageNumber === msg.page && c.text === msg.caption);
           if (caption) {
             const blocks = await this.pages(pdfUri, session, msg.page);
             for (const { text } of blocks) {
-              if (text.includes(caption.label) && text !== caption.text) refs.push(text);
+              if (text.includes(caption.label) && text !== caption.text) candidates.push(text);
             }
           }
+        }
+        const refs: string[] = [];
+        let total = 0;
+        for (const candidate of candidates) {
+          const ref = candidate.trim().slice(0, 1000).trimEnd();
+          if (!ref) continue;
+          if (total + ref.length > 6000) break;
+          refs.push(ref);
+          total += ref.length;
+          if (refs.length === 8) break;
         }
         check();
         track('feature_use', { feature: 'figure_analyze' });
         const result = await client.figureAnalyze(key, lang, {
-          caption: msg.caption.slice(0, 2000), refs: refs.filter(s => s.trim()).slice(0, 6).map(s => s.slice(0, 1000)), image: msg.image
+          caption: msg.caption.slice(0, 2000).trim(), refs, image: msg.image
         });
         check();
         if (!msg.image) this.cache.set(cacheKey, result);
         this.post({ ...context, type: 'cloudFigureAnalyzeResult', result, cached: false });
       } else {
         const paperKey = session.fingerprint || pdfUri;
-        const cacheKey = buildCloudCacheKey(paperKey, 'related_recommend', lang, 'default');
+        const cacheKey = buildCloudCacheKey(paperKey, 'related_recommend', lang, 'classic-v2');
         if (!msg.forceRefresh) {
           const hit = this.cache.get<CloudPaper[]>(cacheKey);
           if (hit) {
@@ -201,22 +243,36 @@ export class CloudCoordinator {
         check();
         const current = { title: title.slice(0, 400), abstract: abstract.slice(0, 3000) };
         const query = (session.lastPaperKeywords.slice(0, 3).join(' ') || title).slice(0, 180);
-        const tracker = new TopicTrackerService({ ...this.config.getAcademicDataConfig(), limitPerSource: 8 });
-        const { papers } = await tracker.search(query, 'relevance', { sources: ['openalex'] });
-        const choices = papers.filter(p => p.url && p.title.toLowerCase() !== current.title.toLowerCase() &&
-          (!p.doi || p.doi !== paper?.doi)).slice(0, 8);
+        const tracker = new TopicTrackerService({ ...this.config.getAcademicDataConfig(), limitPerSource: 16 });
+        const currentTitle = title.trim().toLowerCase();
+        const currentDoi = (paper?.doi ?? session.citationQuery?.doi)?.toLowerCase();
+        const search = async (sort: 'cited' | 'relevance') => {
+          const { papers } = await tracker.search(query, sort, { sources: ['openalex'] });
+          check();
+          return papers
+            .filter(p => p.url && p.title.trim().toLowerCase() !== currentTitle &&
+              (!p.doi || p.doi.toLowerCase() !== currentDoi))
+            .sort((a, b) => (b.citedByCount ?? -1) - (a.citedByCount ?? -1))
+            .slice(0, 12);
+        };
+        let choices = await search('cited');
+        if (!choices.length) choices = await search('relevance');
         if (!choices.length) throw new CloudError(this.en ? 'No related papers found yet.' : '暂未找到相关论文，请稍后重试。');
         const candidates = choices.map((p, i) => ({
           id: 'c' + i, title: p.title.slice(0, 400), abstract: p.abstract?.slice(0, 1400),
-          venue: p.venue?.slice(0, 200), year: p.year && p.year >= 1900 && p.year <= 2100 ? p.year : undefined
+          venue: p.venue?.slice(0, 200), year: p.year && p.year >= 1900 && p.year <= 2100 ? p.year : undefined,
+          citations: typeof p.citedByCount === 'number' && p.citedByCount >= 0 ? Math.trunc(p.citedByCount) : undefined
         }));
         check();
         track('feature_use', { feature: 'related_recommend' });
         const { recommendations } = await client.relatedRecommend(key, lang, current, candidates);
         const result = recommendations.flatMap(item => {
           const p = choices[candidates.findIndex(c => c.id === item.id)];
-          return p?.url ? [{ ...item, title: p.title, year: p.year, venue: p.venue, url: p.url }] : [];
-        });
+          return p?.url ? [{
+            ...item, title: p.title, year: p.year, venue: p.venue, url: p.url, doi: p.doi,
+            citations: typeof p.citedByCount === 'number' ? Math.trunc(p.citedByCount) : undefined
+          }] : [];
+        }).slice(0, 5);
         check();
         this.cache.set(cacheKey, result);
         this.post({ ...context, type: 'cloudRelatedRecommendResult', result, cached: false });

@@ -29,7 +29,7 @@ export interface FigureAnalysis {
 }
 export interface Chunk { id: string; text: string }
 export interface PaperAnswer { answer: string; evidence_ids: string[]; insufficient_evidence: boolean }
-export interface Candidate { id: string; title: string; abstract?: string; year?: number; venue?: string }
+export interface Candidate { id: string; title: string; abstract?: string; year?: number; venue?: string; citations?: number }
 export interface Recommendation { id: string; reason: string; direction: string; difference: string }
 
 export class CloudError extends Error {}

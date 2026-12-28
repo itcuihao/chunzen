@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Images, ChevronRight, ExternalLink, Library, MessageCircle, RefreshCw, type LucideIcon } from 'lucide-react';
+import { Images, ChevronRight, ExternalLink, Library, MessageCircle, RefreshCw, Search, type LucideIcon } from 'lucide-react';
 import type { CloudTaskRequest, CloudTaskResult } from '../../../types/messages';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
@@ -141,7 +141,19 @@ function RelatedTool() {
       <button className="cloud-link font-semibold" onClick={() => postMessage({ type: 'open-external-url', url: p.url })}>
         {p.title}<ExternalLink size={12} className="shrink-0" />
       </button>
-      <p className="text-secondary-foreground">{[p.year, p.venue].filter(Boolean).join(' · ')}</p>
+      <div className="cloud-row flex-wrap">
+        {(p.year || p.venue || typeof p.citations === 'number') && (
+          <p className="text-secondary-foreground">
+            {[p.year, p.venue, typeof p.citations === 'number' ? t('cloud.citations', { count: p.citations }) : undefined]
+              .filter(Boolean).join(' · ')}
+          </p>
+        )}
+        {p.doi && (
+          <button type="button" className="cloud-pill ml-auto" onClick={() => postMessage({ type: 'open-home', query: p.doi })}>
+            <Search size={11} />{t('cloud.searchHome')}
+          </button>
+        )}
+      </div>
       <Field label={t('cloud.reason')} value={p.reason} />
       <Field label={t('cloud.direction')} value={p.direction} />
       <Field label={t('cloud.difference')} value={p.difference} />

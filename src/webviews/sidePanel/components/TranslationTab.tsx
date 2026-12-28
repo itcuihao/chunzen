@@ -1,4 +1,4 @@
-import { findTriageCaption, scrollToLocalCaption } from '../../captionLinks';
+import { captionPatterns, findTriageCaption, scrollToLocalCaption } from '../../captionLinks';
 import { FunctionComponent, useState, useEffect, useMemo, useRef } from 'react';
 import { scrollToReadingAnchor } from '../../readingScroll';
 import { useStore } from '../store';
@@ -8,6 +8,7 @@ import {
   Maximize2, Minimize2, MoreHorizontal, Zap, MousePointerClick
 } from 'lucide-react';
 import { onMessage, postMessage } from '../vscode';
+import { useInlineCloudTask } from './useInlineCloudTask';
 import { PagePreviewModal, usePagePreview } from './PagePreviewModal';
 import { SelectionHighlight } from '../../../types/models';
 import { TARGET_LANGUAGES, getTargetLanguageDefinition } from '../../../services/engines/targetLanguages';
@@ -55,6 +56,68 @@ function isGlossaryCandidate(text: string): boolean {
   if (!trimmed || trimmed.length > 60) return false;
   if (/[\r\n.!?。！？;；]/.test(trimmed)) return false;
   return trimmed.split(/\s+/).length <= 6;
+}
+
+function PaperFollowUp({ explanation, openPreview, onClose }: {
+  explanation: { text: string; paragraphId?: string };
+  openPreview: ReturnType<typeof usePagePreview>['openPreview'];
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [question, setQuestion] = useState('');
+  const { run, busy, response, upsell, notice } = useInlineCloudTask(explanation, onClose);
+  const result = response?.type === 'cloudPaperQAResult' ? response.result : undefined;
+  useEffect(() => setQuestion(''), [explanation]);
+
+  function ask(value: string) {
+    if (!value.trim() || busy) return;
+    setQuestion(value.trim());
+    const page = useStore.getState().currentPageText;
+    const paragraphs = page?.paragraphs ?? [];
+    let index = paragraphs.findIndex(p => p.id === explanation.paragraphId);
+    if (index < 0) index = paragraphs.findIndex(p => p.text.includes(explanation.text.trim()));
+    const surroundingParagraphs = index < 0 ? [explanation.text] :
+      paragraphs.slice(Math.max(0, index - 2), index + 3).map(p => p.text);
+    run({ type: 'cloudPaperQA', question: value.trim(), localContext: {
+      selectedText: explanation.text, surroundingParagraphs, pageNumber: page?.pageNumber
+    } });
+  }
+
+  const pill = 'rounded-full border border-zinc-700 px-2 py-1 text-zinc-200 hover:bg-zinc-800 disabled:opacity-50';
+  return (
+    <section className="mt-3 space-y-2 border-t border-zinc-800 pt-2 text-xs font-sans break-words">
+      <h3 className="font-semibold">{t('cloud.followUp')}</h3>
+      <div className="flex flex-wrap gap-1">
+        {[t('cloud.earlier'), t('cloud.evidenceQuestion')].map(prompt => (
+          <button type="button" key={prompt} disabled={busy} className={pill}
+            onClick={() => ask(prompt)}>{prompt}</button>
+        ))}
+      </div>
+      <form className="flex gap-2" onSubmit={event => { event.preventDefault(); ask(question); }}>
+        <input type="text" maxLength={1000} aria-label={t('cloud.followUp')} placeholder={t('cloud.followUpPlaceholder')}
+          className="min-w-0 flex-1 rounded-md border border-zinc-700 !bg-zinc-950 px-2 py-1 !text-zinc-100 [color-scheme:dark]"
+          value={question} onChange={event => setQuestion(event.target.value)} />
+        <button type="submit" disabled={busy || !question.trim()}
+          className="rounded-md bg-zinc-800 px-3 hover:bg-zinc-700 disabled:opacity-50">{t('cloud.ask')}</button>
+      </form>
+      {upsell}
+      {notice}
+      {result && response && (
+        <div className="space-y-2 leading-relaxed" aria-live="polite">
+          <p className="whitespace-pre-wrap">{result.answer}</p>
+          {result.insufficient_evidence && <p className="text-zinc-400">{t('cloud.insufficient')}</p>}
+          <div className="flex flex-wrap gap-1">
+            {result.evidence.map(({ id, page, snippet }) => {
+              const query = t('translation.figurePreview.page', { page });
+              return <button type="button" key={id} className={pill} title={snippet} onClick={() =>
+                openPreview({ type: 'request-figure-preview', query, pageNumber: page, pdfUri: response.pdfUri }, snippet)
+              }>{query}</button>;
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }
 
 export const TranslationTab: FunctionComponent = () => {
@@ -1679,7 +1742,12 @@ export const TranslationTab: FunctionComponent = () => {
   };
   return (
     <div className="flex flex-col gap-2.5 animate-in fade-in duration-200">
-      {preview && <PagePreviewModal {...preview} text={previewCaption?.text || preview.text} translation={previewTranslation} />}
+      {preview && <PagePreviewModal {...preview} text={previewCaption?.text || preview.text} translation={previewTranslation}
+        figureContext={previewCaption || captionPatterns(preview.title).length ? {
+          caption: previewCaption?.text || preview.text || preview.title,
+          label: previewCaption?.label || preview.title,
+          pageNumber: previewCaption?.pageNumber ?? preview.pageNumber
+        } : undefined} />}
       {targetLanguageNotice && (
         <div className="flex items-start justify-between gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-700">
           <span className="break-all">
@@ -2328,7 +2396,7 @@ export const TranslationTab: FunctionComponent = () => {
               </button>
             </div>
             
-            <div className="max-h-56 overflow-y-auto mb-3">
+            <div className="max-h-[55vh] overflow-y-auto overscroll-contain mb-3">
               <p className="text-[10px] text-zinc-400 italic mb-2 font-serif border-l-2 border-zinc-800 pl-2">
                 {t('ai.original', { text: aiExplanation.text })}
               </p>
@@ -2371,6 +2439,9 @@ export const TranslationTab: FunctionComponent = () => {
                     </div>
                   )}
                 </div>
+              )}
+              {!aiExplanation.loading && (
+                <PaperFollowUp explanation={aiExplanation} openPreview={openPreview} onClose={() => setAiExplanation(null)} />
               )}
             </div>
 

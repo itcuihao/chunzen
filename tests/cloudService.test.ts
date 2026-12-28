@@ -201,7 +201,7 @@ test('only cited local chunks become previews and switching documents cancels a 
   await cloud.settings({ type: 'cloudClearKey' });
 });
 
-test('recommendations use only local candidate links and preserve the cloud ranking', async t => {
+test('recommendations send the 12 most cited papers and keep five cloud-ranked results with local metadata', async t => {
   const config = new ConfigService();
   await config.setCloudEnabled(true);
   await secretStore.set(SECRET_KEYS.CLOUD_KEY, key);
@@ -209,31 +209,133 @@ test('recommendations use only local candidate links and preserve the cloud rank
   const sessions = new DocumentSessionStore();
   const session = sessions.getOrCreate(pdfUri);
   sessions.setActivePdf(pdfUri);
-  session.citationQuery = { title: 'Current' };
+  session.citationQuery = { title: 'Current', doi: '10.1234/current' };
   const messages: ExtToPanelMessage[] = [];
   const cloud = new CloudCoordinator(config, sessions, m => messages.push(m), async (uri, id) => {
     cloud.pagesReceived(uri, id, [{ page: 1, text: 'Abstract text.' }]);
     return true;
   }, () => 'en');
-  t.mock.method(TopicTrackerService.prototype, 'search', async () => ({
-    papers: Array.from({ length: 11 }, (_, i) => ({
-      id: 'https://openalex.org/W' + i, title: i ? 'Study ' + i : 'Current', url: 'https://example.org/' + i,
-      year: 2024, venue: 'Journal', abstract: 'abc'.repeat(1000)
-    }))
+  const papers = Array.from({ length: 16 }, (_, i) => ({
+    id: 'https://openalex.org/W' + i, title: i ? 'Study ' + i : 'Current', url: i === 2 ? '' : 'https://example.org/' + i,
+    doi: i === 1 ? '10.1234/current' : '10.1234/' + i, citedByCount: i < 3 ? 999 : i + 0.5,
+    year: 2024, venue: 'Journal', abstract: 'abc'.repeat(1000)
+  }));
+  let retry = false;
+  const search = t.mock.method(TopicTrackerService.prototype, 'search', async (_query: string, sort: string) => ({
+    papers: !retry ? papers : sort === 'cited' ? papers.slice(0, 3) : [{ ...papers[3], citedByCount: 0 }]
   }));
   let body;
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
     body = JSON.parse(String(init.body));
     return Response.json({ task: 'related_recommend', result: {
-      recommendations: ['c2', 'unknown', 'c0'].map(id => ({ id, reason: 'why', direction: 'topic', difference: 'diff' }))
+      recommendations: ['c2', 'unknown', 'c0', 'c1', 'c3', 'c4', 'c5'].map(id => ({ id, reason: 'why', direction: 'topic', difference: 'diff' }))
     } });
   });
   await cloud.task({ type: 'cloudRelatedRecommend', pdfUri, requestId: 'related' });
-  assert.equal(body.candidates.length, 8);
+  assert.deepEqual(search.mock.calls.map(call => call.arguments), [['Current', 'cited', { sources: ['openalex'] }]]);
+  assert.deepEqual(body.candidates.map(p => p.citations), [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
   assert.deepEqual(body.current, { title: 'Current', abstract: 'Abstract text.' });
   assert.ok(!JSON.stringify(body).includes('https://'));
   const msg = messages.pop();
   assert.ok(msg?.type === 'cloudRelatedRecommendResult');
-  assert.deepEqual(msg.result?.map(p => p.url), ['https://example.org/3', 'https://example.org/1']);
+  assert.deepEqual(msg.result?.map(p => [p.url, p.doi, p.citations]),
+    [13, 15, 14, 12, 11].map(i => ['https://example.org/' + i, '10.1234/' + i, i]));
+
+  retry = true;
+  await cloud.task({ type: 'cloudRelatedRecommend', pdfUri, requestId: 'retry', forceRefresh: true });
+  assert.deepEqual(search.mock.calls.map(call => call.arguments[1]), ['cited', 'cited', 'relevance']);
+  assert.equal(body.candidates[0].citations, 0);
+  const fallback = messages.pop();
+  assert.ok(fallback?.type === 'cloudRelatedRecommendResult');
+  assert.equal(fallback.result?.[0].citations, 0);
   await cloud.settings({ type: 'cloudClearKey' });
+});
+
+test('paper follow-ups prioritize local context, cite its page and cache by passage', async t => {
+  const config = new ConfigService();
+  await config.setCloudEnabled(true);
+  await secretStore.set(SECRET_KEYS.CLOUD_KEY, key);
+  const sessions = new DocumentSessionStore();
+  const pdfUri = 'file:///context.pdf';
+  sessions.getOrCreate(pdfUri);
+  sessions.setActivePdf(pdfUri);
+  const messages: ExtToPanelMessage[] = [];
+  const cloud = new CloudCoordinator(config, sessions, m => messages.push(m), async (uri, id) => {
+    cloud.pagesReceived(uri, id, [
+      { page: 3, text: 'Nearby' },
+      ...Array.from({ length: 14 }, (_, i) => ({ page: 4, text: 'Other ' + i })),
+      { page: 8, text: 'Evidence for enzymes' }
+    ]);
+    return true;
+  }, () => 'en');
+  t.after(() => cloud.settings({ type: 'cloudClearKey' }));
+  const requests: { chunks: { id: string; text: string }[] }[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)));
+    return Response.json({
+      task: 'paper_qa', result: { answer: 'Yes', evidence_ids: [requests.at(-1)!.chunks[1].id], insufficient_evidence: false }
+    });
+  });
+  const prefix = 'common '.repeat(60);
+  const ask = (selectedText: string, pageNumber = 7) => cloud.task({
+    type: 'cloudPaperQA', pdfUri, requestId: String(messages.length), question: 'Why?',
+    localContext: { selectedText, pageNumber, surroundingParagraphs: [
+      ' Nearby ', ' ', 'Nearby', 'Selected paragraph', 'After', 'More', 'Beyond'
+    ] }
+  });
+  await ask(prefix + 'enzymes');
+  const chunks = requests[0].chunks;
+  assert.equal(chunks.length, 12);
+  assert.equal(new Set(chunks.map(c => c.text)).size, 12);
+  assert.deepEqual(chunks.slice(0, 5).map(c => c.text), [
+    'Nearby', 'Selected paragraph', 'After', 'More', 'Evidence for enzymes'
+  ]);
+  const first = messages[0];
+  assert.ok(first.type === 'cloudPaperQAResult');
+  assert.deepEqual(first.result?.evidence, [{ id: chunks[1].id, page: 7, snippet: 'Selected paragraph' }]);
+  await ask(prefix + 'enzymes');
+  assert.equal(requests.length, 1);
+  await ask(prefix + 'proteins');
+  assert.equal(requests.length, 2);
+  await ask(prefix + 'enzymes', 8);
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests[2].chunks[4], { id: 'p8-b0', text: 'Evidence for enzymes' });
+  for (const { chunks } of requests) {
+    for (const { id } of chunks) assert.match(id, /^p[1-9][0-9]{0,4}-b[0-9]{1,5}$/);
+    assert.equal(new Set(chunks.map(c => c.id)).size, chunks.length);
+    assert.ok(chunks.reduce((sum, c) => sum + c.text.length, 0) <= 12000);
+  }
+});
+
+test('figure analysis trims and bounds captions and references before sending', async t => {
+  const config = new ConfigService();
+  await config.setCloudEnabled(true);
+  await secretStore.set(SECRET_KEYS.CLOUD_KEY, key);
+  const sessions = new DocumentSessionStore();
+  const pdfUri = 'file:///figure.pdf';
+  sessions.getOrCreate(pdfUri);
+  sessions.setActivePdf(pdfUri);
+  const cloud = new CloudCoordinator(config, sessions, () => {}, async () => false, () => 'en');
+  t.after(() => cloud.settings({ type: 'cloudClearKey' }));
+  const requests: { caption: string; refs: string[] }[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)));
+    return Response.json({ task: 'figure_analyze', result: {
+      kind: 'figure', summary: 'growth', x_axis: null, y_axis: null, findings: [], conclusion: 'steady', limitations: []
+    } });
+  });
+  const analyze = (refs: string[]) => cloud.task({
+    type: 'cloudFigureAnalyze', pdfUri, requestId: String(requests.length), forceRefresh: true,
+    caption: '  ' + 'C'.repeat(2100), refs
+  });
+  const long = 'R'.repeat(1100);
+  await analyze([' ', ' short ', ...Array<string>(6).fill(long), 'later']);
+  await analyze(Array.from({ length: 10 }, (_, i) => ` ref ${i} `));
+  assert.deepEqual(requests[0].refs, ['short', ...Array<string>(5).fill('R'.repeat(1000))]);
+  assert.deepEqual(requests[1].refs, Array.from({ length: 8 }, (_, i) => `ref ${i}`));
+  for (const { caption, refs } of requests) {
+    assert.equal(caption, 'C'.repeat(1998));
+    assert.ok(refs.length <= 8 && refs.every(ref => ref.length <= 1000));
+    assert.ok(refs.reduce((sum, ref) => sum + ref.length, 0) <= 6000);
+  }
 });

@@ -193,6 +193,7 @@ export const PaperTriagePanel: FunctionComponent = () => {
     );
   };
 
+  const previewCaption = captions.find(c => c.id === previewCaptionId);
   const previewTranslation =
     previewCaptionId && captionTranslations[previewCaptionId]?.status === 'done'
       ? captionTranslations[previewCaptionId]?.text
@@ -564,7 +565,10 @@ export const PaperTriagePanel: FunctionComponent = () => {
           })}
         </div>
       </section>
-      {preview && <PagePreviewModal {...preview} translation={previewTranslation} />}
+      {preview && <PagePreviewModal {...preview} translation={previewTranslation}
+        figureContext={previewCaption && {
+          caption: previewCaption.text, label: previewCaption.label, pageNumber: previewCaption.pageNumber
+        }} />}
     </div>
   );
 };

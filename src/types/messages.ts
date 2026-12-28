@@ -627,12 +627,16 @@ export type CloudSettingsRequest =
 interface CloudContext { pdfUri: string; requestId: string }
 export type CloudTaskRequest = CloudContext & { forceRefresh?: boolean } & (
   | ({ type: 'cloudFigureAnalyze'; page?: number } & FigureInput)
-  | { type: 'cloudPaperQA'; question: string }
+  | {
+      type: 'cloudPaperQA';
+      question: string;
+      localContext?: { selectedText?: string; surroundingParagraphs?: string[]; pageNumber?: number };
+    }
   | { type: 'cloudRelatedRecommend' }
 );
 export interface CloudEvidence { id: string; page: number; snippet: string }
 export interface CloudAnswer { answer: string; evidence: CloudEvidence[]; insufficient_evidence: boolean }
-export type CloudPaper = Recommendation & Omit<Candidate, 'abstract'> & { url: string };
+export type CloudPaper = Recommendation & Omit<Candidate, 'abstract'> & { url: string; doi?: string };
 export type CloudTaskResult = CloudContext & { error?: string; cached?: boolean } & (
   | { type: 'cloudFigureAnalyzeResult'; result?: FigureAnalysis }
   | { type: 'cloudPaperQAResult'; result?: CloudAnswer }
