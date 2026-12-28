@@ -29,6 +29,22 @@ test('merge newer record without losing notes or duplicating ids', () => {
   assert.deepEqual(mergeHighlights([newer], [h]), [{ ...newer, note: 'Keep' }]);
 });
 
+test('merge independent edits in either direction and preserve an explicit note clear', () => {
+  const service = new HighlightService({ globalState: { get: () => [h], update: async () => {} } });
+  service.updateNote(h.id, 'New', h.pdfUri);
+  const edited = service.getAll()[0];
+  assert.deepEqual(mergeHighlights([h], [edited]), [edited]);
+  const colored = { ...h, color: 'blue', colorUpdatedAt: 100 };
+  const merged = mergeHighlights([edited], [colored]);
+  assert.deepEqual(merged, mergeHighlights([colored], [edited]));
+  assert.equal(merged[0].note, 'New');
+  assert.equal(merged[0].color, 'blue');
+  service.updateNote(h.id, '', h.pdfUri);
+  const cleared = parseSidecar(serializeSidecar({ ...data, highlights: service.getAll() })).highlights;
+  assert.equal(mergeHighlights(merged, cleared)[0].note, '');
+  assert.equal(mergeHighlights(cleared, merged)[0].note, '');
+});
+
 test('Zotero uses fixed local connector endpoints and sends metadata only', async () => {
   const calls: Array<[string, RequestInit | undefined]> = [];
   const options = { baseUrl: 'https://evil', fetch: async (url: string, init?: RequestInit) => {

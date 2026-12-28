@@ -29,6 +29,9 @@ test('sidecar preserves concurrent downloads, joins URI triage and respects scan
   assert.deepEqual(folderCounts, { topic: 2 });
   const paper: TopicPaper = { id: 'p', title: 'C', authors: [], sources: [], retractionStatus: 'unknown' };
   const match = findLocalMatch({ ...paper, doi: '10.1234/abc' }, entries);
+  assert.equal(findLocalMatch({ ...paper, fileName: 'a b.pdf', doi: '10.1234/other' }, entries), undefined);
+  assert.equal(findLocalMatch({ ...paper, fileName: 'B.PDF', arxivId: '2401.12345' }, entries), undefined);
+  assert.equal(findLocalMatch({ ...paper, fileName: 'C.pdf' }, [...entries, ...entries]), undefined);
   assert.equal(match?.title, 'Updated');
   assert.deepEqual(match?.authors, ['Ada']);
   assert.equal(match?.venue, 'Journal');

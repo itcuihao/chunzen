@@ -212,7 +212,8 @@ export function updateHighlightNote(
   id: string,
   note: string,
   pdfUri?: string,
-  pdfFingerprint?: string
+  pdfFingerprint?: string,
+  editedAt?: number
 ): HighlightWriteResult {
   const matches = createTargetMatcher(all, id, pdfUri, pdfFingerprint);
   if (!matches) {
@@ -222,7 +223,8 @@ export function updateHighlightNote(
   const items = all.map(item => {
     if (matches(item)) {
       changed = true;
-      return { ...item, note };
+      return { ...item, note, ...(editedAt !== undefined && item.note !== note
+        ? { noteUpdatedAt: Math.max(editedAt, (item.noteUpdatedAt ?? item.createdAt) + 1) } : {}) };
     }
     return item;
   });
@@ -234,7 +236,8 @@ export function updateHighlightColor(
   id: string,
   color: SelectionHighlight['color'],
   pdfUri?: string,
-  pdfFingerprint?: string
+  pdfFingerprint?: string,
+  editedAt?: number
 ): HighlightWriteResult {
   const matches = createTargetMatcher(all, id, pdfUri, pdfFingerprint);
   if (!matches) {
@@ -244,7 +247,8 @@ export function updateHighlightColor(
   const items = all.map(item => {
     if (matches(item)) {
       changed = true;
-      return { ...item, color };
+      return { ...item, color, ...(editedAt !== undefined && item.color !== color
+        ? { colorUpdatedAt: Math.max(editedAt, (item.colorUpdatedAt ?? item.createdAt) + 1) } : {}) };
     }
     return item;
   });

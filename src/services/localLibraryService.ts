@@ -119,7 +119,14 @@ export function findLocalMatch(paper: TopicPaper & { fileName?: string }, entrie
   const doi = normalizeRetractionDoi(paper.doi);
   const arxiv = normalizeArxivId(paper.arxivId);
   const filename = paper.fileName ?? formatPaperFilename(template, paper);
-  return (doi ? entries.find(e => normalizeRetractionDoi(e.doi) === doi) : undefined)
-    ?? (arxiv ? entries.find(e => normalizeArxivId(e.arxivId) === arxiv) : undefined)
-    ?? entries.find(e => e.fileName === filename);
+  const compatible = entries.filter(entry => {
+    const localDoi = normalizeRetractionDoi(entry.doi);
+    const localArxiv = normalizeArxivId(entry.arxivId);
+    return !(doi && localDoi && doi !== localDoi) && !(arxiv && localArxiv && arxiv !== localArxiv);
+  });
+  const identified = (doi && compatible.find(e => normalizeRetractionDoi(e.doi) === doi))
+    || (arxiv && compatible.find(e => normalizeArxivId(e.arxivId) === arxiv));
+  if (identified) return identified;
+  const named = compatible.filter(e => e.fileName === filename);
+  return named.length === 1 ? named[0] : undefined;
 }

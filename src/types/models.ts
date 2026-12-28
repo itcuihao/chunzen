@@ -96,6 +96,8 @@ export interface SelectionHighlight {
   text: string;
   color: 'yellow' | 'green' | 'blue' | 'purple' | 'none';
   note?: string;
+  noteUpdatedAt?: number;
+  colorUpdatedAt?: number;
   createdAt: number;
 }
 // ── Citations / references ──

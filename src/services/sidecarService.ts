@@ -39,11 +39,13 @@ function timestamp(n: unknown) {
 }
 
 function validHighlight(h: unknown): h is SelectionHighlight {
-  return record(h, 'id pdfUri pdfFingerprint pageNumber paragraphId text color note createdAt')
+  return record(h, 'id pdfUri pdfFingerprint pageNumber paragraphId text color note noteUpdatedAt colorUpdatedAt createdAt')
     && typeof h.id === 'string' && !!h.id.trim() && typeof h.pdfUri === 'string' && !!h.pdfUri
     && validFingerprint(h.pdfFingerprint) && typeof h.pageNumber === 'number' && Number.isSafeInteger(h.pageNumber)
     && h.pageNumber >= 1 && typeof h.paragraphId === 'string' && typeof h.text === 'string'
     && typeof h.color === 'string' && ['yellow', 'green', 'blue', 'purple', 'none'].includes(h.color)
+    && (h.noteUpdatedAt === undefined || timestamp(h.noteUpdatedAt))
+    && (h.colorUpdatedAt === undefined || timestamp(h.colorUpdatedAt))
     && (h.note === undefined || typeof h.note === 'string') && timestamp(h.createdAt);
 }
 
@@ -86,7 +88,19 @@ export function mergeHighlights(existing: readonly SelectionHighlight[], incomin
       continue;
     }
     const [preferred, other] = item.createdAt > old.createdAt ? [item, old] : [old, item];
-    byId.set(item.id, !preferred.note?.trim() && other.note?.trim() ? { ...preferred, note: other.note } : preferred);
+    const merged = { ...preferred };
+    if ((other.colorUpdatedAt ?? other.createdAt) > (preferred.colorUpdatedAt ?? preferred.createdAt)) {
+      merged.color = other.color;
+      merged.colorUpdatedAt = other.colorUpdatedAt;
+    }
+    // Legacy blank notes did not distinguish missing text from an intentional clear.
+    if ((other.noteUpdatedAt ?? other.createdAt) > (preferred.noteUpdatedAt ?? preferred.createdAt)) {
+      merged.note = other.note;
+      merged.noteUpdatedAt = other.noteUpdatedAt;
+    } else if (preferred.noteUpdatedAt === undefined && !preferred.note?.trim() && other.note?.trim()) {
+      merged.note = other.note;
+    }
+    byId.set(item.id, merged);
   }
   return [...byId.values()];
 }

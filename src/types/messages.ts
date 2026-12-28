@@ -182,7 +182,7 @@ export interface PdfPagesTextResultMessage {
   pages?: number[];
   error?: 'range' | 'extraction';
   requestId: number;
-  paragraphs: Array<{ id: string; text: string; page: number }>;
+  paragraphs: Array<{ id: string; text: string; page: number; formulaImage?: string }>;
 }
 
 export interface PdfBibliographyExtractedMessage {
@@ -613,6 +613,7 @@ export interface TriageOperationResultMessage {
 }
 
 export interface CloudState {
+  saved?: boolean;
   enabled: boolean;
   hasKey: boolean;
   loading: boolean;
@@ -624,8 +625,7 @@ export type CloudSettingsRequest =
   | { type: 'cloudGetState' }
   | { type: 'cloudSaveKey'; key: string }
   | { type: 'cloudClearKey' }
-  | { type: 'cloudSetEnabled'; enabled: boolean }
-  | { type: 'cloudRedeemOrder'; orderNo: string; renew?: boolean };
+  | { type: 'cloudSetEnabled'; enabled: boolean };
 
 interface CloudContext { pdfUri: string; requestId: string }
 export type CloudTaskRequest = CloudContext & { forceRefresh?: boolean } & (

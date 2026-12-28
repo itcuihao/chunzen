@@ -113,14 +113,19 @@ VS Code Extension Host
 - **Bundled PDF.js 3.11 Custom Editor** — PDF.js (`3.11.174`, pinned) is copied into `dist/pdfjs/` at build time along with its worker, CMaps and standard fonts, and loaded from the extension's own webview resources rather than a CDN. The custom editor extracts the text layer, detects columns, paragraphs, horizontal rules, captions and tables, and builds sentence-level anchors for translation.
 - **LLM Provider Abstraction & Resilient Fetch Layer** — All OpenAI-compatible engines share a single request/response layer with connection diagnostics, model-list discovery, retry with backoff for transient failures, and a provider abstraction that only ever sends a key to the Base URL the user typed. Every network request goes through `customFetch`, which honors VS Code's `http.proxy` setting and `HTTPS_PROXY`/`HTTP_PROXY` environment variables, falls back between proxy and direct connections (and between native `fetch` and `node-fetch`), disables Node's Happy Eyeballs auto-selection for hosts with multiple A records, and translates low-level errors into actionable messages.
 
+## Optional Cloud pass
+
+Sign in to Afdian and check availability before purchasing a ¥5 pass. Paste the automatically delivered code in Settings → Cloud Translation and choose **Verify and enable**. The pass ends 7 days after the first successful task or when used up. Use **Change code** for a new card. Cards are independent and do not stack. Keep your old code to switch back or move devices. For missing codes or other issues, message the author on Afdian from the purchasing account.
+
 ## Privacy & Data Flow
 
 ChunZen collects anonymous, opt-out usage statistics when VS Code allows usage telemetry. Disable `chunzen.telemetry.enabled` or set `telemetry.telemetryLevel` to `off`. See the [privacy policy](PRIVACY.md) for events, fields and retention.
 
 - **API keys** use VS Code SecretStorage when available and are excluded from telemetry.
-- **During translation and AI explanation**, the text of the PDF you are reading is sent directly from your machine to the model endpoint you configured (for example, `https://api.x.ai/v1`), using the API key you entered for that profile.
+- **With your own key**, the text of the PDF you are reading is sent directly from your machine to the model endpoint you configured (for example, `https://api.x.ai/v1`), using the API key you entered for that profile.
+- **Cloud** sends the subscription code to the configured Cloud endpoint and forwards task text, matching terms, questions, evidence or metadata to a model provider. Cloud may switch providers on failure. It never retries a failed Cloud task with your personal key. Recommendations search OpenAlex with keywords or a title.
 - **During journal lookup**, when the feature is enabled, the DOI/ISSN extracted from the PDF is first sent to the CrossRef API (falling back to the OpenAlex API on failure) to resolve paper and journal metadata; the resulting journal name/ISSN is then sent to AbleSci (`ablesci`, the default) or LetPub, with automatic failover between the two.
-- **Local data** such as translation cache, history, glossary, highlights and notes is kept in VS Code local storage and on your disk; nothing is uploaded to the author.
+- **Local data** such as translation cache, history, glossary, highlights and notes is kept in VS Code local storage and on your disk.
 
 If you use a relay or custom endpoint, that third party receives the same request text and key, so only configure providers you trust.
 
@@ -136,7 +141,7 @@ Reading PDFs works offline: PDF.js, its worker, CMaps and standard fonts are bun
 Any OpenAI-compatible `chat/completions` endpoint, including xAI Grok, OpenAI, OpenRouter, DeepSeek, BigModel (Zhipu), SiliconFlow and self-hosted or relay services, plus Baidu Translate and a custom HTTP endpoint. Only the OpenAI-compatible chat-completions format is supported for LLM engines; Anthropic's native message format is not.
 
 **What data leaves my machine?**
-Feature requests include PDF text sent to your configured model endpoint for translation or AI explanation, and the extracted DOI/ISSN sent to CrossRef (or OpenAlex as a fallback) for metadata resolution followed by the journal data source (AbleSci or LetPub) when journal lookup is enabled. Optional [anonymous usage statistics](PRIVACY.md) exclude documents, identifiers such as DOIs, credentials and provider URLs.
+Feature requests include PDF text sent directly to your configured model endpoint or through ChunZen Cloud for translation or AI explanation, and the extracted DOI/ISSN sent to CrossRef (or OpenAlex as a fallback) for metadata resolution followed by the journal data source (AbleSci or LetPub) when journal lookup is enabled. Optional [anonymous usage statistics](PRIVACY.md) exclude documents, identifiers such as DOIs, credentials and provider URLs.
 
 **A request fails with "fetch failed" or times out. How do I troubleshoot?**
 1. Check the Base URL and API key, then click **Test This Profile** — the error card shows the actual URL attempted, the HTTP status and a hint.

@@ -10,7 +10,9 @@ import { SECRET_KEYS, secretStore } from '../src/services/secretStore.ts';
 import type { ExtToPanelMessage } from '../src/types/messages.ts';
 import { TopicTrackerService } from '../src/services/topicTrackerService.ts';
 
-const key = 'cz_live_test';
+import { TranslationService } from '../src/services/translationService.ts';
+
+const key = 'cz_live_' + 'a'.repeat(32);
 const plan = { plan_code: 'beta', plan_label: 'Beta', expires_at: null };
 const status = {
   ...plan, activated_at: '2026-01-01T00:00:00Z', active: true, expired: false, exhausted: false,
@@ -39,14 +41,24 @@ test('status uses the official host by default, trims overrides and sends no bod
   }
 });
 
-test('only renewal sends the current key and accepts a keyless response', async () => {
-  for (const renewed of [false, true]) {
-    const data = { ...plan, renewed, ...(!renewed && { key }) };
-    const { client, calls } = mock(data);
-    assert.deepEqual(await client.redeemOrder(' 123 ', renewed ? key : undefined), data);
-    assert.deepEqual(calls, [{ url: DEFAULT_CLOUD_BASE_URL + '/v1/redeem', method: 'POST',
-      auth: renewed ? 'Bearer ' + key : null, body: { order_no: '123' } }]);
-  }
+test('paid requests carry distinct opaque IDs and disallow redirects', async () => {
+  const ids = new Set<string>();
+  const client = new CloudService('', async (_, init) => {
+    assert.equal(init?.redirect, 'error');
+    const id = new Headers(init?.headers).get('Idempotency-Key')!;
+    assert.match(id, /^[a-f0-9]{32}$/);
+    ids.add(id);
+    return Response.json({ task: 'translate', text: 'ok' });
+  });
+  for (let i = 0; i < 2; i++) await client.translateText(key, 'en', 'hello');
+  assert.equal(ids.size, 2);
+});
+
+test('QA keys include the whole case-sensitive question without storing it in clear text', () => {
+  const prefix = 'A'.repeat(301);
+  const hash = (s: string) => buildCloudCacheKey('paper', 'paper_qa', 'en', prefix + s);
+  assert.notEqual(hash('X'), hash('x'));
+  assert.ok(!hash('x').includes(prefix));
 });
 
 function taskMock(task: string, result: unknown, input: object) {
@@ -89,7 +101,7 @@ for (const [http, code, zh, en] of [
   [401, 'invalid_api_key', /订阅码/, /subscription code/],
   [402, 'subscription_expired', /到期/, /expired/],
   [402, 'quota_exhausted', /用完/, /used up/],
-  [409, 'order_already_redeemed', /已兑换/, /redeemed/],
+  [409, 'already_settled', /已处理/, /already processed/],
   [413, 'too_large', /过大/, /large/],
   [429, 'rate_limited', /频繁/, /wait/],
   [502, 'upstream_error', /繁忙/, /busy/],
@@ -133,43 +145,85 @@ test('retrieval scores distinct terms, preserves page-local block indices and re
   assert.deepEqual(retrieveChunks('question', [{ page: 1, text: '  ' }]), []);
 });
 
-test('cloud settings isolate secrets, renew in place and never contact the service while off', async t => {
+test('validate before replacement, retain previous code on failure and stay offline when disabled', async t => {
   const storage = new Map<string, string>();
+  let broken = false;
   await secretStore.init({
     get: async name => storage.get(name),
-    store: async (name, value) => { storage.set(name, value); },
+    store: async (name, value) => {
+      if (broken) throw new Error('storage unavailable');
+      storage.set(name, value);
+    },
     delete: async name => { storage.delete(name); },
     onDidChange: () => ({ dispose() {} })
   });
   const config = new ConfigService();
   const messages: ExtToPanelMessage[] = [];
   const cloud = new CloudCoordinator(config, new DocumentSessionStore(), m => messages.push(m), () => undefined, () => 'en');
+  const next = 'cz_live_' + 'b'.repeat(32);
+  const save = (candidate: string) => cloud.settings({ type: 'cloudSaveKey', key: candidate });
+  let response = () => Response.json(status);
   const send = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    if (url.endsWith('/status')) return Response.json(status);
-    const renewed = new Headers(init.headers).has('Authorization');
-    return Response.json({ ...plan, renewed, ...(!renewed && { key }) });
+    assert.ok(url.endsWith('/status'));
+    assert.equal(init.method, 'GET');
+    return response();
   });
   await cloud.settings({ type: 'cloudGetState' });
+  await save('12345');
   assert.equal(send.mock.callCount(), 0);
-  await cloud.settings({ type: 'cloudRedeemOrder', orderNo: '123' });
+  await save(key);
   assert.equal(storage.get(SECRET_KEYS.CLOUD_KEY), key);
   assert.equal(config.cloudEnabled(), true);
-  await cloud.settings({ type: 'cloudRedeemOrder', orderNo: '456', renew: true });
-  assert.equal(send.mock.callCount(), 4);
-  assert.equal(storage.get(SECRET_KEYS.CLOUD_KEY), key);
+  for (response of [
+    () => Response.json({}, { status: 401 }),
+    () => Response.json({ ...status, active: false, expired: true }),
+    () => Response.json({ ...status, active: false, exhausted: true }),
+    () => Response.json({ ...status, active: true, remaining_percent: 0 }),
+    () => { broken = true; return Response.json(status); }
+  ]) {
+    await save(next);
+    assert.equal(storage.get(SECRET_KEYS.CLOUD_KEY), key);
+    assert.equal(secretStore.getCached(SECRET_KEYS.CLOUD_KEY), key);
+    const state = messages.at(-1);
+    assert.ok(state?.type === 'cloudState' && state.error && state.status?.active && !state.saved);
+  }
+  broken = false;
+  response = () => Response.json({ ...status, activated_at: null });
+  await save(next);
+  assert.equal(storage.get(SECRET_KEYS.CLOUD_KEY), next);
+  assert.equal(secretStore.getCached(SECRET_KEYS.CLOUD_KEY), next);
+  const state = messages.at(-1);
+  assert.ok(state?.type === 'cloudState' && state.saved && !state.status?.activated_at);
+  const count = send.mock.callCount();
   await cloud.settings({ type: 'cloudSetEnabled', enabled: false });
   await cloud.settings({ type: 'cloudGetState' });
-  assert.equal(send.mock.callCount(), 4);
+  assert.equal(send.mock.callCount(), count);
   await cloud.settings({ type: 'cloudClearKey' });
   assert.equal(storage.size, 0);
-  await cloud.settings({ type: 'cloudSaveKey', key });
-  assert.equal(config.hasCloudKey(), true);
-  assert.equal(config.cloudEnabled(), true);
-  assert.equal(send.mock.callCount(), 5);
-  assert.ok(!JSON.stringify(messages).includes(key));
-  assert.ok(!JSON.stringify(globalThis.__chunzenTestConfig).includes(key));
-  await cloud.settings({ type: 'cloudClearKey' });
+  for (const code of [key, next]) {
+    assert.ok(!JSON.stringify(messages).includes(code));
+    assert.ok(!JSON.stringify(globalThis.__chunzenTestConfig).includes(code));
+  }
   assert.equal(config.cloudEnabled(), false);
+});
+
+test('cloud-only tasks work and failures never fall through to a personal provider', async t => {
+  const config = new ConfigService();
+  await config.setCloudEnabled(true);
+  await secretStore.set(SECRET_KEYS.CLOUD_KEY, key);
+  t.after(async () => { await config.setCloudEnabled(false); await secretStore.delete(SECRET_KEYS.CLOUD_KEY); });
+  const service = new TranslationService({ globalStorageUri: { fsPath: '/tmp/cloud' } }, { getMatchingTerms: () => [] });
+  assert.ok(service.getConfiguredEngines().includes('春蝉云端翻译'));
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const { task } = JSON.parse(init.body);
+    calls.push(task);
+    if (task === 'translate') return Response.json({ error: { code: 'subscription_expired' } }, { status: 402 });
+    return Response.json({ task, text: 'ok' });
+  });
+  for (const task of ['skim', 'explain'] as const) assert.equal(await service.cloudText(task, 'text', 'en'), 'ok');
+  await assert.rejects(service.translate('text'), /到期|expired/);
+  assert.deepEqual(calls, ['skim', 'explain', 'translate']);
 });
 
 test('only cited local chunks become previews and switching documents cancels a pending upload', async t => {
@@ -235,6 +289,7 @@ test('recommendations send the 12 most cited papers and keep five cloud-ranked r
   await cloud.task({ type: 'cloudRelatedRecommend', pdfUri, requestId: 'related' });
   assert.deepEqual(search.mock.calls.map(call => call.arguments), [['Current', 'cited', { sources: ['openalex'] }]]);
   assert.deepEqual(body.candidates.map(p => p.citations), [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
+  assert.ok(body.candidates.reduce((n, p) => n + [...(p.title + p.abstract + p.venue)].length, 0) <= 16000);
   assert.deepEqual(body.current, { title: 'Current', abstract: 'Abstract text.' });
   assert.ok(!JSON.stringify(body).includes('https://'));
   const msg = messages.pop();
@@ -274,7 +329,7 @@ test('paper follow-ups prioritize local context, cite its page and cache by pass
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
     requests.push(JSON.parse(String(init.body)));
     return Response.json({
-      task: 'paper_qa', result: { answer: 'Yes', evidence_ids: [requests.at(-1)!.chunks[1].id], insufficient_evidence: false }
+      task: 'paper_qa', result: { answer: 'Yes', evidence_ids: [requests.at(-1)!.chunks[2].id], insufficient_evidence: false }
     });
   });
   const prefix = 'common '.repeat(60);
@@ -288,19 +343,20 @@ test('paper follow-ups prioritize local context, cite its page and cache by pass
   const chunks = requests[0].chunks;
   assert.equal(chunks.length, 12);
   assert.equal(new Set(chunks.map(c => c.text)).size, 12);
-  assert.deepEqual(chunks.slice(0, 5).map(c => c.text), [
+  assert.deepEqual(chunks.slice(0, 6).map(c => c.text), [
+    'Selected passage: ' + prefix + 'enzymes',
     'Nearby', 'Selected paragraph', 'After', 'More', 'Evidence for enzymes'
   ]);
   const first = messages[0];
   assert.ok(first.type === 'cloudPaperQAResult');
-  assert.deepEqual(first.result?.evidence, [{ id: chunks[1].id, page: 7, snippet: 'Selected paragraph' }]);
+  assert.deepEqual(first.result?.evidence, [{ id: chunks[2].id, page: 7, snippet: 'Selected paragraph' }]);
   await ask(prefix + 'enzymes');
   assert.equal(requests.length, 1);
   await ask(prefix + 'proteins');
   assert.equal(requests.length, 2);
   await ask(prefix + 'enzymes', 8);
   assert.equal(requests.length, 3);
-  assert.deepEqual(requests[2].chunks[4], { id: 'p8-b0', text: 'Evidence for enzymes' });
+  assert.deepEqual(requests[2].chunks[5], { id: 'p8-b0', text: 'Evidence for enzymes' });
   for (const { chunks } of requests) {
     for (const { id } of chunks) assert.match(id, /^p[1-9][0-9]{0,4}-b[0-9]{1,5}$/);
     assert.equal(new Set(chunks.map(c => c.id)).size, chunks.length);

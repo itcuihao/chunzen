@@ -3,7 +3,8 @@ import { classifyTranslateError, errorType } from '../telemetry/errors';
 import * as vscode from 'vscode';
 import type { TranslationEngine, TranslationResult, GlossaryEntry } from '../types';
 import { CacheService } from './cacheService';
-import { CloudService } from './cloudService';
+import { CloudError, CloudService, cloudErrorMessage } from './cloudService';
+import { cloudFetch } from '../utils/fetch';
 import { ConfigService } from './configService';
 import { GlossaryService } from './glossaryService';
 import { secretStore, SECRET_KEYS } from './secretStore';
@@ -82,30 +83,17 @@ export class TranslationService {
     const matchingTerms = this.glossaryService.getMatchingTerms(text, targetLanguage);
     const errors: string[] = [];
 
-    // 若用户启用了「春蝉云端翻译」且存在订阅码，优先走云端；失败时自动降级到下一个 BYOK 引擎
-    const config = new ConfigService();
-    const cloudKey = config.cloudEnabled() ? secretStore.getCached(SECRET_KEYS.CLOUD_KEY) : undefined;
-    if (cloudKey) {
-      const startedAt = Date.now();
-      logInfo(`[Translate] 发起请求 engine=chunzen_cloud len=${text.length}`);
-      try {
-        const cloud = new CloudService(config.getCloudBaseUrl(), fetch, config.getResolvedUiLanguage());
-        const glossary = matchingTerms.slice(0, 50).map(term => ({ src: term.source, dst: term.target }));
-        const result = await cloud.translateText(cloudKey, targetLanguage, text, glossary);
-        const elapsedMs = Date.now() - startedAt;
-        if (result) {
-          logInfo(`[Translate] 请求成功 engine=chunzen_cloud elapsed=${elapsedMs}ms`);
-          this.cache.set(text, encodeCacheEntry('chunzen_cloud', result), targetLanguage);
-          return { text: result, engine: '春蝉云端翻译', cached: false };
-        }
-      } catch (err) {
-        const elapsedMs = Date.now() - startedAt;
-        const { category, status } = classifyTranslateError(err);
-        track('translate_error', { errorType: errorType(category, status) });
-        logWarn(`[Translate] 请求失败 engine=chunzen_cloud elapsed=${elapsedMs}ms category=${category} status=${status ?? 'none'}`);
-        const msg = err instanceof Error ? err.message : String(err);
-        errors.push(`[春蝉云端翻译] ${msg}`);
+    // 云端失败时停止，避免自动消耗用户自备账户的费用。
+    try {
+      const result = await this.cloudText('translate', text, targetLanguage, matchingTerms);
+      if (result !== undefined) {
+        this.cache.set(text, encodeCacheEntry('chunzen_cloud', result), targetLanguage);
+        return { text: result, engine: '春蝉云端翻译', cached: false };
       }
+    } catch (err) {
+      const { category, status } = classifyTranslateError(err);
+      track('translate_error', { errorType: errorType(category, status) });
+      throw err;
     }
 
     for (const engineName of getActiveTranslationPriority()) {
@@ -167,6 +155,17 @@ export class TranslationService {
     return this.runEngine(engine, trimmed, matchingTerms, lang, configOverride);
   }
 
+  async cloudText(task: 'translate' | 'explain' | 'skim', text: string, target: TargetLanguage, terms?: GlossaryEntry[]) {
+    const config = new ConfigService();
+    if (!config.cloudEnabled()) return undefined;
+    const key = secretStore.getCached(SECRET_KEYS.CLOUD_KEY);
+    const language = config.getResolvedUiLanguage();
+    if (!key) throw new CloudError(cloudErrorMessage(401, '', language), 401);
+    const client = new CloudService(config.getCloudBaseUrl(), cloudFetch, language);
+    const glossary = terms?.map(term => ({ src: term.source, dst: term.target }));
+    return client.translateText(key, target, text, glossary, task);
+  }
+
   /**
    * 用第一个已配置且支持对话的引擎（按优先级）完成自定义 prompt 的请求。
    * 没有任何大模型引擎可用时返回 undefined，由调用方决定降级策略。
@@ -210,9 +209,12 @@ export class TranslationService {
 
   getConfiguredEngines(): string[] {
     const disabled = getDisabledEngineSet();
-    return [...this.engines.values()]
+    const configured = [...this.engines.values()]
       .filter(e => !disabled.has(e.name) && e.isConfigured())
       .map(e => e.displayName);
+    const config = new ConfigService();
+    if (config.cloudEnabled() && config.hasCloudKey()) configured.unshift('春蝉云端翻译');
+    return configured;
   }
 
   private getCachedEntry(trimmedText: string, targetLanguage: TargetLanguage) {

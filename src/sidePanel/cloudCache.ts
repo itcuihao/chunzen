@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * Local persistent LRU cache for ChunZen Cloud P0 results (figure analysis, paper QA, related papers).
  * Stored exclusively in VS Code globalState — never uploaded to the server.
@@ -20,8 +22,7 @@ export function buildCloudCacheKey(
   lang: string,
   detail: string
 ): string {
-  const normDetail = detail.trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 300);
-  return `${paperKey}|${task}|${lang}|${normDetail}`;
+  return createHash('sha256').update(JSON.stringify([paperKey, task, lang, detail])).digest('hex');
 }
 
 export class CloudInsightsCache {

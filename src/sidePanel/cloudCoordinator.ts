@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
 import { CloudError, CloudService, cloudErrorMessage, retrieveChunks, type FigureAnalysis, type PageBlock } from '../services/cloudService';
 import type { ConfigService } from '../services/configService';
 import type { DocumentSession, DocumentSessionStore } from '../services/documentSessionStore';
 import { SECRET_KEYS, secretStore } from '../services/secretStore';
 import { TopicTrackerService } from '../services/topicTrackerService';
 import { track } from '../telemetry';
-import { customFetch } from '../utils/fetch';
+import { cloudFetch } from '../utils/fetch';
 import type { CloudAnswer, CloudPaper, CloudSettingsRequest, CloudState, CloudTaskRequest, ExtToPanelMessage } from '../types/messages';
 import { CloudInsightsCache, buildCloudCacheKey, type CacheStorage } from './cloudCache';
 
@@ -39,7 +38,7 @@ export class CloudCoordinator {
   }
 
   private client() {
-    return new CloudService(this.config.getCloudBaseUrl(), customFetch as unknown as typeof fetch, this.config.getResolvedUiLanguage());
+    return new CloudService(this.config.getCloudBaseUrl(), cloudFetch, this.config.getResolvedUiLanguage());
   }
 
   private get key() { return secretStore.getCached(SECRET_KEYS.CLOUD_KEY); }
@@ -49,11 +48,11 @@ export class CloudCoordinator {
     return error instanceof CloudError ? error.message : cloudErrorMessage(0, '', this.config.getResolvedUiLanguage());
   }
 
-  sync(error?: string) {
+  sync(error?: string, saved = false) {
     const enabled = this.config.cloudEnabled();
     const hasKey = this.config.hasCloudKey();
     if (!enabled || !hasKey) this.status = undefined;
-    this.post({ type: 'cloudState', enabled, hasKey, status: this.status, loading: this.busy, error });
+    this.post({ type: 'cloudState', enabled, hasKey, status: this.status, loading: this.busy, error, saved });
   }
 
   async settings(msg: CloudSettingsRequest) {
@@ -61,36 +60,45 @@ export class CloudCoordinator {
     this.busy = true;
     this.sync();
     let error: string | undefined;
+    let saved = false;
     try {
       if (msg.type === 'cloudClearKey') {
         await this.config.setCloudEnabled(false);
         await secretStore.delete(SECRET_KEYS.CLOUD_KEY);
-      } else if (msg.type === 'cloudSetEnabled') {
-        await this.config.setCloudEnabled(msg.enabled && !!this.key);
-      } else if (msg.type === 'cloudSaveKey' || msg.type === 'cloudRedeemOrder') {
-        if (!secretStore.isInitialized()) throw new CloudError(this.en ? 'Secure storage unavailable.' : '暂时无法安全保存订阅码。');
-        if (msg.type === 'cloudSaveKey') {
-          const key = msg.key.trim();
-          if (!/^cz_live_\S+$/.test(key)) throw new CloudError(cloudErrorMessage(401, '', this.config.getResolvedUiLanguage()));
-          await secretStore.set(SECRET_KEYS.CLOUD_KEY, key);
-        } else {
-          if (msg.renew && !this.key) throw new CloudError(cloudErrorMessage(401, '', this.config.getResolvedUiLanguage()));
-          const result = await this.client().redeemOrder(msg.orderNo, msg.renew ? this.key : undefined);
-          if (result.key) await secretStore.set(SECRET_KEYS.CLOUD_KEY, result.key);
+      } else if (msg.type === 'cloudSetEnabled' && !msg.enabled) {
+        await this.config.setCloudEnabled(false);
+      } else if (msg.type !== 'cloudGetState' || (this.config.cloudEnabled() && this.key)) {
+        const previous = this.key;
+        const candidate = msg.type === 'cloudSaveKey' ? msg.key.trim() : previous;
+        const language = this.config.getResolvedUiLanguage();
+        if (!/^cz_live_[0-9a-f]{32}$/.test(candidate)) throw new CloudError(cloudErrorMessage(401, '', language));
+        if (msg.type === 'cloudGetState') this.status = undefined;
+        const { active, expired, exhausted, remaining_percent, activated_at, expires_at } = await this.client().getStatus(candidate);
+        if (msg.type !== 'cloudGetState' && !active) {
+          throw new CloudError(cloudErrorMessage(expired || exhausted ? 402 : 401, expired ? 'subscription_expired' : '', language));
         }
-        track('cloud_key_saved');
-        await this.config.setCloudEnabled(true);
-      }
-      this.status = undefined;
-      if (this.config.cloudEnabled() && this.key) {
-        const { active, expired, exhausted, remaining_percent, activated_at, expires_at } = await this.client().getStatus(this.key);
+        if (previous !== this.key) throw new CloudError(this.en ? 'Code changed. Refresh and retry.' : '订阅码已变更，请刷新后重试。');
+        if (msg.type === 'cloudSaveKey') {
+          if (!secretStore.isInitialized()) throw new CloudError(this.en ? 'Secure storage unavailable.' : '暂时无法安全保存订阅码。');
+          try {
+            await secretStore.set(SECRET_KEYS.CLOUD_KEY, candidate);
+            if (!this.config.cloudEnabled()) await this.config.setCloudEnabled(true);
+          } catch {
+            if (this.key === candidate && candidate !== previous) await secretStore.set(SECRET_KEYS.CLOUD_KEY, previous);
+            throw new CloudError(this.en ? 'Could not save the code. Please retry.' : '订阅码保存失败，请重试。');
+          }
+          saved = true;
+          track('cloud_key_saved');
+        } else if (msg.type === 'cloudSetEnabled') {
+          await this.config.setCloudEnabled(true);
+        }
         this.status = { active, expired, exhausted, remaining_percent, activated_at, expires_at };
       }
     } catch (err) {
       error = this.message(err);
     } finally {
       this.busy = false;
-      this.sync(error);
+      this.sync(error, saved);
     }
   }
 
@@ -147,9 +155,7 @@ export class CloudCoordinator {
         const local = msg.localContext;
         const page = local?.pageNumber ?? session.lastPageText?.pageNumber;
         const selected = local?.selectedText?.trim();
-        // Cache details are truncated, so distinguish even passages with long shared prefixes.
-        const detail = local ? 'ctx-' + createHash('sha256')
-          .update(JSON.stringify([page, selected, msg.question])).digest('hex') : msg.question;
+        const detail = JSON.stringify([msg.question, local && page, selected, local?.surroundingParagraphs]);
         const cacheKey = buildCloudCacheKey(paperKey, 'paper_qa', lang, detail);
         if (!msg.forceRefresh) {
           const hit = this.cache.get<CloudAnswer>(cacheKey);
@@ -166,14 +172,16 @@ export class CloudCoordinator {
         let remaining = 12000;
         if (page && Number.isInteger(page) && page > 0 && page <= 99999) {
           let index = 0;
-          for (const paragraph of local?.surroundingParagraphs ?? []) {
+          const context = local?.surroundingParagraphs ?? [];
+          const passages = selected ? ['Selected passage: ' + selected, ...context] : context;
+          for (const paragraph of passages) {
             const text = paragraph.trim().slice(0, 1000).trimEnd();
             if (!text || seen.has(text)) continue;
             seen.add(text);
             while (usedIds.has(`p${page}-b${index}`)) index++;
             chunks.push({ id: `p${page}-b${index++}`, text });
             remaining -= text.length;
-            if (chunks.length === 4) break;
+            if (chunks.length === (selected ? 5 : 4)) break;
           }
         }
         for (const chunk of ranked) {
@@ -198,14 +206,6 @@ export class CloudCoordinator {
         this.post({ ...context, type: 'cloudPaperQAResult', result, cached: false });
       } else if (msg.type === 'cloudFigureAnalyze') {
         const paperKey = session.fingerprint || pdfUri;
-        const cacheKey = figureCacheKey(paperKey, lang, msg);
-        if (!msg.forceRefresh && !msg.image) {
-          const hit = this.cache.get<FigureAnalysis>(cacheKey);
-          if (hit) {
-            this.post({ ...context, type: 'cloudFigureAnalyzeResult', result: hit, cached: true });
-            return;
-          }
-        }
         const candidates = msg.refs?.slice() ?? [];
         if (msg.page && !candidates.length) {
           const caption = session.triageCaptions.find(c => c.pageNumber === msg.page && c.text === msg.caption);
@@ -227,12 +227,24 @@ export class CloudCoordinator {
           if (refs.length === 8) break;
         }
         check();
+        const previewKey = figureCacheKey(paperKey, lang, msg);
+        const cacheKey = buildCloudCacheKey(paperKey, 'figure_analyze', lang, JSON.stringify([previewKey, refs]));
+        if (!msg.forceRefresh && !msg.image) {
+          const hit = this.cache.get<FigureAnalysis>(cacheKey);
+          if (hit) {
+            this.post({ ...context, type: 'cloudFigureAnalyzeResult', result: hit, cached: true });
+            return;
+          }
+        }
         track('feature_use', { feature: 'figure_analyze' });
         const result = await client.figureAnalyze(key, lang, {
           caption: msg.caption.slice(0, 2000).trim(), refs, image: msg.image
         });
         check();
-        if (!msg.image) this.cache.set(cacheKey, result);
+        if (!msg.image) {
+          this.cache.set(cacheKey, result);
+          if (!msg.refs?.length) this.cache.set(previewKey, result);
+        }
         this.post({ ...context, type: 'cloudFigureAnalyzeResult', result, cached: false });
       } else {
         const paperKey = session.fingerprint || pdfUri;
@@ -271,10 +283,13 @@ export class CloudCoordinator {
         let choices = await search('cited');
         if (!choices.length) choices = await search('relevance');
         if (!choices.length) throw new CloudError(this.en ? 'No related papers found yet.' : '暂未找到相关论文，请稍后重试。');
+        // The API counts all candidate titles, venues and abstracts together.
+        const metadata = choices.reduce((n, p) => n + Math.min(p.title.length, 400) + Math.min(p.venue?.length ?? 0, 200), 0);
+        const abstractLimit = Math.min(1400, Math.floor((16000 - metadata) / choices.length));
         const candidates = choices.map((p, i) => ({
-          id: 'c' + i, title: p.title.slice(0, 400), abstract: p.abstract?.slice(0, 1400),
-          venue: p.venue?.slice(0, 200), year: p.year && p.year >= 1900 && p.year <= 2100 ? p.year : undefined,
-          citations: typeof p.citedByCount === 'number' && p.citedByCount >= 0 ? Math.trunc(p.citedByCount) : undefined
+          id: 'c' + i, title: p.title.slice(0, 400), abstract: p.abstract?.slice(0, abstractLimit),
+          venue: p.venue?.slice(0, 200), year: p.year && Number.isInteger(p.year) && p.year >= 1900 && p.year <= 2100 ? p.year : undefined,
+          citations: typeof p.citedByCount === 'number' && p.citedByCount >= 0 && p.citedByCount <= 10_000_000 ? Math.trunc(p.citedByCount) : undefined
         }));
         check();
         track('feature_use', { feature: 'related_recommend' });

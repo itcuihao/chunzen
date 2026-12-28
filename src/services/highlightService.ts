@@ -76,13 +76,13 @@ export class HighlightService {
   }
 
   updateNote(id: string, note: string, pdfUri?: string, pdfFingerprint?: string): void {
-    const { items, changed } = updateHighlightNote(this.ensureLoaded(), id, note, pdfUri, pdfFingerprint);
+    const { items, changed } = updateHighlightNote(this.ensureLoaded(), id, note, pdfUri, pdfFingerprint, Date.now());
     if (!changed) return;
     this.save(items);
   }
 
   updateColor(id: string, color: SelectionHighlight['color'], pdfUri?: string, pdfFingerprint?: string): void {
-    const { items, changed } = updateHighlightColor(this.ensureLoaded(), id, color, pdfUri, pdfFingerprint);
+    const { items, changed } = updateHighlightColor(this.ensureLoaded(), id, color, pdfUri, pdfFingerprint, Date.now());
     if (!changed) return;
     this.save(items);
   }

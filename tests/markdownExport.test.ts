@@ -139,3 +139,14 @@ test('live translations require matching page, source, id and language snapshot'
   }
   assert.equal(resolveExportTranslation(para, live, { ...config, languageEpoch: 2 }, miss), '');
 });
+
+test('display formulas stay local, untranslated and visible even when skipping untranslated prose', () => {
+  const result = compilePaperMarkdown({ ...input, untranslatedPolicy: 'skip', includeOriginal: false, paragraphs: [
+    { page: 2, original: '', formulaImage: 'data:image/png;base64,YQ==' },
+    { page: 3, original: '', formulaImage: 'https://example.org/remote.png' }
+  ] });
+  assert.ok(result.markdown.includes('![公式](data:image/png;base64,YQ==)'));
+  assert.ok(result.markdown.includes('公式见原文第 3 页'));
+  assert.ok(!result.markdown.includes('remote.png'));
+  assert.equal(result.translatedParagraphCount, 0);
+});

@@ -21,6 +21,7 @@ import {
   type ExtToPanelMessage,
   type PanelToExtMessage,
   type PaperActionMessage,
+  type PdfPagesTextResultMessage,
   type TopicSearchResultMessage,
   type TranslateParagraphMessage,
   type SyncPageTranslationMessage
@@ -907,7 +908,8 @@ export class SidePanelProvider {
 
     let raw: string | undefined;
     try {
-      raw = await this.translationService.completeWithLlm(request.systemPrompt, request.userText);
+      raw = await this.translationService.cloudText('skim', request.userText, snapshot.targetLanguage)
+        ?? await this.translationService.completeWithLlm(request.systemPrompt, request.userText);
     } catch {
       fail('llm-failed');
       return;
@@ -1398,7 +1400,6 @@ export class SidePanelProvider {
       case 'cloudSaveKey':
       case 'cloudClearKey':
       case 'cloudSetEnabled':
-      case 'cloudRedeemOrder':
         return this.cloud.settings(msg);
       case 'cloudPaperQA':
       case 'cloudRelatedRecommend':
@@ -2548,7 +2549,7 @@ export class SidePanelProvider {
 
   public async handlePdfPagesTextResult(
     uri: string,
-    paragraphs: Array<{ id: string; text: string; page: number }>,
+    paragraphs: PdfPagesTextResultMessage['paragraphs'],
     requestId: number,
     pages?: number[],
     error?: 'range' | 'extraction'
@@ -2581,11 +2582,15 @@ export class SidePanelProvider {
       const paper = session.lastCitationState?.paper;
       const journal = session.lastJournalInfo;
       const title = paper?.title || session.citationQuery?.title || vscode.Uri.parse(uri).path.split('/').pop()?.replace(/\.pdf$/i, '') || 'ChunZen';
-      const compiled: Array<{ original: string; translated: string; page: number }> = [];
+      const compiled: Array<{ original: string; translated: string; page: number; formulaImage?: string }> = [];
       let failures = 0;
       if (!notesOnly) {
         for (const para of paragraphs) {
           if (!current()) return;
+          if (para.formulaImage !== undefined) {
+            compiled.push({ original: '', translated: '', page: para.page, formulaImage: para.formulaImage });
+            continue;
+          }
           if (!para.text.trim()) continue;
           let translated = resolveExportTranslation(para, session.lastPageText, config,
             key => this.translationService.getCachedTranslation(key, targetLanguage));
@@ -2645,6 +2650,11 @@ export class SidePanelProvider {
   }
 
   private async handleAiExplain(text: string, snapshot: LanguageSnapshot): Promise<AiExplainPayload> {
+    const cloud = await this.translationService.cloudText('explain', text, snapshot.targetLanguage);
+    if (cloud !== undefined) {
+      if (!this.isLanguageSnapshotCurrent(snapshot)) throw new Error('目标语言已切换');
+      return parseExplainOutput(cloud);
+    }
     let llmError: unknown;
     try {
       const glossary = this.glossaryService.getMatchingTerms(text, snapshot.targetLanguage);

@@ -43,14 +43,21 @@ function FeatureComparison() {
 export function CloudSettingsCard() {
   const { t, resolvedUiLanguage } = useI18n();
   const en = resolvedUiLanguage === 'en';
-  const placeholder = en ? 'Paste subscription code or order no.' : '粘贴订阅码或订单号';
-  const { enabled, hasKey, loading, status, error } = useStore(s => s.cloud);
+  const placeholder = t('cloud.code');
+  const { enabled, hasKey, loading, status, error, saved } = useStore(s => s.cloud);
+  const [replacing, setReplacing] = useState(false);
   const [code, setCode] = useState('');
   const [showQr, setShowQr] = useState(false);
   const value = code.trim();
   const { isConfirming, trigger } = useInlineConfirm();
   const refresh = () => postMessage({ type: 'cloudGetState' });
   useEffect(refresh, []);
+  useEffect(() => {
+    if (saved || !hasKey) {
+      setReplacing(false);
+      if (saved) setCode('');
+    }
+  }, [saved, hasKey]);
   const pill = !enabled ? t('cloud.off') : !status ? null :
     status.expired ? t('cloud.expired') : status.exhausted ? t('cloud.empty') :
     !status.active ? t('cloud.inactive') : status.remaining_percent <= 15 ? t('cloud.low') : t('cloud.available');
@@ -64,35 +71,49 @@ export function CloudSettingsCard() {
     </div>
     <p className="text-secondary-foreground">{t('cloud.subtitle')}</p>
     <FeatureComparison />
-    {!hasKey ? <form className="cloud-row" onSubmit={event => {
-      event.preventDefault();
-      if (loading || !value) return;
-      postMessage(value.startsWith('cz_live_')
-        ? { type: 'cloudSaveKey', key: value }
-        : { type: 'cloudRedeemOrder', orderNo: value });
-      setCode('');
-    }}>
-      <input type="password" autoComplete="off" spellCheck={false} aria-label={placeholder}
-        placeholder={placeholder} value={code} onChange={e => setCode(e.target.value)} />
-      <button disabled={loading || !value}>{en ? 'Activate' : '激活'}</button>
-    </form> : <div className="cloud-row flex-wrap" role="status">
+    <p className="text-secondary-foreground">{en
+      ? '7 days from the first successful task, or until used up. Each new card starts separately.'
+      : '首次成功使用后 7 天内有效，用完即止。新卡独立使用，时长和余量不叠加。'}</p>
+    {hasKey && <div className="cloud-row flex-wrap" role="status">
       {status && <span>{status.expires_at
-        ? t('cloud.expires', { date: status.expires_at.slice(0, 10) })
+        ? t('cloud.expires', { date: new Date(status.expires_at).toLocaleString(resolvedUiLanguage) })
         : (!status.activated_at ? (en ? 'Starts on first use' : '首次使用后起算') : t('cloud.permanent'))}</span>}
       {pill && <span className="cloud-pill">{pill}</span>}
       <button type="button" disabled={loading || !enabled} onClick={refresh} title={t('cloud.refresh')} aria-label={t('cloud.refresh')}>
         <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
       </button>
+      <button type="button" disabled={loading} onClick={() => { setCode(''); setReplacing(!replacing); }}>
+        {replacing ? (en ? 'Cancel' : '取消') : (en ? 'Change code' : '换码')}
+      </button>
       <button type="button" disabled={loading} onClick={() => trigger('cloud', () => postMessage({ type: 'cloudClearKey' }))}>
         {isConfirming('cloud') ? t('cloud.confirm') : t('cloud.clear')}
       </button>
     </div>}
+    {(!hasKey || replacing) && <>
+      {hasKey && <p>{en ? 'Keep the old code if you want to use it again.' : '换码前请保留旧码，剩余权益可换回旧码继续使用。'}</p>}
+      <form className="cloud-row" onSubmit={event => {
+        event.preventDefault();
+        if (loading || !value) return;
+        const save = () => postMessage({ type: 'cloudSaveKey', key: value });
+        if (hasKey) trigger('replace', save);
+        else save();
+      }}>
+        <input type="password" autoComplete="off" spellCheck={false} aria-label={placeholder}
+          disabled={loading} placeholder={placeholder} value={code} onChange={e => setCode(e.target.value)} />
+        <button type="submit" disabled={loading || !value}>
+          {hasKey && isConfirming('replace') ? (en ? 'Confirm change' : '确认换码') : (en ? 'Verify and enable' : '验证并启用')}
+        </button>
+      </form>
+    </>}
+    <p className="text-secondary-foreground">{en
+      ? 'Missing a code or need help? Message the author on Afdian from your purchasing account.'
+      : '未收到订阅码或需要补发，请用购买账号在爱发电私信作者。'}</p>
     <button className="cloud-link" type="button" aria-expanded={showQr} onClick={() => {
       const next = !showQr;
       setShowQr(next);
       if (next) postMessage({ type: 'telemetry', event: 'cloud_cta_click' });
     }}>
-      <QrCode size={12} /> {hasKey ? t('cloud.renew') : t('cloud.beta')}
+      <QrCode size={12} /> {hasKey ? t('cloud.buyAgain') : t('cloud.beta')}
     </button>
     {showQr && <div className="cloud-qr-guide" style={{ marginTop: 10, padding: 12, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-elevated, var(--bg))' }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -105,8 +126,8 @@ export function CloudSettingsCard() {
           </strong>
           <ol style={{ margin: 0, paddingLeft: 16 }}>
             <li>{t('cloud.choosePlan')}</li>
-            <li>{en ? 'Copy your code (cz_live_...) or order no.' : '复制收到的订阅码（cz_live_...）或订单号'}</li>
-            <li>{en ? 'Paste above and click Activate' : '粘贴到上方输入框，点击「激活」'}</li>
+            <li>{en ? 'Copy the code sent automatically by Afdian.' : '复制爱发电自动发送的订阅码。'}</li>
+            <li>{en ? 'Paste it above. Use Change code if you already have a card.' : '粘贴后验证并启用。已有卡时请先点「换码」。'}</li>
           </ol>
           <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
             <button type="button" onClick={() => postMessage({ type: 'open-external-url', url: AFDIAN_BETA_URL })}>

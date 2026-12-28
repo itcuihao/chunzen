@@ -1,7 +1,7 @@
 import { captionPatterns, findTriageCaption, matchesCaption } from '../captionLinks';
 import { positionCitationPopover, watchCitationPopover } from '../citationPopover';
 import { resolvePageHighlightQuads } from './pdfHighlightQuads';
-import type { FigurePreviewRequest, FigurePreviewResult, GetPdfHighlightQuadsMessage, PdfHighlightQuadsResultMessage } from '../../types/messages';
+import type { FigurePreviewRequest, FigurePreviewResult, GetPdfHighlightQuadsMessage, PdfHighlightQuadsResultMessage, PdfPagesTextResultMessage } from '../../types/messages';
 import { parseExportRange } from '../../services/exportPageRange';
 import { THEMES, oneOf } from '../../services/settingsNormalize';
 import type { LayoutConfig } from '../../types/config';
@@ -1967,21 +1967,21 @@ async function saveEntirePageAsImage(): Promise<void> {
   }
 }
 
-function cropCanvasDataUrl(rect: Rect): string | null {
+function cropCanvasDataUrl(rect: Rect, source = canvas): string | null {
   // rect is in CSS pixels (matches paragraph/viewport coords); the canvas
   // backing store may be scaled by devicePixelRatio * renderScale multiplier.
-  const cssWidth = parseFloat(canvas.style.width) || canvas.clientWidth;
-  const cssHeight = parseFloat(canvas.style.height) || canvas.clientHeight;
+  const cssWidth = parseFloat(source.style.width) || source.clientWidth;
+  const cssHeight = parseFloat(source.style.height) || source.clientHeight;
   const dpr = window.devicePixelRatio || 1;
-  const scaleX = cssWidth > 0 ? canvas.width / cssWidth : dpr;
-  const scaleY = cssHeight > 0 ? canvas.height / cssHeight : dpr;
+  const scaleX = cssWidth > 0 ? source.width / cssWidth : dpr;
+  const scaleY = cssHeight > 0 ? source.height / cssHeight : dpr;
   const sx = Math.max(0, Math.floor(rect.x * scaleX));
   const sy = Math.max(0, Math.floor(rect.y * scaleY));
   const sw = Math.max(1, Math.ceil(rect.width * scaleX));
   const sh = Math.max(1, Math.ceil(rect.height * scaleY));
-  if (sx >= canvas.width || sy >= canvas.height) return null;
-  const cw = Math.min(sw, canvas.width - sx);
-  const ch = Math.min(sh, canvas.height - sy);
+  if (sx >= source.width || sy >= source.height) return null;
+  const cw = Math.min(sw, source.width - sx);
+  const ch = Math.min(sh, source.height - sy);
   if (cw < 20 || ch < 20) return null;
   const tmp = document.createElement('canvas');
   tmp.width = cw;
@@ -1989,7 +1989,7 @@ function cropCanvasDataUrl(rect: Rect): string | null {
   try {
     const ctx = tmp.getContext('2d');
     if (!ctx) return null;
-    ctx.drawImage(canvas, sx, sy, cw, ch, 0, 0, cw, ch);
+    ctx.drawImage(source, sx, sy, cw, ch, 0, 0, cw, ch);
     return tmp.toDataURL('image/png');
   } finally {
     tmp.width = 0;
@@ -2634,28 +2634,59 @@ window.addEventListener('message', event => {
           return;
         }
 
-        const paragraphs: Array<{ id: string; text: string; page: number }> = [];
+        const paragraphs: PdfPagesTextResultMessage['paragraphs'] = [];
+        const noise: RepeatNoiseState = { candidatesByPage: new Map(), signaturePages: new Map() };
+        const profile = resolvedLayoutProfile;
+        // Keep extraction independent of the current page, zoom and foreground canvas.
+        let imageBudget = 16 * 1024 * 1024;
         try {
           for (const pageNum of targetPages) {
-            let pageParagraphs = currentParagraphs;
-            if (pageNum !== currentParagraphsPage) {
-              const page = await pdfDoc.getPage(pageNum);
-              const items = pageRichContentCache.get(pageNum) ?? await getPageText(page);
-              pageRichContentCache.set(pageNum, items);
-              const viewport = page.getViewport({ scale: 1.0 });
-              pageParagraphs = buildTextLayer(document.createElement('div'), items, viewport, {
-                pageNumber: pageNum,
-                layoutProfile: resolvedLayoutProfile
-              }).paragraphs;
-              applyRepeatedNoiseSkips(pageNum, pageParagraphs, viewport.width, viewport.height);
-            }
-            for (const p of pageParagraphs) {
-              if (p.skipped) continue;
-              paragraphs.push({
-                id: p.id,
-                text: p.text,
-                page: pageNum
-              });
+            const page = await pdfDoc.getPage(pageNum);
+            const items = pageRichContentCache.get(pageNum) ?? await getPageText(page);
+            pageRichContentCache.set(pageNum, items);
+            const viewport = page.getViewport({ scale: 1 });
+            const { paragraphs: blocks } = buildTextLayer(document.createElement('div'), items, viewport, {
+              pageNumber: pageNum, layoutProfile: profile
+            });
+            applyRepeatedNoiseSkipsWithState(noise, pageNum, blocks, viewport.width, viewport.height);
+            const regions = resolveFormulaRegions({
+              pageWidth: viewport.width, pageHeight: viewport.height, paragraphs: blocks
+            });
+            const formulas = new Map(regions.map(region => [region.insertIndex, region.rect]));
+            const replaced = new Set(regions.flatMap(region => region.replaceParagraphIndices));
+            const offscreen = document.createElement('canvas');
+            offscreen.width = 0;
+            try {
+              // Negative request IDs are text-only cloud lookups. Never send formula images.
+              if (requestId >= 0 && regions.length && imageBudget > 0) {
+                const scale = Math.min(3, Math.sqrt(8_000_000 / (viewport.width * viewport.height)));
+                const target = page.getViewport({ scale });
+                offscreen.width = Math.ceil(target.width);
+                offscreen.height = Math.ceil(target.height);
+                offscreen.style.width = viewport.width + 'px';
+                offscreen.style.height = viewport.height + 'px';
+                const ctx = offscreen.getContext('2d');
+                if (ctx) {
+                  try {
+                    await page.render({ canvasContext: ctx, viewport: target }).promise;
+                  } catch {
+                    offscreen.width = 0;
+                  }
+                } else offscreen.width = 0;
+              }
+              for (const [i, p] of blocks.entries()) {
+                const rect = formulas.get(i);
+                if (requestId >= 0 && (rect || (p.blockType === 'formula' && !p.skipped && !replaced.has(i)))) {
+                  const image = rect && offscreen.width && imageBudget > 0 ? cropCanvasDataUrl(rect, offscreen) : null;
+                  const formulaImage = image && image.length <= imageBudget ? image : '';
+                  imageBudget -= formulaImage.length;
+                  paragraphs.push({ id: p.id, text: '', page: pageNum, formulaImage });
+                }
+                if (p.skipped || replaced.has(i) || p.blockType === 'formula') continue;
+                paragraphs.push({ id: p.id, text: p.text, page: pageNum });
+              }
+            } finally {
+              offscreen.width = offscreen.height = 0;
             }
           }
           vscode.postMessage({

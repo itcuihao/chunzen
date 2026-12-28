@@ -12,7 +12,6 @@ export interface CloudStatus extends Plan {
   remaining_percent: number;
   estimated_papers_left: number;
 }
-export interface Redemption extends Plan { key?: string; renewed: boolean }
 export interface FigureInput {
   caption: string;
   refs?: string[];
@@ -32,7 +31,13 @@ export interface PaperAnswer { answer: string; evidence_ids: string[]; insuffici
 export interface Candidate { id: string; title: string; abstract?: string; year?: number; venue?: string; citations?: number }
 export interface Recommendation { id: string; reason: string; direction: string; difference: string }
 
-export class CloudError extends Error {}
+export class CloudError extends Error {
+  readonly status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export function cloudErrorMessage(status: number, code: string, language: ResolvedUiLanguage): string {
   const en = language === 'en';
@@ -40,15 +45,15 @@ export function cloudErrorMessage(status: number, code: string, language: Resolv
     case 400: return en ? 'Please check your input and try again.' : '请检查输入内容后重试。';
     case 401: return en ? 'Check your subscription code.' : '订阅码无效或已停用，请核对。';
     case 402:
-      if (code === 'order_not_paid') return en ? 'Payment is pending.' : '订单尚未完成支付。';
       return code === 'subscription_expired'
-        ? (en ? 'Your subscription has expired. Renew in Settings.' : '服务已到期，可在设置中续期。')
-        : (en ? 'Cloud access is used up. Renew in Settings.' : '云端服务已用完，可在设置中续期。');
-    case 404: return en ? 'Order not found. Check the number.' : '未找到订单，请核对订单号。';
-    case 409: return en ? 'This order has already been redeemed.' : '该订单已兑换。';
+        ? (en ? 'Your subscription has expired. Enter a new code in Settings.' : '服务已到期，请在设置中换码。')
+        : (en ? 'Cloud access is used up. Enter a new code in Settings.' : '云端服务已用完，请在设置中换码。');
+    case 409: return en ? 'This request was already processed.' : '本次请求已处理，请核对使用状态。';
     case 413: return en ? 'Content too large. Try less text or a smaller image.' : '内容过大，请缩短文字或缩小图片。';
     case 429: return en ? 'Please wait a moment before trying again.' : '操作频繁，请稍后重试。';
     case 503:
+      if (code === 'service_budget_reached') return en ? 'Cloud service has paused for today.' : '云端服务今日已暂停，请明天再试。';
+      if (code === 'settlement_failed') return en ? 'Check your card status before retrying.' : '暂时无法确认使用状态，请刷新核对后再试。';
       if (code === 'vision_unavailable') return en
         ? 'Image analysis is unavailable. Try the caption and text instead.'
         : '当前暂不支持图像解析，可先基于图注与正文解析。';
@@ -85,12 +90,12 @@ export class CloudService {
         signal: AbortSignal.timeout(60000),
         headers: {
           ...(key ? { Authorization: 'Bearer ' + key } : {}),
-          ...(body ? { 'Content-Type': 'application/json' } : {})
+          ...(body ? { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID().replace(/-/g, '') } : {})
         },
         body: body ? JSON.stringify(body) : undefined
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok) throw new CloudError(cloudErrorMessage(response.status, data?.error?.code, this.language));
+      if (!response.ok) throw new CloudError(cloudErrorMessage(response.status, data?.error?.code, this.language), response.status);
       if (!data || typeof data !== 'object') throw new Error();
       return data;
     } catch (error) {
@@ -102,18 +107,12 @@ export class CloudService {
   async getStatus(key: string) {
     const s = await this.request<CloudStatus>('status', key);
     if (![s.active, s.expired, s.exhausted].every(v => typeof v === 'boolean') ||
-        !Number.isFinite(s.remaining_percent) || !(s.expires_at === null || typeof s.expires_at === 'string')) {
+        !Number.isFinite(s.remaining_percent) || s.remaining_percent < 0 || s.remaining_percent > 100 ||
+        (s.active && (s.expired || s.exhausted || !s.remaining_percent)) ||
+        ![s.activated_at, s.expires_at].every(v => v === null || (typeof v === 'string' && Number.isFinite(Date.parse(v))))) {
       throw new CloudError(cloudErrorMessage(502, '', this.language));
     }
     return s;
-  }
-
-  async redeemOrder(orderNo: string, existingKey?: string) {
-    const data = await this.request<Redemption>('redeem', existingKey, { order_no: orderNo.trim() });
-    if (typeof data.renewed !== 'boolean' || !(data.renewed ? existingKey : data.key?.startsWith('cz_live_'))) {
-      throw new CloudError(cloudErrorMessage(502, '', this.language));
-    }
-    return data;
   }
 
   private async translate<T>(key: string, task: string, target_lang: string, input: object, valid: (result: T) => boolean) {
@@ -124,15 +123,16 @@ export class CloudService {
     return data.result;
   }
 
-  async translateText(key: string, target_lang: string, text: string, glossary?: { src: string; dst: string }[]) {
+  async translateText(key: string, target_lang: string, text: string, glossary?: { src: string; dst: string }[],
+    task: 'translate' | 'explain' | 'skim' = 'translate') {
     const data = await this.request<{ task: string; text: string }>('translate', key, {
-      task: 'translate',
+      task,
       target_lang,
       text,
-      ...(glossary?.length ? { glossary: glossary.slice(0, 50) } : {}),
+      ...(glossary?.length ? { glossary: glossary.filter(g => [...g.src].length <= 80 && [...g.dst].length <= 80).slice(0, 50) } : {}),
       stream: false
     });
-    if (data.task !== 'translate' || typeof data.text !== 'string' || !data.text.trim()) {
+    if (data.task !== task || typeof data.text !== 'string' || !data.text.trim()) {
       throw new CloudError(cloudErrorMessage(502, '', this.language));
     }
     return data.text;

@@ -173,26 +173,16 @@ export class SecretStore {
   async set(key: string, value: string): Promise<void> {
     const trimmed = typeof value === 'string' ? value.trim() : '';
     this.watchedKeys.add(key);
-    this.bumpVersion(key);
-    if (!trimmed) {
-      this.cache.delete(key);
-      if (this.storage) {
-        await this.storage.delete(key);
-      }
-      return;
-    }
-    this.cache.set(key, trimmed);
-    if (this.storage) {
-      await this.storage.store(key, trimmed);
-    }
+    if (!trimmed) return this.delete(key);
+    const version = this.bumpVersion(key);
+    await this.storage?.store(key, trimmed);
+    if (this.keyVersions.get(key) === version) this.cache.set(key, trimmed);
   }
 
   async delete(key: string): Promise<void> {
-    this.bumpVersion(key);
-    this.cache.delete(key);
-    if (this.storage) {
-      await this.storage.delete(key);
-    }
+    const version = this.bumpVersion(key);
+    await this.storage?.delete(key);
+    if (this.keyVersions.get(key) === version) this.cache.delete(key);
   }
 
   /** 仅用于单元测试重置状态 */

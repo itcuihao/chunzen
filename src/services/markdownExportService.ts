@@ -25,7 +25,7 @@ interface Extras {
 }
 
 export interface PaperExportInput extends Extras {
-  paragraphs: readonly { page: number; original: string; translated?: string }[];
+  paragraphs: readonly { page: number; original: string; translated?: string; formulaImage?: string }[];
   includeOriginal: boolean;
   includeHighlights?: boolean;
   untranslatedPolicy: ExportDocMessage['untranslatedPolicy'];
@@ -87,6 +87,16 @@ export function compilePaperMarkdown(input: PaperExportInput) {
   let translatedParagraphCount = 0;
   let totalParagraphCount = 0;
   for (const paragraph of input.paragraphs) {
+    if (paragraph.formulaImage !== undefined) {
+      const lines = pages.get(paragraph.page) ?? [];
+      const png = paragraph.formulaImage;
+      lines.push(/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(png)
+        ? '![公式](' + png + ')' : '（公式见原文第 ' + paragraph.page + ' 页）');
+      pages.set(paragraph.page, lines);
+      exportedParagraphCount++;
+      totalParagraphCount++;
+      continue;
+    }
     const source = paragraph.original.trim();
     if (!source) continue;
     totalParagraphCount++;

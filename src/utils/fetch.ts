@@ -224,7 +224,7 @@ function isSensitiveInit(init: any): boolean {
 
 function stripCustomInit(init: any): any {
   if (!init || typeof init !== 'object') return init;
-  const { sensitive: _sensitive, ...rest } = init;
+  const { sensitive: _sensitive, retry: _retry, ...rest } = init;
   return rest;
 }
 
@@ -391,7 +391,7 @@ export async function customFetch(url: string, init?: any): Promise<Response> {
 
   const wrapAttempt = (kind: 'proxy' | 'direct' | 'node-fetch'): () => Promise<Response> => {
     const runner = makeRunner(kind);
-    if (!sensitive) return () => runner(url, requestInit);
+    if (!sensitive || requestInit?.redirect === 'error') return () => runner(url, requestInit);
     return () => fetchWithManualRedirects(runner, url, requestInit, secrets);
   };
 
@@ -417,7 +417,7 @@ export async function customFetch(url: string, init?: any): Promise<Response> {
       }
 
       const hasNext = index < attempts.length - 1;
-      if (hasNext && isLinkFailure(err)) {
+      if (init?.retry !== false && hasNext && isLinkFailure(err)) {
         const detail = sensitive ? '' : '（' + String(err?.code || err?.message) + '）';
         const target = sensitive ? '' : ': ' + url;
         console.warn(`[ChunZen] ${attempt.label}请求失败${detail}，尝试${attempts[index + 1].label}${target}`);
@@ -429,3 +429,7 @@ export async function customFetch(url: string, init?: any): Promise<Response> {
 
   throw describeFetchError(lastError, url, { sensitive, secrets });
 }
+
+/** A paid request may already have settled when the connection breaks. */
+export const cloudFetch: typeof fetch = (url, init) =>
+  customFetch(String(url), { ...init, retry: init?.method === 'GET' }) as unknown as ReturnType<typeof fetch>;
