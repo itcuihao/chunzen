@@ -27,14 +27,21 @@ function useTotalUnread() {
 }
 
 function TopicPreview({ watch }: { watch: TopicWatchQuery }) {
+  const t = useHome(s => s.t);
   const { shortTitle, chips, overflow } = formatWatchDisplay(watch);
+  const ruleTags = [
+    watch.excludeTerms?.length ? t('home.ruleExcludeCount', { n: watch.excludeTerms.length }) : '',
+    watch.issns?.length ? t('home.ruleIssnCount', { n: watch.issns.length }) : '',
+    watch.authors?.length ? t('home.ruleAuthorCount', { n: watch.authors.length }) : '',
+  ].filter(Boolean);
   return (
     <span className="topic-preview">
       <strong>{shortTitle}</strong>
-      {chips.length > 0 && (
+      {(chips.length > 0 || ruleTags.length > 0) && (
         <span className="topic-chips">
           {chips.map((chip, index) => <span key={index}>{chip}</span>)}
           {overflow > 0 && <b>+{overflow}</b>}
+          {ruleTags.map((tag) => <span key={tag} className="rule-tag">{tag}</span>)}
         </span>
       )}
     </span>
@@ -114,7 +121,14 @@ export function TopicLibraryRail() {
   const unread = useTotalUnread();
   const term = filter.trim().toLowerCase();
   const filtered = watches.filter(w =>
-    [w.query, w.label, ...(w.keywords ?? [])].some(value => value?.toLowerCase().includes(term))
+    [
+      w.query,
+      w.label,
+      ...(w.keywords ?? []),
+      ...(w.issns ?? []),
+      ...(w.authors?.map(a => a.name) ?? []),
+      ...(w.excludeTerms ?? []),
+    ].some(value => value?.toLowerCase().includes(term))
   );
   const recent = library?.recent ?? [];
   const title = (path: string) =>

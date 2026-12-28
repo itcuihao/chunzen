@@ -8,6 +8,7 @@ import type { PaperTriageService } from '../services/paperTriageService';
 import type { TopicWatchService } from '../services/topicWatchService';
 import type { RetractionWatchService } from '../services/retractionWatchService';
 import { TopicTrackerService } from '../services/topicTrackerService';
+import { getTopicRuleKey } from '../services/topicWatchRules';
 import { downloadPaper, testSource } from '../services/paperDownloadService';
 import { findLocalMatch, recordDownloadedPaper, scanLibrary } from '../services/localLibraryService';
 import type { DownloadTaskState, LocalPaperEntry, TopicAutoCheckInterval, TopicPaper } from '../types/models';
@@ -190,7 +191,17 @@ export class HomePanelProvider implements vscode.Disposable {
         );
         if (!current) continue;
         try {
-          const result = await (await this.tracker()).search(current.query, current.sort);
+          const spec = {
+            query: current.query,
+            kind: current.kind,
+            keywords: current.keywords,
+            excludeTerms: current.excludeTerms,
+            issns: current.issns,
+            authors: current.authors,
+          };
+          const expectedKey = getTopicRuleKey(spec);
+          const expectedRevision = current.ruleRevision ?? 0;
+          const result = await (await this.tracker()).searchBySpec(spec, 'newest');
           if (signal.aborted) break;
           if (!result.sources.some((s) => s.status === 'ok')) {
             failed++;
@@ -199,13 +210,21 @@ export class HomePanelProvider implements vscode.Disposable {
           if (
             this.watches
               .list()
-              .some((q) => q.id === current.id && q.query === current.query && q.sort === current.sort)
-          )
+              .some(
+                (q) =>
+                  q.id === current.id &&
+                  (q.ruleRevision ?? 0) === expectedRevision &&
+                  getTopicRuleKey(q) === expectedKey
+              )
+          ) {
             await this.watches.recordSearchResults(
-              current.query,
+              current,
               current.sort,
-              result.papers.map((p) => p.id)
+              result.papers.map((p) => p.id),
+              false,
+              expectedRevision
             );
+          }
         } catch {
           failed++;
         }
@@ -355,17 +374,19 @@ export class HomePanelProvider implements vscode.Disposable {
         this.post({ type: 'home-refresh-state', refreshing: this.refreshing, failed: 0 });
         return this.scan();
       case 'home-topic-search': {
-        const { requestId, query, sort, filters } = m;
+        const { requestId, query, sort, filters, kind, keywords, excludeTerms, issns, authors } = m;
+        const spec = { query, kind, keywords, excludeTerms, issns, authors };
         const panel = this.panel;
         this.lastResult = { requestId, papers: [] };
         const result = await this.tracker()
-          .then((t) => t.search(query, sort, filters))
+          .then((t) => t.searchBySpec(spec, sort, filters))
           .catch(() => ({ query, sort, papers: [], sources: [] }));
         if (this.panel !== panel || this.lastResult?.requestId !== requestId) return;
         this.lastResult = { requestId, papers: result.papers };
         this.post({ type: 'home-topic-search-result', requestId, ...result });
         this.matchLocal();
-        const watch = this.watches.list().find((w) => w.query.toLowerCase() === query.trim().toLowerCase());
+        const specKey = getTopicRuleKey(spec);
+        const watch = this.watches.list().find((w) => getTopicRuleKey(w) === specKey);
         if (
           watch &&
           result.sources.some((s) => s.status === 'ok') &&
@@ -375,10 +396,11 @@ export class HomePanelProvider implements vscode.Disposable {
           !filters?.sources
         ) {
           await this.watches.recordSearchResults(
-            query,
+            watch,
             sort,
             result.papers.map((p) => p.id),
-            true
+            true,
+            watch.ruleRevision ?? 0
           );
         }
         return;
@@ -387,7 +409,11 @@ export class HomePanelProvider implements vscode.Disposable {
         return this.watches.addOrUpdate(m.query, m.sort, {
           autoCheck: m.autoCheck ?? this.interval,
           ...(m.label !== undefined ? { label: m.label } : {}),
+          ...(m.kind !== undefined ? { kind: m.kind } : {}),
           ...(m.keywords !== undefined ? { keywords: m.keywords } : {}),
+          ...(m.excludeTerms !== undefined ? { excludeTerms: m.excludeTerms } : {}),
+          ...(m.issns !== undefined ? { issns: m.issns } : {}),
+          ...(m.authors !== undefined ? { authors: m.authors } : {}),
           ...(m.knownPaperIds
             ? {
                 knownPaperIds: m.knownPaperIds,

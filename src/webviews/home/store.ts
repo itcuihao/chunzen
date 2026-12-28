@@ -1,6 +1,13 @@
 import { create } from 'zustand';
 import type { ExtToHomeMessage } from '../../types/messages';
-import type { DownloadTaskState, HomeTabId, TopicSearchFilters, TopicSearchSort } from '../../types/models';
+import type {
+  DownloadTaskState,
+  HomeTabId,
+  TopicSearchFilters,
+  TopicSearchSort,
+  TopicSearchSpec
+} from '../../types/models';
+import { getTopicRuleKey, hasPositiveCondition } from '../../services/topicWatchRules';
 import { createTranslator } from '../sidePanel/i18n/dictionary';
 import { send } from './vscode';
 
@@ -44,19 +51,35 @@ export const useHome = create<HomeState>(() => ({
 export const patch = useHome.setState;
 let requestId = 0;
 export function search(
-  query = useHome.getState().input,
+  queryOrSpec: string | TopicSearchSpec = useHome.getState().input,
   sort = useHome.getState().sort,
   filters = useHome.getState().filters
 ) {
-  query = query.trim();
-  if (!query) return;
+  const spec: TopicSearchSpec = typeof queryOrSpec === 'string'
+    ? { query: queryOrSpec.trim() }
+    : { ...queryOrSpec, query: queryOrSpec.query.trim() };
+  if (!hasPositiveCondition(spec)) return;
   const { config, activeWatchId } = useHome.getState();
   const active = config?.queries.find(w => w.id === activeWatchId);
+  const matchedWatchId = active && getTopicRuleKey(active) === getTopicRuleKey(spec)
+    ? activeWatchId
+    : undefined;
   patch({
-    input: query, loading: true, sort, filters, result: undefined, matches: {},
-    activeWatchId: active?.query.toLowerCase() === query.toLowerCase() ? activeWatchId : undefined,
+    input: spec.query, loading: true, sort, filters, result: undefined, matches: {},
+    activeWatchId: matchedWatchId,
   });
-  send({ type: 'home-topic-search', query, sort, filters, requestId: ++requestId });
+  send({
+    type: 'home-topic-search',
+    query: spec.query,
+    sort,
+    filters,
+    requestId: ++requestId,
+    ...(spec.kind ? { kind: spec.kind } : {}),
+    ...(spec.keywords?.length ? { keywords: spec.keywords } : {}),
+    ...(spec.excludeTerms?.length ? { excludeTerms: spec.excludeTerms } : {}),
+    ...(spec.issns?.length ? { issns: spec.issns } : {}),
+    ...(spec.authors?.length ? { authors: spec.authors } : {}),
+  });
 }
 export function clearSearch() {
   ++requestId;
@@ -68,7 +91,22 @@ export function selectTopic(watchId: string) {
   const watch = watches?.find(w => w.id === watchId)
     ?? watches?.find(w => w.query.toLowerCase() === watchId.trim().toLowerCase());
   patch({ tab: 'discover', activeWatchId: watch?.id });
-  search(watch?.query ?? watchId, watch?.sort ?? 'newest', {});
+  if (watch) {
+    search(
+      {
+        query: watch.query,
+        kind: watch.kind,
+        keywords: watch.keywords,
+        excludeTerms: watch.excludeTerms,
+        issns: watch.issns,
+        authors: watch.authors,
+      },
+      watch.sort ?? 'newest',
+      {}
+    );
+  } else {
+    search(watchId, 'newest', {});
+  }
   document.querySelector('main')?.scrollTo(0, 0);
 }
 export function receive(m: ExtToHomeMessage) {

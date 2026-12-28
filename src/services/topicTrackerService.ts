@@ -10,8 +10,17 @@ import type {
   TopicPaper,
   TopicPaperSource,
   TopicSearchFilters,
-  TopicSearchSort
+  TopicSearchSort,
+  TopicSearchSpec
 } from '../types/models';
+import {
+  getTopicRuleKey,
+  matchesAuthorList,
+  matchesExcludeTerms,
+  matchesIssnList,
+  normalizeIssns,
+  normalizeTopicRules
+} from './topicWatchRules';
 import {
   rebuildAbstractFromInvertedIndex,
   sanitizeHttpsPdfUrl
@@ -139,6 +148,80 @@ function extractXmlTag(block: string, tag: string): string | undefined {
   return match ? decodeXmlText(match[1]) : undefined;
 }
 
+/** Full author lists kept temporarily per paper object before display truncation. */
+const fullAuthorsByPaper = new WeakMap<TopicPaper, string[]>();
+
+function recordFullAuthors(paper: TopicPaper, fullAuthors: string[]): TopicPaper {
+  fullAuthorsByPaper.set(paper, fullAuthors);
+  return paper;
+}
+
+function getFullAuthors(paper: TopicPaper): string[] {
+  return fullAuthorsByPaper.get(paper) ?? paper.authors;
+}
+
+/**
+ * Build a precise arXiv query so multi-word queries use `AND` instead of loose `OR`.
+ * Preserves quoted phrases as `all:"..."`.
+ */
+export function buildArxivSearchQuery(spec: TopicSearchSpec): string {
+  const parts: string[] = [];
+  const positive = spec.query.trim();
+  if (positive) {
+    const tokens: string[] = [];
+    const re = /"([^"]+)"|(\S+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(positive)) !== null) {
+      const phrase = m[1]?.trim();
+      const word = m[2]?.trim();
+      if (phrase) tokens.push(`all:"${phrase.replace(/"/g, '')}"`);
+      else if (word) tokens.push(`all:${word.replace(/[()]/g, '')}`);
+    }
+    if (tokens.length === 1) parts.push(tokens[0]);
+    else if (tokens.length > 1) parts.push(`(${tokens.join(' AND ')})`);
+  }
+  if (spec.authors?.length) {
+    const authorClauses = spec.authors.map((a) => `au:"${a.name.replace(/"/g, '')}"`);
+    parts.push(authorClauses.length === 1 ? authorClauses[0] : `(${authorClauses.join(' OR ')})`);
+  }
+  let combined = parts.join(' AND ');
+  if (combined && spec.excludeTerms?.length) {
+    const excludeClauses = spec.excludeTerms.flatMap((t) => {
+      const clean = t.replace(/"/g, '').trim();
+      const expr = clean.includes(' ') ? `"${clean}"` : clean;
+      return [`ti:${expr}`, `abs:${expr}`];
+    });
+    combined = `${combined} ANDNOT (${excludeClauses.join(' OR ')})`;
+  }
+  return combined;
+}
+
+/** Build a PubMed ESearch boolean query from a normalized TopicSearchSpec. */
+export function buildPubMedSearchTerm(spec: TopicSearchSpec): string {
+  const positiveParts: string[] = [];
+  const trimmed = spec.query.trim();
+  const doi = normalizeRetractionDoi(trimmed);
+  if (doi) positiveParts.push(`${doi}[DOI]`);
+  else if (trimmed) positiveParts.push(`(${trimmed})`);
+  if (spec.issns?.length) {
+    const issnClauses = spec.issns.map((issn) => `${issn}[ta]`);
+    positiveParts.push(`(${issnClauses.join(' OR ')})`);
+  }
+  if (spec.authors?.length) {
+    const authorClauses = spec.authors.map((a) => `"${a.name.replace(/"/g, '')}"[au]`);
+    positiveParts.push(`(${authorClauses.join(' OR ')})`);
+  }
+  let term = positiveParts.join(' AND ');
+  if (term && spec.excludeTerms?.length) {
+    const excludeClauses = spec.excludeTerms.map((t) => {
+      const clean = t.replace(/"/g, '').trim();
+      return clean.includes(' ') ? `"${clean}"[tiab]` : `${clean}[tiab]`;
+    });
+    term = `${term} NOT (${excludeClauses.join(' OR ')})`;
+  }
+  return term;
+}
+
 /** Parse arXiv Atom XML entries into normalized TopicPaper objects. */
 export function parseArxivAtomFeed(xml: string): TopicPaper[] {
   if (!xml || typeof xml !== 'string') return [];
@@ -156,7 +239,7 @@ export function parseArxivAtomFeed(xml: string): TopicPaper[] {
     const year = yearMatch ? Number(yearMatch[1]) : undefined;
 
     const authorMatches = entry.match(/<author\b[^>]*>[\s\S]*?<\/author>/gi) || [];
-    const authors = authorMatches
+    const fullAuthors = authorMatches
       .map((a) => extractXmlTag(a, 'name'))
       .filter((name): name is string => Boolean(name));
 
@@ -168,11 +251,11 @@ export function parseArxivAtomFeed(xml: string): TopicPaper[] {
       || entry.match(/<link[^>]*href=["']([^"']+)["'][^>]*type=["']application\/pdf["']/i);
     const pdfUrl = sanitizeHttpsPdfUrl(pdfMatch?.[1]?.replace(/^http:\/\//i, 'https://'));
 
-    papers.push({
+    papers.push(recordFullAuthors({
       id: arxivId ? `arxiv:${arxivId}` : `arxiv:${title.slice(0, 40)}`,
       sources: ['arxiv'],
       title,
-      authors,
+      authors: fullAuthors,
       venue: 'arXiv',
       year,
       publishedDate,
@@ -183,7 +266,7 @@ export function parseArxivAtomFeed(xml: string): TopicPaper[] {
       abstract: summary,
       retractionStatus: 'unknown',
       pubPeerUrl: buildNeutralPubPeerUrl({ doi, title })
-    });
+    }, fullAuthors));
   }
 
   return papers;
@@ -209,13 +292,14 @@ function parseOpenAlexWorks(data: any): TopicPaper[] {
       || normalizeArxivId(raw?.primary_location?.landing_page_url)
       || normalizeArxivId(raw?.best_oa_location?.landing_page_url);
 
-    const authors = Array.isArray(raw?.authorships)
+    const fullAuthors = Array.isArray(raw?.authorships)
       ? raw.authorships
           .map((a: any) => (typeof a?.author?.display_name === 'string' ? a.author.display_name.trim() : ''))
           .filter(Boolean)
-          .slice(0, 8)
       : [];
+    const authors = fullAuthors.slice(0, 8);
 
+    const issns = normalizeIssns(raw?.primary_location?.source?.issn);
     const venue = typeof raw?.primary_location?.source?.display_name === 'string'
       ? raw.primary_location.source.display_name.trim()
       : undefined;
@@ -226,7 +310,7 @@ function parseOpenAlexWorks(data: any): TopicPaper[] {
     const oaPdf = sanitizeHttpsPdfUrl(raw?.best_oa_location?.pdf_url || raw?.primary_location?.pdf_url);
     const landingUrl = safeHttpsUrl(raw?.primary_location?.landing_page_url || (doi ? `https://doi.org/${doi}` : raw?.id));
 
-    papers.push({
+    papers.push(recordFullAuthors({
       id: shortId ? `oa:${shortId}` : `oa:${title.slice(0, 40)}`,
       sources: ['openalex'],
       title,
@@ -243,9 +327,10 @@ function parseOpenAlexWorks(data: any): TopicPaper[] {
       openAccessPdfUrl: oaPdf,
       abstract,
       keywords: keywords?.length ? keywords : undefined,
+      issns,
       retractionStatus: raw.is_retracted === true ? 'retracted' : 'unknown',
       pubPeerUrl: buildNeutralPubPeerUrl({ doi, title })
-    });
+    }, fullAuthors));
   }
 
   return papers;
@@ -288,12 +373,13 @@ export function parsePubMedSummary(data: any): TopicPaper[] {
     const doi = normalizeRetractionDoi(doiRaw);
     const pmcId = normalizePmcId(pmcRaw);
 
-    const authors = Array.isArray(raw.authors)
+    const fullAuthors = Array.isArray(raw.authors)
       ? raw.authors
           .map((a: any) => (typeof a?.name === 'string' ? a.name.trim() : ''))
           .filter(Boolean)
-          .slice(0, 8)
       : [];
+    const authors = fullAuthors.slice(0, 8);
+    const issns = normalizeIssns([raw.issn, raw.essn].filter((v): v is string => typeof v === 'string'));
 
     const venue = (typeof raw.fulljournalname === 'string' && raw.fulljournalname.trim())
       || (typeof raw.source === 'string' && raw.source.trim())
@@ -301,7 +387,7 @@ export function parsePubMedSummary(data: any): TopicPaper[] {
 
     const { year, publishedDate } = parsePubMedDate(raw.epubdate || raw.pubdate);
 
-    papers.push({
+    papers.push(recordFullAuthors({
       id: pmid ? `pmid:${pmid}` : `pmid:${title.slice(0, 40)}`,
       sources: ['pubmed'],
       title,
@@ -312,10 +398,11 @@ export function parsePubMedSummary(data: any): TopicPaper[] {
       doi,
       pmid,
       pmcId,
+      issns,
       url: pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` : (doi ? `https://doi.org/${doi}` : undefined),
       retractionStatus: 'unknown',
       pubPeerUrl: buildNeutralPubPeerUrl({ doi, title })
-    });
+    }, fullAuthors));
   }
 
   return papers;
@@ -333,16 +420,17 @@ function parseSemanticScholarWorks(data: any): TopicPaper[] {
     const arxivId = normalizeArxivId(raw?.externalIds?.ArXiv);
     const pmid = normalizePmid(raw?.externalIds?.PubMed);
     const pmcId = normalizePmcId(raw?.externalIds?.PubMedCentral);
-    const authors = Array.isArray(raw?.authors)
-      ? raw.authors.map((a: any) => (typeof a?.name === 'string' ? a.name.trim() : '')).filter(Boolean).slice(0, 8)
+    const fullAuthors = Array.isArray(raw?.authors)
+      ? raw.authors.map((a: any) => (typeof a?.name === 'string' ? a.name.trim() : '')).filter(Boolean)
       : [];
+    const authors = fullAuthors.slice(0, 8);
     const publishedDate = typeof raw?.publicationDate === 'string' ? raw.publicationDate.slice(0, 10) : undefined;
     const year = typeof raw?.year === 'number' ? raw.year : undefined;
     const citedByCount = typeof raw?.citationCount === 'number' ? raw.citationCount : undefined;
     const abstract = cleanAcademicAbstract(typeof raw?.abstract === 'string' ? raw.abstract : undefined);
     const oaPdf = sanitizeHttpsPdfUrl(raw?.openAccessPdf?.url);
 
-    papers.push({
+    papers.push(recordFullAuthors({
       id: typeof raw?.paperId === 'string' ? `s2:${raw.paperId}` : `s2:${title.slice(0, 40)}`,
       sources: ['semantic-scholar'],
       title,
@@ -360,7 +448,7 @@ function parseSemanticScholarWorks(data: any): TopicPaper[] {
       abstract,
       retractionStatus: 'unknown',
       pubPeerUrl: buildNeutralPubPeerUrl({ doi, title })
-    });
+    }, fullAuthors));
   }
 
   return papers;
@@ -408,6 +496,7 @@ function mergePapers(existing: TopicPaper, incoming: TopicPaper): TopicPaper {
       const merged = mergePaperKeywords(existing.keywords, incoming.keywords);
       return merged.length > 0 ? merged : undefined;
     })(),
+    issns: normalizeIssns([...(existing.issns ?? []), ...(incoming.issns ?? [])]),
     pubPeerUrl: existing.pubPeerUrl || incoming.pubPeerUrl
   };
 }
@@ -448,9 +537,15 @@ export function dedupeAndSortTopicPapers(
 
     const idx = matchIdx ?? merged.length;
     if (matchIdx !== undefined) {
-      merged[idx] = mergePapers(merged[idx], paper);
+      const existingFull = getFullAuthors(merged[idx]);
+      const incomingFull = getFullAuthors(paper);
+      const updated = mergePapers(merged[idx], paper);
+      recordFullAuthors(updated, existingFull.length >= incomingFull.length ? existingFull : incomingFull);
+      merged[idx] = updated;
     } else {
-      merged.push({ ...paper, sources: [...paper.sources] });
+      const clone: TopicPaper = { ...paper, sources: [...paper.sources] };
+      recordFullAuthors(clone, getFullAuthors(paper));
+      merged.push(clone);
       if (tyKey) {
         const list = byTitleYear.get(tyKey) ?? [];
         list.push(idx);
@@ -465,12 +560,12 @@ export function dedupeAndSortTopicPapers(
 
   const enriched = merged.map((paper) => {
     const rw = retractionWatch ? retractionWatch.lookup(paper.doi) : { status: 'unknown' as const };
-    return {
+    return recordFullAuthors({
       ...paper,
       retractionStatus: paper.retractionStatus === 'retracted' ? paper.retractionStatus : rw.status,
       retractionEntry: rw.entry,
       pubPeerUrl: paper.pubPeerUrl || buildNeutralPubPeerUrl({ doi: paper.doi, title: paper.title })
-    };
+    }, getFullAuthors(paper));
   });
 
   if (sort === 'relevance') return enriched;
@@ -545,40 +640,68 @@ export class TopicTrackerService {
   }
 
   public async search(query: string, sort: TopicSearchSort = 'newest', filters: TopicSearchFilters = {}): Promise<TopicSearchResult> {
-    const trimmed = query.trim();
-    if (!trimmed) {
+    return this.searchBySpec({ query }, sort, filters);
+  }
+
+  public async searchBySpec(
+    rawSpec: TopicSearchSpec,
+    sort: TopicSearchSort = 'newest',
+    filters: TopicSearchFilters = {}
+  ): Promise<TopicSearchResult> {
+    const spec = normalizeTopicRules(rawSpec);
+    const trimmed = spec.query.trim();
+    const hasIssns = Boolean(spec.issns?.length);
+    const hasAuthors = Boolean(spec.authors?.length);
+    if (!trimmed && !hasIssns && !hasAuthors) {
       return { query: '', sort, papers: [], sources: [] };
     }
 
-    const doi = normalizeRetractionDoi(trimmed);
-    const arxiv = normalizeArxivId(trimmed);
-    const term = doi ?? arxiv ?? trimmed;
+    const doi = trimmed && !hasIssns && !hasAuthors ? normalizeRetractionDoi(trimmed) : undefined;
+    const arxiv = trimmed && !hasIssns && !hasAuthors ? normalizeArxivId(trimmed) : undefined;
+    const effectiveSpec: TopicSearchSpec = doi || arxiv
+      ? { ...spec, query: doi ?? arxiv ?? trimmed }
+      : spec;
+    const limit = spec.excludeTerms?.length ? Math.max(this.limitPerSource, 20) : this.limitPerSource;
     const enabled = (source: TopicPaperSource) => !filters.sources || filters.sources.includes(source);
     const tasks = [];
-    if (enabled('openalex')) tasks.push(this.searchOpenAlex(term, sort));
-    if (enabled('arxiv')) tasks.push(this.searchArxiv(term, sort));
-    if (enabled('pubmed')) tasks.push(this.searchPubMed(term, sort));
-    if (enabled('semantic-scholar') && this.semanticScholarApiKey) tasks.push(this.searchSemanticScholar(term));
+    const skippedSources: TopicSourceStatus[] = [];
+
+    if (enabled('openalex')) tasks.push(this.searchOpenAlex(effectiveSpec, sort, limit));
+    if (enabled('arxiv')) {
+      if (hasIssns) skippedSources.push({ source: 'arxiv', status: 'skipped', count: 0 });
+      else tasks.push(this.searchArxiv(effectiveSpec, sort, limit));
+    }
+    if (enabled('pubmed')) tasks.push(this.searchPubMed(effectiveSpec, sort, limit));
+    if (enabled('semantic-scholar')) {
+      if (hasIssns || !this.semanticScholarApiKey) {
+        skippedSources.push({ source: 'semantic-scholar', status: 'skipped', count: 0 });
+      } else {
+        tasks.push(this.searchSemanticScholar(effectiveSpec, limit));
+      }
+    }
 
     const settled = await Promise.all(tasks);
+    const sources: TopicSourceStatus[] = [
+      ...settled.map((item) => ({ source: item.source, status: item.status, count: item.papers.length })),
+      ...skippedSources
+    ];
     const allPapers: TopicPaper[] = [];
-    const sources: TopicSourceStatus[] = [];
 
     for (const item of settled) {
-      sources.push({ source: item.source, status: item.status, count: item.papers.length });
       allPapers.push(...item.papers);
     }
 
-    if (enabled('semantic-scholar') && !this.semanticScholarApiKey) {
-      sources.push({ source: 'semantic-scholar', status: 'skipped', count: 0 });
-    }
     const since = new Date();
     const years = filters.yearRange === '1y' ? 1 : filters.yearRange === '3y' ? 3 : 0;
     since.setUTCFullYear(since.getUTCFullYear() - years);
     const cutoff = since.toISOString().slice(0, 10);
+    const serverIssnVerified = hasIssns;
     const papers = dedupeAndSortTopicPapers(allPapers, sort, this.retractionWatch).filter(paper => {
       if (doi && paper.doi !== doi) return false;
       if (arxiv && paper.arxivId !== arxiv) return false;
+      if (spec.excludeTerms?.length && matchesExcludeTerms(paper, spec.excludeTerms)) return false;
+      if (hasIssns && !matchesIssnList(paper.issns, spec.issns, serverIssnVerified)) return false;
+      if (hasAuthors && !matchesAuthorList(getFullAuthors(paper), spec.authors)) return false;
       if (filters.onlyOaPdf && !paper.openAccessPdfUrl) return false;
       if (filters.hideRetracted && paper.retractionStatus === 'retracted') return false;
       return !years || (paper.publishedDate ? paper.publishedDate >= cutoff : (paper.year ?? 0) >= since.getUTCFullYear());
@@ -593,14 +716,32 @@ export class TopicTrackerService {
   }
 
   private async searchOpenAlex(
-    query: string,
-    sort: TopicSearchSort
+    spec: TopicSearchSpec,
+    sort: TopicSearchSort,
+    limit: number
   ): Promise<{ source: TopicPaperSource; status: TopicSourceStatus['status']; papers: TopicPaper[] }> {
-    const params = new URLSearchParams({ 'per-page': String(this.limitPerSource) });
-    const arxiv = normalizeArxivId(query);
-    const doi = arxiv ? `10.48550/arXiv.${arxiv}` : normalizeRetractionDoi(query);
-    if (doi) params.set('filter', `doi:${doi}`);
-    else params.set('search', query);
+    const params = new URLSearchParams({ 'per-page': String(limit) });
+    const query = spec.query.trim();
+    const hasRules = Boolean(spec.issns?.length || spec.authors?.length);
+    const arxiv = !hasRules && query ? normalizeArxivId(query) : undefined;
+    const doi = !hasRules && query
+      ? (arxiv ? `10.48550/arXiv.${arxiv}` : normalizeRetractionDoi(query))
+      : undefined;
+    const filterParts: string[] = [];
+    if (doi) {
+      filterParts.push(`doi:${doi}`);
+    } else if (query) {
+      const searchText = spec.excludeTerms?.length
+        ? `(${query}) NOT (${spec.excludeTerms.join(' OR ')})`
+        : query;
+      params.set('search', searchText);
+    }
+    if (spec.issns?.length) {
+      filterParts.push(`primary_location.source.issn:${spec.issns.join('|')}`);
+    }
+    if (filterParts.length) {
+      params.set('filter', filterParts.join(','));
+    }
     if (sort !== 'relevance') params.set('sort', sort === 'cited' ? 'cited_by_count:desc' : 'publication_date:desc');
     if (this.openalexApiKey) params.set('api_key', this.openalexApiKey);
 
@@ -616,13 +757,17 @@ export class TopicTrackerService {
   }
 
   private async searchArxiv(
-    query: string,
-    sort: TopicSearchSort
+    spec: TopicSearchSpec,
+    sort: TopicSearchSort,
+    limit: number
   ): Promise<{ source: TopicPaperSource; status: TopicSourceStatus['status']; papers: TopicPaper[] }> {
+    const exactArxiv = !spec.authors?.length && !spec.excludeTerms?.length
+      ? normalizeArxivId(spec.query)
+      : undefined;
     const params = new URLSearchParams({
-      ...(normalizeArxivId(query) ? { id_list: query } : { search_query: `all:${query}` }),
+      ...(exactArxiv ? { id_list: exactArxiv } : { search_query: buildArxivSearchQuery(spec) }),
       start: '0',
-      max_results: String(this.limitPerSource),
+      max_results: String(limit),
       sortBy: sort === 'newest' ? 'submittedDate' : 'relevance',
       sortOrder: 'descending'
     });
@@ -639,16 +784,17 @@ export class TopicTrackerService {
   }
 
   private async searchPubMed(
-    query: string,
-    sort: TopicSearchSort
+    spec: TopicSearchSpec,
+    sort: TopicSearchSort,
+    limit: number
   ): Promise<{ source: TopicPaperSource; status: TopicSourceStatus['status']; papers: TopicPaper[] }> {
-    const doi = normalizeRetractionDoi(query);
-    const searchTerm = doi ? `${doi}[DOI]` : query;
+    const searchTerm = buildPubMedSearchTerm(spec);
+    if (!searchTerm) return { source: 'pubmed', status: 'ok', papers: [] };
     const searchParams = new URLSearchParams({
       db: 'pubmed',
       term: searchTerm,
       retmode: 'json',
-      retmax: String(this.limitPerSource),
+      retmax: String(limit),
       sort: sort === 'newest' ? 'pub_date' : 'relevance'
     });
 
@@ -688,15 +834,20 @@ export class TopicTrackerService {
   }
 
   private async searchSemanticScholar(
-    query: string
+    spec: TopicSearchSpec,
+    limit: number
   ): Promise<{ source: TopicPaperSource; status: TopicSourceStatus['status']; papers: TopicPaper[] }> {
+    const query = [spec.query.trim(), ...(spec.authors?.map((a) => a.name) ?? [])].filter(Boolean).join(' ').trim();
+    if (!query) return { source: 'semantic-scholar', status: 'skipped', papers: [] };
     const params = new URLSearchParams({
       query,
-      limit: String(this.limitPerSource),
+      limit: String(limit),
       fields: S2_FIELDS
     });
 
-    const id = normalizeArxivId(query) ? 'ARXIV:' + query : normalizeRetractionDoi(query) ? 'DOI:' + query : '';
+    const id = !spec.authors?.length
+      ? (normalizeArxivId(spec.query) ? 'ARXIV:' + spec.query.trim() : normalizeRetractionDoi(spec.query) ? 'DOI:' + spec.query.trim() : '')
+      : '';
     const url = id
       ? `${S2_PAPER_URL}/${encodeURIComponent(id)}?fields=${S2_FIELDS}`
       : `${S2_PAPER_URL}/search?${params.toString()}`;
@@ -714,3 +865,5 @@ export class TopicTrackerService {
     return { source: 'semantic-scholar', status: 'ok', papers: parseSemanticScholarWorks(id ? { data: [out.body] } : out.body) };
   }
 }
+
+export { getTopicRuleKey };

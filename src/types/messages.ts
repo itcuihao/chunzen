@@ -28,6 +28,8 @@ import type {
   TopicPaper,
   TopicPaperSource,
   TopicSearchSort,
+  TopicWatchAuthor,
+  TopicWatchKind,
   TopicWatchQuery,
   RetractionIndexMeta,
 } from './models';
@@ -992,10 +994,12 @@ export type PanelToExtMessage =
 
 export type HomeToExtMessage =
   | { type: 'home-request-state' }
-  | { type: 'home-topic-search'; requestId: number; query: string; sort: TopicSearchSort; filters?: TopicSearchFilters }
+  | { type: 'home-topic-search'; requestId: number; query: string; sort: TopicSearchSort; filters?: TopicSearchFilters;
+      kind?: TopicWatchKind; keywords?: string[]; excludeTerms?: string[]; issns?: string[]; authors?: TopicWatchAuthor[] }
   | { type: 'home-watch-add'; query: string; sort: TopicSearchSort; autoCheck?: TopicAutoCheckInterval;
-      label?: string; keywords?: string[]; addOnly?: boolean; knownPaperIds?: string[] }
-  | { type: 'home-watch-update'; id: string; patch: Partial<Pick<TopicWatchQuery, 'query' | 'label' | 'keywords' | 'sort' | 'autoCheck' | 'pinned'>> }
+      label?: string; kind?: TopicWatchKind; keywords?: string[]; excludeTerms?: string[]; issns?: string[]; authors?: TopicWatchAuthor[];
+      addOnly?: boolean; knownPaperIds?: string[] }
+  | { type: 'home-watch-update'; id: string; patch: Partial<Pick<TopicWatchQuery, 'query' | 'label' | 'kind' | 'keywords' | 'excludeTerms' | 'issns' | 'authors' | 'sort' | 'autoCheck' | 'pinned'>> }
   | { type: 'home-watch-remove' | 'home-watch-toggle-pin' | 'home-watch-mark-read'; id: string }
   | { type: 'home-watch-refresh-all' }
   | { type: 'home-download-paper'; paper: TopicPaper; topic?: string; openAfterDownload?: boolean }

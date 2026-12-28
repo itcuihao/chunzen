@@ -366,16 +366,37 @@ export interface TopicPaper {
   openAccessPdfUrl?: string;
   abstract?: string;
   keywords?: string[];
+  issns?: string[];
   retractionStatus: RetractionStatus;
   retractionEntry?: RetractionWatchEntry;
   pubPeerUrl?: string;
 }
 
-export interface TopicWatchQuery {
+export type TopicWatchKind = 'topic' | 'journal' | 'author';
+
+export interface TopicWatchAuthor {
+  name: string;
+  openAlexId?: string;
+  semanticScholarId?: string;
+  orcid?: string;
+}
+
+export interface TopicWatchRules {
+  kind?: TopicWatchKind;
+  keywords?: string[];
+  excludeTerms?: string[];
+  issns?: string[];
+  authors?: TopicWatchAuthor[];
+}
+
+export interface TopicSearchSpec extends TopicWatchRules {
+  query: string;
+}
+
+export interface TopicWatchQuery extends TopicWatchRules {
   id: string;
   query: string;
   label?: string;
-  keywords?: string[];
   sort: TopicSearchSort;
   createdAt: number;
   lastCheckedAt?: number;
@@ -384,6 +405,7 @@ export interface TopicWatchQuery {
   unreadCount?: number;
   autoCheck?: TopicAutoCheckInterval;
   knownPaperIds?: string[];
+  ruleRevision?: number;
 }
 
 export type HomeTabId = 'discover' | 'library';

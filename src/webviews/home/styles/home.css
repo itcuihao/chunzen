@@ -836,3 +836,115 @@ dialog select {
     flex-wrap: wrap;
   }
 }
+
+.search-area {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rules-toggle {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.rules-toggle[aria-expanded='true'] {
+  color: var(--accent);
+  background: var(--wash);
+}
+.watch-editor {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.watch-editor-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+.watch-editor-label {
+  font-size: 12px;
+  color: var(--muted);
+  padding-top: 6px;
+}
+.watch-kind-group button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.watch-chip-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.watch-chip-list {
+  gap: 6px;
+}
+.watch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 6px 1px 8px;
+  font-size: 12px;
+  color: var(--ink);
+}
+.watch-chip.exclude {
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--line));
+  color: var(--amber);
+}
+.watch-chip.editing input {
+  border: none;
+  background: transparent;
+  padding: 1px 2px;
+  min-width: 90px;
+  font-size: 12px;
+}
+.watch-chip .chip-text,
+.watch-chip .chip-remove {
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 400;
+}
+.watch-chip .chip-remove svg {
+  width: 12px;
+  height: 12px;
+}
+.watch-chip-add {
+  gap: 6px;
+}
+.watch-chip-add input {
+  flex: 1;
+  min-width: 140px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.watch-chip-add button {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-color: var(--line);
+}
+.watch-editor-error {
+  font-size: 11px;
+  color: var(--amber);
+}
+.watch-editor-actions {
+  justify-content: flex-end;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.topic-chips .rule-tag {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+}
