@@ -401,6 +401,41 @@ function cardHarness(path: string, modules: Record<string, unknown>) {
   };
 }
 
+test('only combined watches carry the custom label and unedited keyword phrases', () => {
+  const messages: any[] = [];
+  const state = { paperKeywords: ['Brassica napus', 'Boron'], topicWatchQueries: [] };
+  const render = cardHarness('sidePanel/components/PaperKeywordsCard', {
+    '../store': { useStore: (select: Function) => select(state) },
+    '../i18n': { useI18n: () => ({ t: (key: string) => key }) },
+    '../vscode': { postMessage: (msg: unknown) => messages.push(msg) }
+  });
+  const selectAll = () => render().find(c => c.children === 'keywords.selectAll').onClick();
+  const label = () => render().find(c => c.placeholder === 'keywords.labelPlaceholder');
+  const enter = (isComposing = false) => label().onKeyDown({ key: 'Enter', nativeEvent: { isComposing } });
+  selectAll();
+  label().onChange({ target: { value: ' 油菜缺硼 ' } });
+  enter(true);
+  assert.equal(messages.length, 0);
+  enter();
+  assert.deepEqual({ ...messages[0] }, {
+    type: 'topic-watch-add', addOnly: true, query: 'Brassica napus Boron', sort: 'newest',
+    label: '油菜缺硼', keywords: state.paperKeywords
+  });
+  assert.equal(label(), undefined);
+  selectAll();
+  assert.equal(label().value, '');
+  render().find(c => c.placeholder === 'keywords.corpusPlaceholder').onChange({ target: { value: 'custom' } });
+  enter();
+  assert.equal(messages[1].query, 'custom');
+  assert.equal(messages[1].label, undefined);
+  assert.equal(messages[1].keywords, undefined);
+  selectAll();
+  label().onChange({ target: { value: 'combined only' } });
+  render().find(c => c.children?.includes?.('keywords.addEach')).onClick();
+  assert.deepEqual(messages.slice(2).map(m => m.query), state.paperKeywords);
+  assert.ok(messages.slice(2).every(m => !('label' in m) && !('keywords' in m) && m.addOnly));
+});
+
 test('keyword card retains edited drafts, guards IME and duplicates, and caps individual additions', () => {
   const messages: any[] = [];
   const state = {

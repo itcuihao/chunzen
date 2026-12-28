@@ -1530,7 +1530,11 @@ export class SidePanelProvider {
         const checked = last?.query === msg.query.trim() && last.sources.some(source => source.status === 'ok')
           ? { lastCheckedAt: Date.now(), resultCount: last.papers.length, knownPaperIds: last.papers.map(p => p.id) }
           : {};
-        await this.topicWatches.addOrUpdate(msg.query, msg.sort, checked, msg.addOnly);
+        await this.topicWatches.addOrUpdate(msg.query, msg.sort, {
+          ...checked,
+          ...(msg.label !== undefined ? { label: msg.label } : {}),
+          ...(msg.keywords !== undefined ? { keywords: msg.keywords } : {}),
+        }, msg.addOnly);
         break;
       }
       case 'topic-watch-remove':

@@ -374,6 +374,8 @@ export interface TopicPaper {
 export interface TopicWatchQuery {
   id: string;
   query: string;
+  label?: string;
+  keywords?: string[];
   sort: TopicSearchSort;
   createdAt: number;
   lastCheckedAt?: number;

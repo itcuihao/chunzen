@@ -3,8 +3,9 @@ import { clearSearch, patch, search, useHome } from '../store';
 import { send } from '../vscode';
 
 export function SearchHero() {
-  const { t, input, config, sort, result, filters } = useHome();
+  const { t, input, config, sort, result, filters, activeWatchId } = useHome();
   const watches = config!.queries;
+  const label = watches.find(w => w.id === activeWatchId)?.label;
   const query = input.trim();
   const tracked = watches.some((w) => w.query.toLowerCase() === query.toLowerCase());
   const baseline =
@@ -25,6 +26,7 @@ export function SearchHero() {
       }}
     >
       <Search />
+      {label && <span className="watch-label" title={label}>{label}</span>}
       <input
         type="text"
         id="query"
@@ -55,6 +57,7 @@ export function SearchHero() {
         onClick={() => {
           send({
             type: 'home-watch-add',
+            addOnly: true,
             query,
             sort,
             autoCheck: config!.defaultCheckInterval,

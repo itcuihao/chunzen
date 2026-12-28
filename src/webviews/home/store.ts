@@ -9,6 +9,7 @@ interface HomeState {
   config?: Message<'home-init-state'>;
   tab: HomeTabId;
   input: string;
+  activeWatchId?: string;
   filters: TopicSearchFilters;
   sort: TopicSearchSort;
   loading: boolean;
@@ -49,17 +50,25 @@ export function search(
 ) {
   query = query.trim();
   if (!query) return;
-  patch({ input: query, loading: true, sort, filters, result: undefined, matches: {} });
+  const { config, activeWatchId } = useHome.getState();
+  const active = config?.queries.find(w => w.id === activeWatchId);
+  patch({
+    input: query, loading: true, sort, filters, result: undefined, matches: {},
+    activeWatchId: active?.query.toLowerCase() === query.toLowerCase() ? activeWatchId : undefined,
+  });
   send({ type: 'home-topic-search', query, sort, filters, requestId: ++requestId });
 }
 export function clearSearch() {
   ++requestId;
-  patch({ input: '', loading: false, result: undefined, matches: {} });
+  patch({ input: '', activeWatchId: undefined, loading: false, result: undefined, matches: {} });
 }
-export function selectTopic(query: string) {
-  const watch = useHome.getState().config?.queries.find((w) => w.query === query);
-  patch({ tab: 'discover' });
-  search(query, watch?.sort ?? 'newest', {});
+export function selectTopic(watchId: string) {
+  const watches = useHome.getState().config?.queries;
+  // Navigation from the reader can still supply a query instead of an ID.
+  const watch = watches?.find(w => w.id === watchId)
+    ?? watches?.find(w => w.query.toLowerCase() === watchId.trim().toLowerCase());
+  patch({ tab: 'discover', activeWatchId: watch?.id });
+  search(watch?.query ?? watchId, watch?.sort ?? 'newest', {});
   document.querySelector('main')?.scrollTo(0, 0);
 }
 export function receive(m: ExtToHomeMessage) {
@@ -85,7 +94,10 @@ export function receive(m: ExtToHomeMessage) {
       if (state.config) receive({ ...state.config, theme: m.theme, downloads: Object.values(state.tasks) });
       break;
     case 'home-watch-state':
-      if (state.config) patch({ config: { ...state.config, queries: m.queries } });
+      if (state.config) patch({
+        config: { ...state.config, queries: m.queries },
+        activeWatchId: m.queries.find(w => w.id === state.activeWatchId)?.id,
+      });
       break;
     case 'home-refresh-state':
       patch({ refreshing: m.refreshing, failed: m.failed });

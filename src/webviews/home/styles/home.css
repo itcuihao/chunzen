@@ -317,6 +317,16 @@ small {
 .topic-search input:focus-visible {
   outline: none;
 }
+.watch-label {
+  max-width: min(24%, 16em);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--wash);
+  color: var(--accent);
+  border-radius: 12px;
+  padding: 2px 7px;
+  font-size: 12px;
+}
 .topic-search button,
 .topic-filter button {
   flex: none;
@@ -535,8 +545,13 @@ aside nav button {
 .watch .row {
   gap: 5px;
 }
-.watch .row:first-child {
+.watch .row:first-child:not(.rename-watch) {
   align-items: flex-start;
+}
+.rename-watch input {
+  flex: 1;
+  padding: 3px 5px;
+  font-size: 12px;
 }
 .watch button {
   padding: 3px;

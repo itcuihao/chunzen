@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ArrowRight, Clock3, FolderOpen, Inbox, Plus, RefreshCw, Settings2, Star, Trash2 } from 'lucide-react';
-import type { TopicAutoCheckInterval } from '../../../types/models';
-import { formatTopicDisplay } from '../topicFormat';
+import { ArrowRight, Check, Clock3, FolderOpen, Inbox, Pencil, Plus, RefreshCw, Settings2, Star, Trash2, X } from 'lucide-react';
+import type { TopicAutoCheckInterval, TopicWatchQuery } from '../../../types/models';
+import { formatWatchDisplay } from '../topicFormat';
 import { clearSearch, patch, selectTopic, useHome } from '../store';
 import { openPdf, send } from '../vscode';
 
@@ -26,8 +26,8 @@ function useTotalUnread() {
   return useHome(s => s.config?.queries.reduce((sum, w) => sum + (w.unreadCount ?? 0), 0) ?? 0);
 }
 
-function TopicPreview({ query }: { query: string }) {
-  const { shortTitle, chips, overflow } = formatTopicDisplay(query);
+function TopicPreview({ watch }: { watch: TopicWatchQuery }) {
+  const { shortTitle, chips, overflow } = formatWatchDisplay(watch);
   return (
     <span className="topic-preview">
       <strong>{shortTitle}</strong>
@@ -80,13 +80,13 @@ export function TopicOverview() {
       {failed > 0 && <div className="notice" role="status">{t('home.refreshError', { n: failed })}</div>}
       <div className="topic-grid">
         {watches.map(w => (
-          <button key={w.id} className="topic-card" title={w.query} onClick={() => selectTopic(w.query)}>
+          <button key={w.id} className="topic-card" title={w.query} onClick={() => selectTopic(w.id)}>
             <span className="row">
               {w.pinned && <Star fill="currentColor" />}
               <small>{t(`home.${w.autoCheck ?? 'manual'}`)}</small>
               <Unread count={w.unreadCount} />
             </span>
-            <TopicPreview query={w.query} />
+            <TopicPreview watch={w} />
             <span className="row topic-footer">
               <Clock3 />
               <CheckedDate at={w.lastCheckedAt} />
@@ -100,13 +100,22 @@ export function TopicOverview() {
 }
 
 export function TopicLibraryRail() {
-  const { t, config, rail, library, result, loading, input, failed } = useHome();
+  const { t, config, rail, library, result, loading, input, failed, activeWatchId } = useHome();
   const [filter, setFilter] = useState('');
+  const [editing, setEditing] = useState<{ id: string; label: string }>();
+  const saveLabel = () => {
+    if (!editing) return;
+    send({ type: 'home-watch-update', id: editing.id, patch: { label: editing.label } });
+    setEditing(undefined);
+  };
   const watches = config!.queries;
   const overview = !result && !loading;
   const activeQuery = (result?.query ?? input).trim().toLowerCase();
   const unread = useTotalUnread();
-  const filtered = watches.filter((w) => w.query.toLowerCase().includes(filter.trim().toLowerCase()));
+  const term = filter.trim().toLowerCase();
+  const filtered = watches.filter(w =>
+    [w.query, w.label, ...(w.keywords ?? [])].some(value => value?.toLowerCase().includes(term))
+  );
   const recent = library?.recent ?? [];
   const title = (path: string) =>
     library?.entries.find((e) => e.filePath === path)?.title ?? path.split(/[/\\]/).pop();
@@ -160,21 +169,51 @@ export function TopicLibraryRail() {
               <div
                 key={w.id}
                 className="watch"
-                aria-current={activeQuery === w.query.toLowerCase() ? 'true' : undefined}
+                aria-current={(activeWatchId ? activeWatchId === w.id : activeQuery === w.query.toLowerCase()) || undefined}
               >
-                <div className="row">
-                  <button
-                    aria-pressed={!!w.pinned}
-                    title={t(w.pinned ? 'home.unpin' : 'home.pin')}
-                    onClick={() => send({ type: 'home-watch-toggle-pin', id: w.id })}
-                  >
-                    <Star fill={w.pinned ? 'currentColor' : 'none'} />
-                  </button>
-                  <button className="name" title={w.query} onClick={() => selectTopic(w.query)}>
-                    <TopicPreview query={w.query} />
-                  </button>
-                  <Unread count={w.unreadCount} />
-                </div>
+                {editing?.id === w.id ? (
+                  <div className="row rename-watch">
+                    <input
+                      autoFocus
+                      aria-label={t('home.rename')}
+                      placeholder={t('home.labelPlaceholder')}
+                      value={editing.label}
+                      onChange={e => setEditing({ id: w.id, label: e.target.value })}
+                      onKeyDown={e => {
+                        if (e.nativeEvent.isComposing) return;
+                        if (e.key === 'Enter') saveLabel();
+                        if (e.key === 'Escape') setEditing(undefined);
+                      }}
+                    />
+                    <button title={t('home.save')} aria-label={t('home.save')} onClick={saveLabel}>
+                      <Check />
+                    </button>
+                    <button title={t('common.cancel')} aria-label={t('common.cancel')} onClick={() => setEditing(undefined)}>
+                      <X />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="row">
+                    <button
+                      aria-pressed={!!w.pinned}
+                      title={t(w.pinned ? 'home.unpin' : 'home.pin')}
+                      onClick={() => send({ type: 'home-watch-toggle-pin', id: w.id })}
+                    >
+                      <Star fill={w.pinned ? 'currentColor' : 'none'} />
+                    </button>
+                    <button className="name" title={w.query} onClick={() => selectTopic(w.id)}>
+                      <TopicPreview watch={w} />
+                    </button>
+                    <Unread count={w.unreadCount} />
+                    <button
+                      title={t('home.rename')}
+                      aria-label={t('home.rename')}
+                      onClick={() => setEditing({ id: w.id, label: w.label ?? '' })}
+                    >
+                      <Pencil />
+                    </button>
+                  </div>
+                )}
                 <div className="row">
                   <select
                     aria-label={w.query}

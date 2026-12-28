@@ -3,6 +3,8 @@ import type { TopicAutoCheckInterval, TopicSearchSort, TopicWatchQuery } from '.
 
 export const TOPIC_WATCH_STORAGE_KEY = 'chunzen.topicWatchQueries.v1';
 const MAX_WATCH_TOPICS = 30;
+const MAX_LABEL_CHARS = 40;
+const MAX_WATCH_KEYWORDS = 12;
 const MAX_KNOWN_IDS = 100;
 const DAY_MS = 86_400_000;
 
@@ -17,10 +19,31 @@ function uniqueIds(ids: string[]): string[] {
   return [...new Set(ids.filter(id => typeof id === 'string' && id.length > 0))];
 }
 
+function normalizeLabel(label?: string): string | undefined {
+  if (typeof label !== 'string') return undefined;
+  const text = label.trim().replace(/\s+/g, ' ');
+  return Array.from(text).slice(0, MAX_LABEL_CHARS).join('').trimEnd() || undefined;
+}
+
+function normalizeKeywords(keywords?: string[]): string[] | undefined {
+  if (!Array.isArray(keywords)) return undefined;
+  const unique = new Map<string, string>();
+  for (const raw of keywords) {
+    if (typeof raw !== 'string') continue;
+    const word = raw.trim();
+    const key = word.toLowerCase();
+    if (word && !unique.has(key)) unique.set(key, word);
+    if (unique.size === MAX_WATCH_KEYWORDS) break;
+  }
+  return unique.size ? [...unique.values()] : undefined;
+}
+
 function normalize(watch: TopicWatchQuery): TopicWatchQuery {
   return {
     ...watch,
     query: watch.query.trim(),
+    label: normalizeLabel(watch.label),
+    keywords: normalizeKeywords(watch.keywords),
     sort: watch.sort === 'cited' || watch.sort === 'relevance' ? watch.sort : 'newest',
     pinned: watch.pinned === true,
     unreadCount: Math.max(0, Math.floor(watch.unreadCount || 0)),
@@ -87,6 +110,7 @@ export class TopicWatchService {
       const query = (patch.query ?? watch.query).trim();
       if (!query || items.some(w => w !== watch && w.query.toLowerCase() === query.toLowerCase())) return;
       if (query.toLowerCase() !== watch.query.toLowerCase()) {
+        delete watch.keywords;
         delete watch.lastCheckedAt;
         delete watch.resultCount;
         delete watch.knownPaperIds;

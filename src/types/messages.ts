@@ -891,6 +891,8 @@ export interface TopicWatchAddMessage {
   type: 'topic-watch-add';
   addOnly?: boolean;
   query: string;
+  label?: string;
+  keywords?: string[];
   sort: TopicSearchSort;
   resultCount?: number;
 }
@@ -991,8 +993,9 @@ export type PanelToExtMessage =
 export type HomeToExtMessage =
   | { type: 'home-request-state' }
   | { type: 'home-topic-search'; requestId: number; query: string; sort: TopicSearchSort; filters?: TopicSearchFilters }
-  | { type: 'home-watch-add'; query: string; sort: TopicSearchSort; autoCheck?: TopicAutoCheckInterval; knownPaperIds?: string[] }
-  | { type: 'home-watch-update'; id: string; patch: Partial<Pick<TopicWatchQuery, 'query' | 'sort' | 'autoCheck' | 'pinned'>> }
+  | { type: 'home-watch-add'; query: string; sort: TopicSearchSort; autoCheck?: TopicAutoCheckInterval;
+      label?: string; keywords?: string[]; addOnly?: boolean; knownPaperIds?: string[] }
+  | { type: 'home-watch-update'; id: string; patch: Partial<Pick<TopicWatchQuery, 'query' | 'label' | 'keywords' | 'sort' | 'autoCheck' | 'pinned'>> }
   | { type: 'home-watch-remove' | 'home-watch-toggle-pin' | 'home-watch-mark-read'; id: string }
   | { type: 'home-watch-refresh-all' }
   | { type: 'home-download-paper'; paper: TopicPaper; topic?: string; openAfterDownload?: boolean }

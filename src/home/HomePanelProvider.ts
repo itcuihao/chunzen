@@ -386,6 +386,8 @@ export class HomePanelProvider implements vscode.Disposable {
       case 'home-watch-add':
         return this.watches.addOrUpdate(m.query, m.sort, {
           autoCheck: m.autoCheck ?? this.interval,
+          ...(m.label !== undefined ? { label: m.label } : {}),
+          ...(m.keywords !== undefined ? { keywords: m.keywords } : {}),
           ...(m.knownPaperIds
             ? {
                 knownPaperIds: m.knownPaperIds,
@@ -393,7 +395,7 @@ export class HomePanelProvider implements vscode.Disposable {
                 lastCheckedAt: Date.now(),
               }
             : {}),
-        });
+        }, m.addOnly);
       case 'home-watch-update':
         return this.watches.update(m.id, m.patch);
       case 'home-watch-remove':

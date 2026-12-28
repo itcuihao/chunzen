@@ -18,6 +18,55 @@ function service(items: TopicWatchQuery[] = []) {
   });
 }
 
+test('v1 watches normalize display metadata without using labels as identity', async () => {
+  const watches = service();
+  await watches.addOrUpdate('Boron', 'newest', {
+    label: '  油菜缺硼 \n  ·  BR/JA  ',
+    keywords: ['  Brassica napus ', '', 'BRASSICA NAPUS', '  ', 'Boron', 'boron']
+  });
+  await watches.addOrUpdate('Brassica', 'cited', { label: '油菜缺硼 · BR/JA' });
+  const items = watches.list();
+  assert.equal(items.length, 2);
+  assert.ok(items.every(w => w.label === '油菜缺硼 · BR/JA'));
+  const first = items.find(w => w.query === 'Boron')!;
+  assert.deepEqual(first.keywords, ['Brassica napus', 'Boron']);
+  await watches.addOrUpdate(' BORON ', 'newest', { label: 'ignored', keywords: ['ignored'] }, true);
+  assert.deepEqual(watches.list().find(w => w.id === first.id), first);
+
+  const keywords = Array.from({ length: 14 }, (_, i) => 'term' + i);
+  const label = '硼'.repeat(39) + '𠀀';
+  await watches.addOrUpdate('boron', 'newest', { label: label + 'extra', keywords });
+  const updated = watches.list().find(w => w.id === first.id)!;
+  assert.equal(updated.label, label);
+  assert.deepEqual(updated.keywords, keywords.slice(0, 12));
+  await watches.update(first.id, { keywords: [' ', ''] });
+  assert.equal(watches.list().find(w => w.id === first.id)?.keywords, undefined);
+});
+
+test('renaming and clearing a legacy watch leave its baseline and unread count intact', async () => {
+  const watches = service([{
+    id: 'a', query: 'Boron', sort: 'newest', createdAt: 1,
+    lastCheckedAt: 42, knownPaperIds: ['1', '2'], resultCount: 2, unreadCount: 1
+  }]);
+  const [original] = watches.list();
+  assert.equal(original.label, undefined);
+  assert.equal(original.keywords, undefined);
+  for (const empty of ['', '  ', undefined]) {
+    await watches.update('a', { label: '  植物   营养 ' });
+    assert.deepEqual(watches.list()[0], { ...original, label: '植物 营养' });
+    await watches.update('a', { label: empty });
+    assert.deepEqual(watches.list()[0], original);
+  }
+  await watches.update('a', { keywords: ['Boron', 'Plant nutrition'] });
+  await watches.update('a', { query: 'Rapeseed' });
+  const [changed] = watches.list();
+  assert.equal(changed.knownPaperIds, undefined);
+  assert.equal(changed.lastCheckedAt, undefined);
+  assert.equal(changed.resultCount, undefined);
+  assert.equal(changed.unreadCount, 0);
+  assert.equal(changed.keywords, undefined);
+});
+
 test('legacy watches establish a baseline, count distinct arrivals and retain read history', async () => {
   const watches = service([{ id: 'a', query: 'ABC', sort: 'newest', createdAt: 1 }]);
   const [old] = watches.list();

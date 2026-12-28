@@ -25,6 +25,7 @@ export const PaperKeywordsCard: FunctionComponent<{ defaultExpanded?: boolean }>
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [selected, setSelected] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
+  const [labelDraft, setLabelDraft] = useState('');
   const [draftEdited, setDraftEdited] = useState(false);
   const [lastAddedQuery, setLastAddedQuery] = useState<string | null>(null);
 
@@ -33,6 +34,7 @@ export const PaperKeywordsCard: FunctionComponent<{ defaultExpanded?: boolean }>
     setExpanded(defaultExpanded);
     setSelected([]);
     setDraft('');
+    setLabelDraft('');
     setDraftEdited(false);
     setLastAddedQuery(null);
   }, [activePdfUri, defaultExpanded]);
@@ -51,7 +53,10 @@ export const PaperKeywordsCard: FunctionComponent<{ defaultExpanded?: boolean }>
     setLastAddedQuery(null);
     setSelected(next);
     if (!draftEdited || next.length === 0) setDraft(next.join(' '));
-    if (!next.length) setDraftEdited(false);
+    if (!next.length) {
+      setDraftEdited(false);
+      setLabelDraft('');
+    }
   };
 
   const toggleKeyword = (kw: string) => {
@@ -63,6 +68,7 @@ export const PaperKeywordsCard: FunctionComponent<{ defaultExpanded?: boolean }>
   const handleClear = () => {
     setSelected([]);
     setDraft('');
+    setLabelDraft('');
     setDraftEdited(false);
   };
 
@@ -75,6 +81,8 @@ export const PaperKeywordsCard: FunctionComponent<{ defaultExpanded?: boolean }>
       type: 'topic-watch-add',
       addOnly: true,
       query: normalizedDraft,
+      label: labelDraft.trim() || undefined,
+      keywords: draftEdited ? undefined : selected,
       sort: 'newest',
     });
     setLastAddedQuery(normalizedDraft);
@@ -219,6 +227,17 @@ export const PaperKeywordsCard: FunctionComponent<{ defaultExpanded?: boolean }>
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
+              <input
+                type="text"
+                value={labelDraft}
+                onChange={e => setLabelDraft(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleAddCombined();
+                }}
+                aria-label={t('keywords.labelPlaceholder')}
+                placeholder={t('keywords.labelPlaceholder')}
+                className="min-w-0 px-2.5 py-1 rounded-md border border-border bg-background text-foreground text-xs placeholder:text-secondary-foreground/55 outline-none focus:border-accent"
+              />
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
