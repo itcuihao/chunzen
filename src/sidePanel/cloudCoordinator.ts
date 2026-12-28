@@ -11,6 +11,10 @@ import { CloudInsightsCache, buildCloudCacheKey, type CacheStorage } from './clo
 
 type ReadPages = (uri: string, id: number, scope: 'all' | 'custom', range?: string) => PromiseLike<boolean> | undefined;
 
+function figureCacheKey(paperKey: string, lang: string, msg: Extract<CloudTaskRequest, { type: 'cloudFigureAnalyze' }>) {
+  return buildCloudCacheKey(paperKey, 'figure_analyze', lang, `${msg.page ?? 0}|${msg.caption}`);
+}
+
 export class CloudCoordinator {
   private busy = false;
   private status?: CloudState['status'];
@@ -117,8 +121,17 @@ export class CloudCoordinator {
     const { pdfUri, requestId } = msg;
     const context = { pdfUri, requestId };
     const session = this.sessions.get(pdfUri);
-    const key = this.key;
     const lang = this.target();
+    if (msg.type === 'cloudFigureAnalyze' && msg.cacheOnly === true) {
+      if (!session || !this.sessions.isActive(pdfUri)) return;
+      const cacheKey = figureCacheKey(session.fingerprint || pdfUri, lang, msg);
+      const hit = this.cache.get<FigureAnalysis>(cacheKey);
+      this.post(hit
+        ? { ...context, type: 'cloudFigureAnalyzeResult', result: hit, cached: true }
+        : { ...context, type: 'cloudFigureAnalyzeResult', cached: false });
+      return;
+    }
+    const key = this.key;
     const check = () => {
       if (!key || key !== this.key || !this.config.cloudEnabled() ||
           this.sessions.get(pdfUri) !== session || !this.sessions.isActive(pdfUri) || this.target() !== lang) {
@@ -185,7 +198,7 @@ export class CloudCoordinator {
         this.post({ ...context, type: 'cloudPaperQAResult', result, cached: false });
       } else if (msg.type === 'cloudFigureAnalyze') {
         const paperKey = session.fingerprint || pdfUri;
-        const cacheKey = buildCloudCacheKey(paperKey, 'figure_analyze', lang, `${msg.page ?? 0}|${msg.caption}`);
+        const cacheKey = figureCacheKey(paperKey, lang, msg);
         if (!msg.forceRefresh && !msg.image) {
           const hit = this.cache.get<FigureAnalysis>(cacheKey);
           if (hit) {

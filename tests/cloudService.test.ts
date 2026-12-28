@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CloudService, DEFAULT_CLOUD_BASE_URL, retrieveChunks } from '../src/services/cloudService.ts';
 
+import { buildCloudCacheKey, CloudInsightsCache } from '../src/sidePanel/cloudCache.ts';
 import { CloudCoordinator } from '../src/sidePanel/cloudCoordinator.ts';
 import { ConfigService } from '../src/services/configService.ts';
 import { DocumentSessionStore } from '../src/services/documentSessionStore.ts';
@@ -338,4 +339,34 @@ test('figure analysis trims and bounds captions and references before sending', 
     assert.ok(refs.length <= 8 && refs.every(ref => ref.length <= 1000));
     assert.ok(refs.reduce((sum, ref) => sum + ref.length, 0) <= 6000);
   }
+});
+
+test('cache-only figure analysis restores hits and silently misses offline without a key', async t => {
+  const config = new ConfigService();
+  await config.setCloudEnabled(false);
+  await secretStore.delete(SECRET_KEYS.CLOUD_KEY);
+  const sessions = new DocumentSessionStore();
+  const pdfUri = 'file:///offline-figure.pdf';
+  sessions.getOrCreate(pdfUri).fingerprint = 'paper';
+  sessions.setActivePdf(pdfUri);
+  const data = new Map<string, unknown>();
+  const storage = {
+    get: <T>(name: string) => data.get(name) as T | undefined,
+    update: (name: string, value: unknown) => { data.set(name, value); }
+  };
+  const result = {
+    kind: 'figure', summary: 'growth', x_axis: null, y_axis: null, findings: [], conclusion: 'steady', limitations: []
+  };
+  new CloudInsightsCache(storage).set(buildCloudCacheKey('paper', 'figure_analyze', 'en', '3|Growth'), result);
+  const messages: ExtToPanelMessage[] = [];
+  const cloud = new CloudCoordinator(config, sessions, msg => messages.push(msg), async () => false, () => 'en', storage);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected network call'); });
+  const input = { type: 'cloudFigureAnalyze', pdfUri, caption: 'Growth', cacheOnly: true } as const;
+  await cloud.task({ ...input, page: 3, requestId: 'hit' });
+  await cloud.task({ ...input, page: 4, requestId: 'miss' });
+  assert.deepEqual(messages, [
+    { type: 'cloudFigureAnalyzeResult', pdfUri, requestId: 'hit', cached: true, result },
+    { type: 'cloudFigureAnalyzeResult', pdfUri, requestId: 'miss', cached: false }
+  ]);
+  assert.equal(fetch.mock.callCount(), 0);
 });

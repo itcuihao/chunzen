@@ -1353,6 +1353,20 @@ html body.theme-light .border-dashed.border-border {
 .cloud-card summary { cursor: pointer; padding: 9px 13px; list-style: none; }
 .cloud-card summary::-webkit-details-marker { display: none; }
 .cloud-card details[open] summary svg:last-child { transform: rotate(90deg); }
+.cloud-comparison summary { padding: 2px 0; font-weight: 600; }
+.cloud-comparison table {
+  width: 100%;
+  margin-top: 6px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  line-height: 1.4;
+}
+.cloud-comparison :is(th, td) { padding: 6px 3px; text-align: center; vertical-align: middle; }
+.cloud-comparison th:first-child { width: 46%; text-align: left; padding-left: 0; }
+.cloud-comparison tbody th { font-weight: 400; }
+.cloud-comparison tbody tr { border-top: 1px solid var(--border); }
+.cloud-comparison tr > :last-child { background: var(--accent-glow); }
+.cloud-comparison td > svg { display: inline-block; vertical-align: middle; }
 .cloud-body { padding: 0 13px 12px; }
 .cloud-body p { white-space: pre-wrap; user-select: text; }
 .cloud-row { display: flex; align-items: center; gap: 7px; }

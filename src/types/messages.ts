@@ -626,7 +626,7 @@ export type CloudSettingsRequest =
 
 interface CloudContext { pdfUri: string; requestId: string }
 export type CloudTaskRequest = CloudContext & { forceRefresh?: boolean } & (
-  | ({ type: 'cloudFigureAnalyze'; page?: number } & FigureInput)
+  | ({ type: 'cloudFigureAnalyze'; page?: number; cacheOnly?: boolean } & FigureInput)
   | {
       type: 'cloudPaperQA';
       question: string;

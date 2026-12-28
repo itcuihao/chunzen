@@ -4,7 +4,7 @@ import type { FigurePreviewRequest, FigurePreviewResult } from '../../../types/m
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { onMessage, postMessage } from '../vscode';
-import { useInlineCloudTask } from './useInlineCloudTask';
+import { useFigureTask } from './useInlineCloudTask';
 
 interface PagePreviewProps {
   figureContext?: { caption: string; label?: string; pageNumber?: number };
@@ -72,8 +72,8 @@ export function PagePreviewModal({ figureContext, title, pageNumber, text, trans
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const visible = phase === 'open';
-  const { run, busy, response, upsell, notice } = useInlineCloudTask(
-    JSON.stringify([title, pageNumber, figureContext?.caption]), onClose
+  const { run, busy, response, upsell, notice } = useFigureTask(
+    figureContext?.caption, figureContext?.pageNumber ?? pageNumber, onClose
   );
   const analysis = response?.type === 'cloudFigureAnalyzeResult' ? response.result : undefined;
 
@@ -82,7 +82,7 @@ export function PagePreviewModal({ figureContext, title, pageNumber, text, trans
     const container = body.current;
     if (!container) return;
     if (showUpsell) container.scrollTop = 0;
-    else if (response && output.current) {
+    else if (response && !response.autoRestored && output.current) {
       const top = output.current.getBoundingClientRect().top - container.getBoundingClientRect().top;
       if (top > 12) container.scrollTop += top - 12;
     }

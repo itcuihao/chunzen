@@ -5,8 +5,11 @@ import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { onMessage, postMessage } from '../vscode';
 import { PagePreviewModal, usePagePreview } from './PagePreviewModal';
+import { useFigureTask } from './useInlineCloudTask';
 
-function Entry({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: ReactNode }) {
+function Entry({ title, icon: Icon, children, allowOffline }: {
+  title: string; icon: LucideIcon; children: ReactNode; allowOffline?: boolean;
+}) {
   const { t } = useI18n();
   const { enabled, hasKey } = useStore(s => s.cloud);
   return <details>
@@ -14,7 +17,7 @@ function Entry({ title, icon: Icon, children }: { title: string; icon: LucideIco
       <Icon size={15} className="text-accent" />{title}<ChevronRight className="ml-auto" size={14} />
     </summary>
     <div className="cloud-body">
-      {enabled && hasKey ? children : <div className="cloud-row">
+      {allowOffline || (enabled && hasKey) ? children : <div className="cloud-row">
         <span className="flex-1">{t('cloud.enable')}</span>
         <button onClick={event => {
           event.currentTarget.closest('.tab-content')?.scrollTo(0, 0);
@@ -33,7 +36,7 @@ function useTask() {
   const [busy, setBusy] = useState(false);
   const [response, setResponse] = useState<CloudTaskResult>();
   useEffect(() => onMessage(msg => {
-    if (msg.type !== 'cloudFigureAnalyzeResult' && msg.type !== 'cloudPaperQAResult' && msg.type !== 'cloudRelatedRecommendResult') return;
+    if (msg.type !== 'cloudPaperQAResult' && msg.type !== 'cloudRelatedRecommendResult') return;
     if (msg.pdfUri !== pdfUri || msg.requestId !== request.current) return;
     request.current = '';
     setBusy(false);
@@ -50,7 +53,7 @@ function useTask() {
   const { t } = useI18n();
   const notice = busy ? <p role="status">{t('cloud.loading')}</p> :
     response?.error && <p role="alert" className="text-error">{response.error}</p>;
-  return { run, busy, response, notice, reset: () => setResponse(undefined) };
+  return { run, busy, response, notice };
 }
 
 function Field({ label, value }: { label: string; value?: string | null }) {
@@ -58,11 +61,11 @@ function Field({ label, value }: { label: string; value?: string | null }) {
 }
 
 function FigureTool() {
-  const { t, resolvedUiLanguage } = useI18n();
+  const { t } = useI18n();
   const captions = useStore(s => s.triageCaptions);
   const [id, select] = useState('');
   const caption = captions.find(c => c.id === id) ?? captions[0];
-  const { run, busy, response, notice, reset } = useTask();
+  const { run, busy, response, notice, upsell } = useFigureTask(caption?.text, caption?.pageNumber);
   const result = response?.type === 'cloudFigureAnalyzeResult' && response.result;
   if (!caption) return <p>{t('cloud.noFigure')}</p>;
   const runFigure = (forceRefresh?: boolean) => {
@@ -75,14 +78,15 @@ function FigureTool() {
   return <>
     <div className="cloud-row">
       <select aria-label={t('cloud.choose')} value={caption.id} disabled={busy}
-        onChange={e => { select(e.target.value); reset(); }}>
+        onChange={e => select(e.target.value)}>
         {captions.map(c => <option key={c.id} value={c.id}>{c.label} · {t('triage.caption.page', { page: c.pageNumber })}</option>)}
       </select>
       <button disabled={busy} onClick={() => runFigure(Boolean(result))}>
-        {result && <RefreshCw size={12} />} {result ? (resolvedUiLanguage === 'en' ? 'Re-analyze' : '重新解析') : t('cloud.analyze')}
+        {result && <RefreshCw size={12} />} {t(result ? 'cloud.reanalyze' : 'cloud.analyze')}
       </button>
     </div>
     <p className="text-secondary-foreground">{t('cloud.source')}</p>
+    {upsell}
     {notice}
     {result && <>
       <p>{result.summary}</p>
@@ -164,7 +168,7 @@ function RelatedTool() {
 export function CloudInsightsPanel() {
   const { t } = useI18n();
   return <section className="cloud-card glass-panel rounded-lg border border-border shadow-sm">
-    <Entry title={t('cloud.figure')} icon={Images}><FigureTool /></Entry>
+    <Entry title={t('cloud.figure')} icon={Images} allowOffline><FigureTool /></Entry>
     <Entry title={t('cloud.qa')} icon={MessageCircle}><QuestionTool /></Entry>
     <Entry title={t('cloud.related')} icon={Library}><RelatedTool /></Entry>
   </section>;

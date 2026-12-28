@@ -1,11 +1,44 @@
 import { useEffect, useState } from 'react';
-import { Cloud, ExternalLink, QrCode, RefreshCw } from 'lucide-react';
+import { Check, ChevronRight, Cloud, ExternalLink, Minus, QrCode, RefreshCw } from 'lucide-react';
 import { AFDIAN_BETA_URL } from '../../../services/cloudService';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { postMessage } from '../vscode';
 import { QrCodeSvg } from './QrCodeSvg';
 import { useInlineConfirm } from './useInlineConfirm';
+
+function FeatureComparison() {
+  const { t } = useI18n();
+  const check = <Check size={14} role="img" aria-label={t('cloud.included')} />;
+  const minus = <Minus size={14} role="img" aria-label={t('cloud.notIncluded')} className="text-secondary-foreground" />;
+  const included = <span className="inline-flex flex-wrap items-center justify-center gap-1">
+    <Check size={14} aria-hidden="true" />{t('cloud.included')}
+  </span>;
+
+  return <details className="cloud-comparison">
+    <summary className="cloud-row">{t('cloud.compare')}<ChevronRight size={14} aria-hidden="true" /></summary>
+    <table aria-label={t('cloud.compare')}>
+      <thead><tr>
+        <th scope="col">{t('cloud.capability')}</th>
+        <th scope="col">{t('cloud.ownKey')}</th>
+        <th scope="col">{t('cloud.plan')}</th>
+      </tr></thead>
+      <tbody>
+        {(['cloud.reading', 'cloud.tools', 'cloud.tracking'] as const).map(key => (
+          <tr key={key}><th scope="row">{t(key)}</th><td>{check}</td><td>{check}</td></tr>
+        ))}
+        <tr>
+          <th scope="row">{t('cloud.setup')}</th>
+          <td>{t('cloud.ownSetup')}</td>
+          <td>{t('cloud.cloudSetup')}</td>
+        </tr>
+        {(['cloud.figureDetails', 'cloud.qaDetails', 'cloud.relatedDetails'] as const).map(key => (
+          <tr key={key}><th scope="row">{t(key)}</th><td>{minus}</td><td>{included}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  </details>;
+}
 
 export function CloudSettingsCard() {
   const { t, resolvedUiLanguage } = useI18n();
@@ -30,6 +63,7 @@ export function CloudSettingsCard() {
         className="cloud-switch" disabled={loading} onClick={() => postMessage({ type: 'cloudSetEnabled', enabled: !enabled })} />}
     </div>
     <p className="text-secondary-foreground">{t('cloud.subtitle')}</p>
+    <FeatureComparison />
     {!hasKey ? <form className="cloud-row" onSubmit={event => {
       event.preventDefault();
       if (loading || !value) return;
@@ -67,10 +101,10 @@ export function CloudSettingsCard() {
         </div>
         <div style={{ flex: 1, minWidth: 160, fontSize: 12, lineHeight: 1.65 }}>
           <strong style={{ display: 'block', marginBottom: 4 }}>
-            {en ? '7-Day Pilot Pass (¥5)' : '7 天体验卡（¥5）'}
+            {t('cloud.service')}
           </strong>
           <ol style={{ margin: 0, paddingLeft: 16 }}>
-            <li>{en ? 'Scan the QR code or open Aifadian' : '扫码或打开爱发电，选择 7 天体验卡'}</li>
+            <li>{t('cloud.choosePlan')}</li>
             <li>{en ? 'Copy your code (cz_live_...) or order no.' : '复制收到的订阅码（cz_live_...）或订单号'}</li>
             <li>{en ? 'Paste above and click Activate' : '粘贴到上方输入框，点击「激活」'}</li>
           </ol>
