@@ -49,7 +49,7 @@ export const useHome = create<HomeState>(() => ({
   todayCount: 0,
   trackingRevision: 0,
   filters: {},
-  sort: 'newest',
+  sort: 'relevance',
   loading: false,
   scanning: true,
   matches: {},
@@ -114,11 +114,11 @@ export function selectTopic(watchId: string) {
         issns: watch.issns,
         authors: watch.authors,
       },
-      watch.sort ?? 'newest',
+      watch.sort ?? 'relevance',
       {}
     );
   } else {
-    search(watchId, 'newest', {});
+    search(watchId, 'relevance', {});
   }
   document.querySelector('main')?.scrollTo(0, 0);
 }

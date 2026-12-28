@@ -419,7 +419,21 @@ export const PaperTriagePanel: FunctionComponent = () => {
             </div>
           )}
           {notice?.scope === 'generate' && (
-            <p className="text-[11px] text-error">{noticeMessage(notice.code, t)}</p>
+            <div className="flex flex-col items-start gap-1.5">
+              <p className="text-[11px] text-error">{noticeMessage(notice.code, t)}</p>
+              {notice.code === 'no-llm' && (
+                <button
+                  type="button"
+                  className="px-2 py-0.5 rounded-md border border-border bg-secondary/40 text-[11px] text-secondary-foreground hover:text-foreground hover:border-accent/40 transition-colors"
+                  onClick={(event) => {
+                    event.currentTarget.closest('.tab-content')?.scrollTo(0, 0);
+                    useStore.getState().setActiveTab('settings');
+                  }}
+                >
+                  {t('cloud.settings')}
+                </button>
+              )}
+            </div>
           )}
         </div>
       </section>

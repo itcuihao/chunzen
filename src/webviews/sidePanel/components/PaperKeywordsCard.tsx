@@ -83,7 +83,7 @@ export const PaperKeywordsCard: FunctionComponent<{ defaultExpanded?: boolean }>
       query: normalizedDraft,
       label: labelDraft.trim() || undefined,
       keywords: draftEdited ? undefined : selected,
-      sort: 'newest',
+      sort: 'relevance',
     });
     setLastAddedQuery(normalizedDraft);
     handleClear();
@@ -96,7 +96,7 @@ export const PaperKeywordsCard: FunctionComponent<{ defaultExpanded?: boolean }>
   const handleAddEach = () => {
     if (!toAdd.length) return;
     for (const query of toAdd) {
-      postMessage({ type: 'topic-watch-add', addOnly: true, query, sort: 'newest' });
+      postMessage({ type: 'topic-watch-add', addOnly: true, query, sort: 'relevance' });
     }
     setLastAddedQuery(toAdd[0]);
     handleClear();

@@ -190,6 +190,33 @@ describe('resolveFigureRegions', () => {
     assert.deepEqual(regions, []);
   });
 
+  test('图内无句号的分散标签合并为多行段落时不误判为正文', () => {
+    const frame = { x: 63, y: 104, width: 492, height: 169 };
+    const paragraphs = [
+      captionPara(60, 88, 80, 16, 'Figure 2'),
+      {
+        x: 81,
+        y: 125,
+        width: 436,
+        height: 48.5,
+        text: 'ONCO miRNA PRO-ONCOGENIC circRNA with circRNA with DEREGULATION FUNCTION 11 2 3 4 ANTI-ONCO oncogenic protein degradation pathway',
+        blockType: 'body',
+      },
+      bodyPara(60, 393, 240, 200),
+    ];
+
+    const regions = resolveFigureRegions({
+      pageWidth: 612,
+      pageHeight: 793,
+      imageRects: [],
+      vectorRects: [{ x: 70, y: 115, width: 120, height: 100 }],
+      figureFrames: [frame],
+      paragraphs,
+    });
+
+    assert.deepEqual(regions, [frame]);
+  });
+
   test('防误裁：无 Figure 锚点且紧邻 Table 1 的矢量框不得识别为 Figure', () => {
     const frame = { x: 50, y: 120, width: 400, height: 180 };
     const vectorRects = [

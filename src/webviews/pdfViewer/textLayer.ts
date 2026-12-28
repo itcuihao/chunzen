@@ -379,6 +379,40 @@ export function buildTextLayer(
   }
   if (currentLine.length) rawLines.push(currentLine.sort((a, b) => a.x - b.x));
 
+  // Inside detected figure frames, small diagram labels (much smaller than body
+  // text) often have ~1.2x font-height line pitch with baseline jitter. Re-group
+  // only those tiny labels by tight baseline and horizontal adjacency so stacked
+  // callouts do not fuse into one multi-line prose paragraph.
+  const figureFrames = !Array.isArray(richContent) ? (richContent.figureFrames || []) : [];
+  const smallLabelH = bodyFontSize * 0.7;
+  if (figureFrames.length > 0 && smallLabelH > 0) {
+    const reGrouped: ColLayoutItem[][] = [];
+    for (const line of rawLines) {
+      const meanY = line.reduce((s, it) => s + it.y, 0) / line.length;
+      const inFrame = figureFrames.some(f => meanY >= f.y && meanY <= f.y + f.height);
+      const small = inFrame ? line.filter(it => it.height <= smallLabelH).sort((a, b) => (a.y - b.y) || (a.x - b.x)) : [];
+      if (small.length === 0) {
+        reGrouped.push(line);
+        continue;
+      }
+      const larger = line.filter(it => it.height > smallLabelH);
+      if (larger.length > 0) reGrouped.push(larger.sort((a, b) => a.x - b.x));
+      let curGroup: ColLayoutItem[] | null = null;
+      for (const item of small) {
+        const prev = curGroup?.[curGroup.length - 1];
+        const gap = prev ? item.x - (prev.x + prev.width) : Infinity;
+        if (curGroup && prev && Math.abs(item.y - prev.y) <= 0.8 && gap >= -1 && gap < 16) {
+          curGroup.push(item);
+        } else {
+          curGroup = [item];
+          reGrouped.push(curGroup);
+        }
+      }
+    }
+    reGrouped.sort((a, b) => (a[0].y - b[0].y) || (a[0].x - b[0].x));
+    rawLines.splice(0, rawLines.length, ...reGrouped);
+  }
+
   // 2a. Absorb floating superscript/subscript-only lines (e.g. "+" in Cd34+, superscript citations "1,2")
   // into their host text line so they never split paragraphs into fragments.
   const absorbedLines: ColLayoutItem[][] = [];
@@ -1138,6 +1172,35 @@ export function buildTextLayer(
     const abstractLines = findAbstractLines(orderedSegments, (options?.pageNumber ?? 1) === 1 ? firstBodyY : 0);
     blocks = detectStructuralBlocks(orderedSegments, columnMargins, pageWidth, endsBoldHeading, abstractLines,
       items => isMostlyExplicitBold(items, styles, commonObjs));
+
+    // Keep isolated small-font labels inside figure frames as standalone paragraphs
+    // instead of letting body/table row merging fuse separate diagram callouts.
+    if (figureFrames.length > 0 && smallLabelH > 0) {
+      const isTinyLabelSeg = (seg: LineSegment): boolean => {
+        const clean = seg.str.replace(/<[^>]+>/g, '').trim();
+        const cy = seg.y + seg.height / 2;
+        return clean.length > 0 && clean.length <= 32 && seg.items.length > 0 &&
+          seg.items.every(it => it.height <= smallLabelH) &&
+          figureFrames.some(f => cy >= f.y && cy <= f.y + f.height);
+      };
+      const expandedBlocks: StructuralBlock[] = [];
+      for (const block of blocks) {
+        if (block.type !== 'body' && block.type !== 'table' && block.type !== 'unknown') {
+          expandedBlocks.push(block);
+          continue;
+        }
+        const tinySegs = block.segments.filter(isTinyLabelSeg);
+        if (tinySegs.length < 3) {
+          expandedBlocks.push(block);
+          continue;
+        }
+        const tinySet = new Set(tinySegs);
+        const rest = block.segments.filter(seg => !tinySet.has(seg));
+        if (rest.length > 0) expandedBlocks.push({ type: block.type, segments: rest });
+        for (const seg of tinySegs) expandedBlocks.push({ type: 'unknown', segments: [seg] });
+      }
+      blocks = expandedBlocks;
+    }
 
     const logicalParas: LogicalParagraph[] = [];
     let paraId = 0;

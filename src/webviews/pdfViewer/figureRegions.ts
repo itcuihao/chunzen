@@ -120,9 +120,9 @@ function isRegularBodyParagraph(p: FigureRegionParagraph): boolean {
   if (!clean) return false;
   if (FIGURE_ANCHOR_RE.test(clean) || TABLE_ANCHOR_RE.test(clean)) return false;
   if (clean.length >= 90) {
-    // Reject single-line diagram/axis label rows that happen to exceed 90 chars without prose punctuation.
-    const hasSentencePunct = /[.!?。！？]/.test(clean);
-    return p.height >= 18 || hasSentencePunct;
+    // Reject diagram/axis label clusters (even when merged into a tall multi-line
+    // paragraph) that exceed 90 chars without sentence-ending prose punctuation.
+    return /[.!?。！？]/.test(clean);
   }
   // Multi-line narrative prose without reaching the char threshold.
   return clean.length >= 50 && p.height >= 36;

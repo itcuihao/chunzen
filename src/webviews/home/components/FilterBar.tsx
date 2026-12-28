@@ -54,7 +54,7 @@ export function FilterBar() {
         value={sort}
         onChange={(e) => change(filters, e.target.value as TopicSearchSort)}
       >
-        {(['newest', 'cited', 'relevance'] as const).map((k) => (
+        {(['relevance', 'cited', 'newest'] as const).map((k) => (
           <option key={k} value={k}>
             {t(`home.${k}`)}
           </option>

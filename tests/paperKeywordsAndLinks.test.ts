@@ -26,6 +26,7 @@ import { DocumentSessionStore } from '../src/services/documentSessionStore';
 import { PdfEditorProvider } from '../src/pdfEditor/PdfEditorProvider';
 import type { JournalInfo, TopicPaper } from '../src/types/models';
 import { DoiResolver } from '../src/services/doiResolver';
+import { createTranslator } from '../src/webviews/sidePanel/i18n/dictionary';
 
 test('extractKeywordsFromText extracts semicolon-separated English & gene keywords (CNKI/journal style)', () => {
   const sample = `
@@ -418,7 +419,7 @@ test('only combined watches carry the custom label and unedited keyword phrases'
   assert.equal(messages.length, 0);
   enter();
   assert.deepEqual({ ...messages[0] }, {
-    type: 'topic-watch-add', addOnly: true, query: 'Brassica napus Boron', sort: 'newest',
+    type: 'topic-watch-add', addOnly: true, query: 'Brassica napus Boron', sort: 'relevance',
     label: '油菜缺硼', keywords: state.paperKeywords
   });
   assert.equal(label(), undefined);
@@ -433,7 +434,7 @@ test('only combined watches carry the custom label and unedited keyword phrases'
   label().onChange({ target: { value: 'combined only' } });
   render().find(c => c.children?.includes?.('keywords.addEach')).onClick();
   assert.deepEqual(messages.slice(2).map(m => m.query), state.paperKeywords);
-  assert.ok(messages.slice(2).every(m => !('label' in m) && !('keywords' in m) && m.addOnly));
+  assert.ok(messages.slice(2).every(m => !('label' in m) && !('keywords' in m) && m.addOnly && m.sort === 'relevance'));
 });
 
 test('keyword card retains edited drafts, guards IME and duplicates, and caps individual additions', () => {
@@ -506,4 +507,115 @@ test('triage keyword preview expands and bulk selection preserves edits until em
   assert.equal(input(), undefined);
   action('keywords.selectAll');
   assert.equal(input().value, 'RNA DNA Cells Genes');
+});
+
+function tsxControlHarness(path: string, modules: Record<string, unknown>, tags: string[]) {
+  const source = readFileSync(new URL('../src/webviews/' + path + '.tsx', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, { fileName: path + '.tsx', compilerOptions: {
+    module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022
+  } });
+  const controls: any[] = [];
+  const jsx = (tag: unknown, props: any) => {
+    if (typeof tag === 'string' && tags.includes(tag)) controls.push({ tag, ...props });
+    return props;
+  };
+  const state: unknown[] = [];
+  let slot = 0;
+  const react = {
+    useState(initial: unknown) {
+      const index = slot++;
+      if (index === state.length) state.push(initial);
+      return [state[index], (value: unknown) => { state[index] = value; }];
+    },
+    useEffect() {},
+    useMemo: (compute: () => unknown) => compute(),
+    useRef: (current: unknown) => ({ current }),
+  };
+  const dummyComponent = () => null;
+  const componentModule = new Proxy({}, { get: () => dummyComponent });
+  const exports: Record<string, Function> = {};
+  runInNewContext(outputText, {
+    exports,
+    document: { activeElement: null },
+    require: (key: string) => key in modules ? modules[key] : key === 'react' ? react
+      : key === 'react/jsx-runtime' ? { jsx, jsxs: jsx, Fragment: 'Fragment' }
+      : key === 'lucide-react' ? new Proxy({}, { get: () => dummyComponent })
+      : componentModule,
+  });
+  return (props = {}) => {
+    controls.length = slot = 0;
+    exports[path.split('/').pop()!](props);
+    return controls;
+  };
+}
+
+test('FilterBar orders sort options relevance, cited, newest and default store sort is relevance', () => {
+  const render = tsxControlHarness('home/components/FilterBar', {
+    '../store': {
+      useHome: () => ({ filters: {}, sort: 'relevance', t: (key: string) => key, result: undefined, loading: false, input: '' }),
+      patch() {}, search() {}, sources: {},
+    },
+  }, ['select']);
+  const sortSelect = render().find(select => select.className === 'end');
+  assert.ok(sortSelect);
+  assert.deepEqual([...sortSelect.children].map((option: any) => option.value), ['relevance', 'cited', 'newest']);
+
+  const storeSource = readFileSync(new URL('../src/webviews/home/store.ts', import.meta.url), 'utf8');
+  assert.match(storeSource, /sort: 'relevance'/);
+  assert.match(storeSource, /watch\.sort \?\? 'relevance'/);
+  assert.doesNotMatch(storeSource, /watch\.sort \?\? 'newest'/);
+});
+
+test('skim no-llm notice explains cloud and OpenAI options and offers a settings entry only for no-llm', () => {
+  assert.equal(
+    createTranslator('zh-CN')('triage.skim.noLlm'),
+    '未配置可用的大模型，请在设置中启用春蝉云端服务，或填写 OpenAI 兼容端点与 Key'
+  );
+  assert.equal(
+    createTranslator('en')('triage.skim.noLlm'),
+    'No LLM configured. Enable ChunZen Cloud or set an OpenAI-compatible endpoint and key in Settings.'
+  );
+
+  const state: any = {
+    journalInfo: null, citationState: null, activePdfUri: 'file:///paper.pdf', targetLanguage: 'zh-CN',
+    triageScan: { status: 'complete' }, triageCaptions: [], triageRecord: null,
+    triageCaptionTranslations: {}, triageGenerating: false,
+    triageNotice: { scope: 'generate', code: 'no-llm' },
+  };
+  const activated: string[] = [];
+  const useStore = Object.assign((select: Function) => select(state), {
+    getState: () => ({ ...state, setActiveTab: (tab: string) => activated.push(tab) }),
+  });
+  const render = tsxControlHarness('sidePanel/components/PaperTriagePanel', {
+    '../store': { useStore },
+    '../i18n': { useI18n: () => ({ t: (key: string) => key }) },
+    '../vscode': { postMessage() {} },
+    './PagePreviewModal': { PagePreviewModal: () => null, usePagePreview: () => ({ openPreview() {}, preview: null }) },
+    '../../../services/paperTriageExtractor': {
+      normalizeTriageComment: (value: string) => value,
+      resolvePaperQuality: () => ({ isOpenAccess: undefined }),
+      TRIAGE_COMMENT_MAX_LENGTH: 500,
+    },
+  }, ['button', 'p']);
+
+  const buttons = render().filter(control => control.tag === 'button');
+  const settingsButton = buttons.find(control => control.children === 'cloud.settings');
+  assert.ok(settingsButton);
+  assert.ok(render().some(control => control.tag === 'p' && control.children === 'triage.skim.noLlm'));
+
+  const scrolled: number[][] = [];
+  settingsButton.onClick({
+    currentTarget: {
+      closest: (selector: string) => selector === '.tab-content'
+        ? { scrollTo: (x: number, y: number) => scrolled.push([x, y]) }
+        : null,
+    },
+  });
+  assert.deepEqual(scrolled, [[0, 0]]);
+  assert.deepEqual(activated, ['settings']);
+
+  state.triageNotice = { scope: 'generate', code: 'llm-failed' };
+  const failedControls = render();
+  assert.ok(!failedControls.some(control => control.tag === 'button' && control.children === 'cloud.settings'));
+  assert.ok(failedControls.some(control => control.tag === 'p' && control.children === 'triage.skim.llmFailed'));
 });
